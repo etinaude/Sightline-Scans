@@ -2,8 +2,8 @@
 // and local scans don't wait for them), and pointed at the local emulators in an emulator build
 // (see #lib/mode.ts), which use a demo project that can't reach the real one.
 //
-// The web config comes from web/.env (kept out of git, see .env.example), or on Cloudflare Pages
-// from the project's variables. Without it the online library is simply off.
+// The web config comes from edit/web/.env (kept out of git, see .env.example), or on Cloudflare
+// Pages from the project's variables. Without it the online library is simply off.
 //
 // Signing in (only the owner can edit) loads Auth when it's first asked for: a visitor who never
 // signs in reads the public scans without it.
@@ -33,7 +33,7 @@ const CONFIG = EMULATORS
 
 export const configured = Boolean(CONFIG.apiKey && CONFIG.projectId && CONFIG.storageBucket);
 export const NOT_SET_UP = EDITOR
-	? "The online library isn't set up in this copy of the editor: web/.env needs the Firebase config (see web/.env.example)."
+	? "The online library isn't set up in this copy of the editor: edit/web/.env needs the Firebase config (see edit/web/.env.example)."
 	: 'The online library isn’t set up on this website: it was built without the Firebase config.';
 
 export type SignInT = { auth: AuthSdk.Auth; authSdk: typeof AuthSdk };
