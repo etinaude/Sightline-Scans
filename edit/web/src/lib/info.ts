@@ -499,6 +499,22 @@ export function freeName(name: string, taken: readonly string[]): string {
 	}
 }
 
+// A file in the Info form: one saved already, or one added (`file`, not yet saved).
+export type FormFileT = { name: string; size: number; file?: File };
+
+// The form's files after a save that sent `sent`, whole or in part: each the server now has
+// (`saved`, by name and size) is saved, so saving again doesn't send it twice.
+export const afterSave = (
+	files: readonly FormFileT[],
+	sent: ReadonlySet<File>,
+	saved: readonly { name: string; size: number }[]
+): FormFileT[] =>
+	files.map((f) =>
+		f.file && sent.has(f.file) && saved.some((s) => s.name === f.name && s.size === f.size)
+			? { name: f.name, size: f.size }
+			: f
+	);
+
 const TYPES: Record<string, string> = {
 	'.pdf': 'application/pdf',
 	'.txt': 'text/plain',

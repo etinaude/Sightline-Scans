@@ -9,12 +9,14 @@ import { smallPhoto } from '#lib/files.ts';
 import { fileStore, firebase } from '#lib/firebase.ts';
 import {
 	aboutText,
+	afterSave,
 	emptyInfo,
 	INFO_PHOTOS,
 	sameCloud,
 	sortTags,
 	toCloud,
 	type EntranceT,
+	type FormFileT,
 	type ShareT
 } from '#lib/info.ts';
 import { refreshShare } from '#lib/share.ts';
@@ -22,9 +24,6 @@ import type { CloudFileT, CloudScanT, InfoAnswerT, InfoStateT, ScanT } from '#li
 import { uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
 
 export type PhotoT = { blob: Blob; url: string; name: string };
-
-// A file in the form: one saved already, or one added (`file`, not yet saved).
-export type DraftFileT = { name: string; size: number; file?: File };
 
 // What the form begins from: the Info as saved, and the scan's name (its place's, library.py),
 // cave and notes as they are.
@@ -37,7 +36,7 @@ export type DraftT = {
 	entrance: EntranceT | null;
 	share: ShareT;
 	photo: PhotoT | null | undefined; // undefined: as saved; null: taken away; or a new one
-	files: DraftFileT[];
+	files: FormFileT[];
 	base: InfoSourceT; // what was saved when the draft began
 };
 
@@ -50,7 +49,7 @@ export type SaveStateT = { busy: boolean; text: string; failed: boolean };
 const sameEntrance = (a: EntranceT | null, b: EntranceT | null) =>
 	a === b || (a !== null && b !== null && a.lat === b.lat && a.lon === b.lon && a.alt === b.alt);
 
-const sameFiles = (a: readonly DraftFileT[], b: readonly DraftFileT[]) =>
+const sameFiles = (a: readonly FormFileT[], b: readonly FormFileT[]) =>
 	a.length === b.length && a.every((f, i) => !f.file && f.name === b[i].name);
 
 // The cave, only if it was changed: one the save gave stays the save's.
@@ -122,9 +121,7 @@ class Drafts {
 					URL.revokeObjectURL(photo.url);
 					d.photo = undefined;
 				}
-				d.files = d.files.map((f) =>
-					f.file && sent.has(f.file) ? { name: f.name, size: f.size } : f
-				);
+				d.files = afterSave(d.files, sent, state.info_files);
 			}
 			this.saves[id] = { busy: false, text: 'Saved', failed: false };
 		} catch (err) {
@@ -135,6 +132,7 @@ class Drafts {
 				const state = await apiJson<InfoAnswerT>(`library/${id}/info`);
 				this.#onSaved[id]?.(state);
 				d.base = { ...d.base, ...state };
+				d.files = afterSave(d.files, sent, state.info_files);
 			} catch {
 				// Not reachable: the message above says why.
 			}

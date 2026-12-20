@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
 	aboutText,
+	afterSave,
 	emptyInfo,
 	fileName,
 	fmtCoords,
@@ -201,4 +202,37 @@ test('the description and the notes read as one text', () => {
 	expect(aboutText('', 'Trip 4, wet.')).toBe('Trip 4, wet.');
 	expect(aboutText('Shakehole.', null)).toBe('Shakehole.');
 	expect(aboutText(undefined, '  ')).toBe('');
+});
+
+describe('the Info form after a save', () => {
+	const a = new File(['aaaa'], 'a.pdf');
+	const b = new File(['bb'], 'b.pdf');
+	const c = new File(['c'], 'c.pdf');
+	const form = [
+		{ name: 'old.pdf', size: 9 },
+		{ name: 'a.pdf', size: 4, file: a },
+		{ name: 'b.pdf', size: 2, file: b },
+		{ name: 'c.pdf', size: 1, file: c } // added while it saved
+	];
+
+	test('cut short: what the server has is saved, the rest still to send', () => {
+		const saved = [
+			{ name: 'old.pdf', size: 9 },
+			{ name: 'a.pdf', size: 4 }
+		];
+		expect(afterSave(form, new Set([a, b]), saved)).toEqual([
+			{ name: 'old.pdf', size: 9 },
+			{ name: 'a.pdf', size: 4 },
+			{ name: 'b.pdf', size: 2, file: b },
+			{ name: 'c.pdf', size: 1, file: c }
+		]);
+	});
+
+	test('a file the server has at another size, or that was not sent, stays to send', () => {
+		const saved = [
+			{ name: 'a.pdf', size: 3 },
+			{ name: 'c.pdf', size: 1 }
+		];
+		expect(afterSave(form, new Set([a, b]), saved)).toEqual(form);
+	});
 });
