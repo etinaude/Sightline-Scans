@@ -232,6 +232,7 @@ class View {
 	// points), or null for all of it: the end is all of it, so playing from there starts over.
 	play() {
 		if (!this.viewer || !this.header) return;
+		cancelAnimationFrame(this.#playFrame); // riding along while it plays plays it again
 		this.showPoints();
 		let share = this.reveal ?? 0;
 		let last = performance.now();
