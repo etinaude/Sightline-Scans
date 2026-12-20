@@ -13,6 +13,7 @@
 
 	let who = $derived(account.user?.name || account.user?.email || '');
 
+	// Before the map's keys (Viewport, also on the window), so Escape only closes the menu.
 	function keydown(e: KeyboardEvent) {
 		if (open && e.key === 'Escape') {
 			e.stopPropagation();
@@ -26,7 +27,7 @@
 	onpointerdown={(e) => {
 		if (open && !root?.contains(e.target as Node)) open = false;
 	}}
-	onkeydown={keydown}
+	onkeydowncapture={keydown}
 />
 
 {#if configured}
