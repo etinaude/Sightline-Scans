@@ -70,11 +70,14 @@ class Session {
 
 	#uploading = false;
 	#polling = false;
+	// A step has ended and what it made is loading: no other may start till then, or it would
+	// never be polled (#poll is still busy) and the loading map would clear what it marks.
+	#settling = $state(false);
 	#logCount = 0;
 	#uploads = new Map<string, () => void>(); // file id -> abort
 
 	get busy() {
-		return this.job.state === 'running';
+		return this.job.state === 'running' || this.#settling;
 	}
 
 	// The library scan this job edits, or null for a merge of dropped files.
@@ -296,7 +299,12 @@ class Session {
 				this.#logCount = s.log_total ?? 0;
 				this.job = s;
 				if (s.state !== 'running') {
-					await this.#finished(s);
+					this.#settling = true;
+					try {
+						await this.#finished(s);
+					} finally {
+						this.#settling = false;
+					}
 					break;
 				}
 				await sleep(400);
