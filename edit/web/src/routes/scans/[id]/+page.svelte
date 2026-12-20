@@ -19,7 +19,7 @@
 	import ViewControls from '#lib/components/ViewControls.svelte';
 	import Viewport from '#lib/components/Viewport.svelte';
 	import { fmtSize } from '#lib/files.ts';
-	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
+	import { configured, fbCode, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { openedTab, tabFromUrl, VISITOR_TABS, type TabIdT, type TabT } from '#lib/tabs.ts';
 	import { asMarkers, tools } from '#lib/tools.svelte.ts';
@@ -31,7 +31,7 @@
 	let scan = $state.raw<CloudScanT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
 	let missing = $state(false);
-	let got = $state(0); // bytes of the view downloaded so far
+	let downloaded = $state(0); // bytes of the view and walls
 	let loading = $state(false);
 	let opening = 0; // which open() is current: another scan may be opened before one finishes
 	// Gone to another page: what's still downloading mustn't be drawn in the next one's view.
@@ -49,7 +49,18 @@
 				: []
 	);
 	let shownTab = $derived(tabs.some((t) => t.id === tab) ? tab : 'view');
-	let toGet = $derived(scan ? scan.files.view.size + (scan.files.mesh?.size ?? 0) : 0);
+	let downloadSize = $derived(scan ? scan.files.view.size + (scan.files.mesh?.size ?? 0) : 0);
+	let downloadShare = $derived(downloadSize ? Math.min(1, downloaded / downloadSize) : 0);
+	// What the map shows until the scan is in.
+	let placeholder = $derived.by(() => {
+		if (error) return error.title;
+		if (missing) return 'No such scan';
+		if (!loading) return 'Opening…';
+		// On a phone the sheet with the progress bar is folded.
+		return phone.on && downloadSize
+			? `Downloading… ${Math.round(downloadShare * 100)}%`
+			: 'Downloading the scan…';
+	});
 
 	$effect(() => account.start());
 
@@ -58,17 +69,19 @@
 		untrack(() => openedTab(t, 'view'));
 	});
 
-	// Opened once sign-in is known: a hidden scan is there only for the owner.
+	// Opened once sign-in is known, and again when the owner signs in or out: a hidden scan is
+	// there only for the owner.
 	$effect(() => {
 		if (!configured) {
 			error = { title: "Can't open this scan", text: NOT_SET_UP };
 			return;
 		}
-		const [scanId, owner] = [id, account.owner];
-		if (account.ready) untrack(() => open(scanId, owner)); // what open() reads mustn't rerun this
+		const scanId = id;
+		account.owner; // read, so this runs again when it changes
+		if (account.ready) untrack(() => open(scanId)); // what open() reads mustn't rerun this
 	});
 
-	async function open(scanId: string, owner: boolean) {
+	async function open(scanId: string) {
 		const mine = ++opening;
 		const current = () => mine === opening;
 		if (scan && scan.id !== scanId && cloud.slugOf(scan) !== scanId) scan = null;
@@ -93,13 +106,17 @@
 			const urls = new Map(s.markers.flatMap((m) => m.photos ?? []).map((f) => [f.name, f.url]));
 			tools.setScope(scope, false, asMarkers(s.markers), { url: (n) => urls.get(n) ?? '' });
 			loading = true;
-			got = 0;
-			const points = await fetchFile(s.files.view.url, true, (b) => current() && (got = b));
+			downloaded = 0;
+			const points = await fetchFile(s.files.view.url, true, (b) => current() && (downloaded = b));
 			if (!current()) return;
 			view.show({ ...s.view, labels: s.labels }, points, false, s.startView ?? null);
 			if (s.mesh && s.files.mesh) {
-				const base = got;
-				const buf = await fetchFile(s.files.mesh.url, true, (b) => current() && (got = base + b));
+				const base = downloaded;
+				const buf = await fetchFile(
+					s.files.mesh.url,
+					true,
+					(b) => current() && (downloaded = base + b)
+				);
 				if (!current()) return;
 				view.setMesh(s.mesh, buf);
 				view.setShow('walls');
@@ -108,7 +125,7 @@
 			}
 		} catch (err) {
 			if (!current()) return;
-			if ((err as { code?: string }).code === 'permission-denied') missing = true;
+			if (fbCode(err) === 'permission-denied') missing = true;
 			else error = { title: "Couldn't open this scan", text: fbMessage(err) };
 		} finally {
 			if (current()) loading = false;
@@ -130,20 +147,7 @@
 	onerror={(title, text) => (error = { title, text })}
 	ontogglepanel={() => (panelHidden = !panelHidden)}
 >
-	<MapPlaceholder
-		full={panelHidden}
-		busy={!error && !missing}
-		text={error
-			? error.title
-			: missing
-				? 'No such scan'
-				: loading
-					? // On a phone the sheet with the progress bar is folded.
-						phone.on && toGet
-						? `Downloading… ${Math.round(Math.min(1, got / toGet) * 100)}%`
-						: 'Downloading the scan…'
-					: 'Opening…'}
-	/>
+	<MapPlaceholder full={panelHidden} busy={!error && !missing} text={placeholder} />
 </Viewport>
 
 <!-- Disabled until the scan's details are in; none if there's no scan to download. -->
@@ -153,7 +157,7 @@
 	<div class="title">
 		<h1>{scan?.name ?? 'Scan'}</h1>
 		{#if scan && !scan.public}
-			<span class="badge hidden" title="Only you can see it">Hidden</span>
+			<span class="badge" title="Only you can see it">Hidden</span>
 		{/if}
 	</div>
 	{#if scan}
@@ -184,8 +188,8 @@
 		<section>
 			<h2>Downloading</h2>
 			<Progress
-				progress={toGet ? Math.min(1, got / toGet) : 0}
-				message={`${fmtSize(got)} of ${fmtSize(toGet)}`}
+				progress={downloadShare}
+				message={`${fmtSize(downloaded)} of ${fmtSize(downloadSize)}`}
 			/>
 		</section>
 	{/if}
@@ -236,12 +240,7 @@
 		font-size: 12px;
 		padding: 2px 8px;
 		border-radius: 10px;
-		border: 1px solid $accent;
-		color: $accent;
-
-		&.hidden {
-			border-color: $warn;
-			color: $warn;
-		}
+		border: 1px solid $warn;
+		color: $warn;
 	}
 </style>
