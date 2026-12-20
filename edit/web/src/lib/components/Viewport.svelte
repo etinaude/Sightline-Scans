@@ -150,7 +150,7 @@
 		// playing the scan.
 		if (
 			(e.key === 'Enter' || e.key === ' ') &&
-			(e.target as Element | null)?.closest?.('button, a[href], summary')
+			(e.target as Element | null)?.closest?.('button, a[href], summary, [role="button"]')
 		)
 			return;
 		if (e.key === '[' || e.key === ']') {
