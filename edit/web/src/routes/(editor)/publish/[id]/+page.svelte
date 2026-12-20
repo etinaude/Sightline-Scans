@@ -268,7 +268,9 @@
 			// Its markers are placed here, as they go online with it. They're kept in its folder as
 			// they change (unless it can't be written to), and published as kept.
 			const kept = (k: MarkerDetailsT) => {
-				if (detail?.id === scanId) detail = { ...detail, ...k };
+				if (detail?.id !== scanId) return;
+				detail = { ...detail, ...k };
+				changed();
 			};
 			tools.setScope(
 				scope,
@@ -306,7 +308,7 @@
 
 	// Ticked or not, kept in the list's order (as they were recorded), which the zip's README keeps.
 	function pick(recId: string, on: boolean) {
-		touched = true;
+		edited();
 		const ids = new Set(form.recordings);
 		if (on) ids.add(recId);
 		else ids.delete(recId);
@@ -400,9 +402,15 @@
 		edited();
 	}
 
+	// Something that goes online changed: once published, it can be published again.
+	function changed() {
+		if (publisher.scanId === id) publisher.edited();
+	}
+
+	// The form changed, so it isn't filled again from the online copy.
 	function edited() {
 		touched = true;
-		if (publisher.scanId === id) publisher.edited();
+		changed();
 	}
 
 	async function chooseSpacing(cm: number) {
@@ -496,7 +504,10 @@
 				? { method: 'PUT', blob: await smallPhoto(file, COVER_SIZE) }
 				: { method: 'DELETE' };
 			const state = await apiJson<InfoAnswerT>(`library/${scanId}/info/cover`, req);
-			if (detail?.id === scanId) detail = { ...detail, ...state };
+			if (detail?.id === scanId) {
+				detail = { ...detail, ...state };
+				changed();
+			}
 		} catch (err) {
 			coverError = message(err);
 		} finally {
@@ -704,7 +715,7 @@
 			{#if before}
 				<p class="note">Published as <a href="/scans/{cloud.slugOf(before)}">{before.name}</a></p>
 				<label class="check">
-					<input type="checkbox" bind:checked={separate} disabled={uploading} />
+					<input type="checkbox" bind:checked={separate} disabled={uploading} onchange={changed} />
 					Publish as a separate new scan
 				</label>
 			{/if}
@@ -765,12 +776,7 @@
 				</p>
 				{#if recChoices.length}
 					<label class="check">
-						<input
-							type="checkbox"
-							bind:checked={withRecs}
-							disabled={uploading}
-							onchange={() => (touched = true)}
-						/>
+						<input type="checkbox" bind:checked={withRecs} disabled={uploading} onchange={edited} />
 						Publish the raw recordings
 					</label>
 					{#if withRecs}
