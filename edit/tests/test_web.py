@@ -120,3 +120,14 @@ def test_a_scans_path_file_goes_beside_it(site):
     cloud = app.job(job).files['f1']['path']
     with open(os.path.splitext(cloud)[0] + '.path.csv') as f:
         assert f.read() == 'time,x,y,z\n0.1,0,0,0\n'
+
+
+def test_serve_opens_localhost(monkeypatch, tmp_path, capsys):
+    """Firebase sign-in allows localhost, not 127.0.0.1."""
+    def stop(self):
+        raise KeyboardInterrupt  # as Ctrl-C would
+    monkeypatch.setattr(server.ThreadingHTTPServer, 'serve_forever', stop)
+    monkeypatch.setattr(server.signal, 'signal', lambda *args: None)  # leave pytest's alone
+    server.serve(str(tmp_path / 'maps'), 0, False)
+    out = capsys.readouterr().out
+    assert 'http://localhost:' in out and '127.0.0.1' not in out

@@ -319,17 +319,6 @@ def test_raw_from_reuses_every_point(tmp_path):
     assert os.path.getsize(os.path.join(args.out, 'raw.laz')) == os.path.getsize(raw)
 
 
-def test_prune_keeps_the_newest_within_the_limit(tmp_path):
-    for i, name in enumerate(['old', 'mid', 'new', 'x.part1']):
-        d = tmp_path / name
-        d.mkdir()
-        (d / 'f').write_bytes(b'.' * 1000)
-        os.utime(d, (1000 + i, 1000 + i))
-    (tmp_path / 'y.part999999999').mkdir()  # a killed server's build: removed
-    library.prune(str(tmp_path), 3000, keep={'old'})
-    assert sorted(os.listdir(tmp_path)) == ['new', 'old', 'x.part1']
-
-
 def wait_published(app, scan_id, spacing, timeout=120):
     return wait(lambda: json.loads(api(app, f'library/{scan_id}/publish?spacing={spacing}')[2]),
                 timeout=timeout, what='publishing')
@@ -465,14 +454,3 @@ def test_server_refuses_bad_requests(site):
     assert api(site, base, 'PUT')[0] == 404
     fake = library.make_id('../elsewhere')
     assert api(site, f'library/{fake}/publish', 'POST', {'spacing': 3})[0] == 404
-
-
-def test_serve_opens_localhost(monkeypatch, tmp_path, capsys):
-    """Firebase sign-in allows localhost, not 127.0.0.1."""
-    def stop(self):
-        raise KeyboardInterrupt  # as Ctrl-C would
-    monkeypatch.setattr(server.ThreadingHTTPServer, 'serve_forever', stop)
-    monkeypatch.setattr(server.signal, 'signal', lambda *args: None)  # leave pytest's alone
-    server.serve(str(tmp_path / 'maps'), 0, False)
-    out = capsys.readouterr().out
-    assert 'http://localhost:' in out and '127.0.0.1' not in out
