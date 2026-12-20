@@ -295,7 +295,7 @@ def _writable(where):
 _SAVING = threading.RLock()
 
 
-def _put(path, data):
+def write_whole(path, data):
     """Write a file all at once: a temporary file beside it, then renamed over it. The temporary
     file's name is its own, so two writes at once can't tear it."""
     tmp = os.path.join(os.path.dirname(path),
@@ -311,7 +311,7 @@ def _put(path, data):
 
 
 def _put_json(path, value):
-    _put(path, json.dumps(value, indent=2, ensure_ascii=False).encode() + b'\n')
+    write_whole(path, json.dumps(value, indent=2, ensure_ascii=False).encode() + b'\n')
 
 
 def _save(where, changes):
@@ -358,7 +358,7 @@ def write_photo(where, data, key='photo'):
     _writable(where)
     with _Keep(where.dir), _SAVING:
         try:
-            _put(where.path(name), data)
+            write_whole(where.path(name), data)
             for other in _photo_names(key):
                 if other != name and os.path.isfile(where.path(other)):
                     os.remove(where.path(other))
@@ -599,7 +599,7 @@ def write_markers(where, markers, levelled):
         w.writerow([m['name'], *m['p'], m.get('note', '')] + (
             [';'.join(f'{where.prefix}{PHOTO_DIR}/{p}' for p in m.get('photos') or [])]
             if photos else []))
-    _put(where.path(MARKERS_CSV), text.getvalue().encode())
+    write_whole(where.path(MARKERS_CSV), text.getvalue().encode())
 
 
 def set_markers(where, value):
@@ -637,7 +637,7 @@ def add_marker_photo(where, data):
     with _Keep(where.dir):
         try:
             os.makedirs(where.path(PHOTO_DIR), exist_ok=True)
-            _put(os.path.join(where.path(PHOTO_DIR), name), data)
+            write_whole(os.path.join(where.path(PHOTO_DIR), name), data)
         except OSError as e:
             raise _refused(where.dir, e)
     return name

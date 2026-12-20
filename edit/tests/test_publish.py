@@ -45,7 +45,7 @@ def prepare(tmp_path, xyz, intensity, source, labels=None, walls=None, spacing=5
     cloudio.write_pcd(cloud, xyz, intensity, source)
     out = str(tmp_path / 'out')
     args = argparse.Namespace(cloud=cloud, out=out, walls=walls, label=labels, spacing=spacing,
-                              name=name)
+                              name=name, raw_from=None)
     publish.run_prepare(args, progress.quiet)
     return out, cloudio.read_cloud(cloud, with_source=True)
 
@@ -87,7 +87,7 @@ def test_raw_laz_without_intensity_or_source(tmp_path):
     o3d = cloudio.o3d()
     o3d.io.write_point_cloud(cloud, o3d.geometry.PointCloud(o3d.utility.Vector3dVector(xyz)))
     args = argparse.Namespace(cloud=cloud, out=str(tmp_path / 'out'), walls=None, label=None,
-                              spacing=1, name=None)
+                              spacing=1, name=None, raw_from=None)
     publish.run_prepare(args, progress.quiet)
     las = laspy.read(str(tmp_path / 'out' / 'raw.laz'))
     assert np.all(np.asarray(las.point_source_id) == 0) and np.all(np.asarray(las.intensity) == 0)

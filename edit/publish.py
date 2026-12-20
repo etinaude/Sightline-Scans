@@ -5,9 +5,9 @@ Run as `publish.py prepare CLOUD OUT [--walls WALLS.ply] [--label L]... [--spaci
 - raw.laz: every point. LAS 1.4, point format 6, 0.1 mm steps from an offset near the cloud's
   minimum. The intensity is rounded into the standard field, with an exact float copy in the
   extra-bytes field intensity_f; point_source_id is the scan each point came from (0 if the cloud
-  doesn't say). A VLR (user_id cave-mapping, record 1) holds JSON {name, labels}. With --raw-from,
-  that file (the same scan's raw.laz, made for another spacing) is linked or copied instead, as
-  every point is the same whatever the spacing: trying spacings is then quick.
+  doesn't say). A VLR (user_id cave-mapping, record 1) holds JSON {name, labels}. --raw-from
+  links or copies the same scan's raw.laz made for another spacing instead: its points are the
+  same.
 - small.laz: the small copy, to download. Thinned as the merge thins (its output point spacing):
   one real point kept per cube of side CM centimetres (5 by default; 0.5 to 100, to the
   millimetre), so every scan shows the same detail. If that would keep more than 2 000 000 points,
@@ -49,13 +49,13 @@ import json
 import math
 import os
 import re
-import secrets
 import shutil
 import sys
 
 import numpy as np
 
 import cloudio
+import info as scaninfo
 import progress
 import track
 import viewdata
@@ -68,8 +68,7 @@ MESH_MAX = 400_000      # triangles in the published walls
 CHUNK = 2_000_000       # points written to a LAZ file at a time
 SCALE = 0.0001          # metres per step in raw.laz
 SMALL_SCALE = 0.001     # metres per step in small.laz
-FORMAT = 3              # the manifest's format: bump when the files change (2: small.laz, was
-                        # small.ply; 3: thinned by spacing, was by share), so the server makes
+FORMAT = 3              # the manifest's: bump when the files change, so the server makes its
                         # cached copies again
 VLR_USER = 'cave-mapping'
 TYPES = {'.laz': 'application/vnd.laszip', '.gz': 'application/gzip', '.png': 'image/png',
@@ -90,19 +89,13 @@ def md5_base64(path):
 
 def with_md5(folder, manifest):
     """The manifest with each file's md5, worked out and written back for copies made before
-    it had them. Those are the copies already online, so they're told apart without remaking
-    them (a remade LAZ or gzip isn't the same bytes)."""
+    manifests had them: those already online, which a remade LAZ or gzip wouldn't match."""
     files = [f for f in manifest['files'].values() if f and 'md5' not in f]
     if not files:
         return manifest
     for f in files:
         f['md5'] = md5_base64(os.path.join(folder, f['name']))
-    path = os.path.join(folder, 'manifest.json')
-    # A name of its own: two requests can fill in the same manifest at once.
-    tmp = f'{path}.{secrets.token_hex(4)}.part'
-    with open(tmp, 'w') as out:
-        json.dump(manifest, out)
-    os.replace(tmp, path)
+    scaninfo.write_whole(os.path.join(folder, 'manifest.json'), json.dumps(manifest).encode())
     return manifest
 
 
@@ -201,10 +194,7 @@ def reuse(src, dest):
     """src (a raw.laz made for another spacing) as dest: linked, or copied where it can't be.
     False if neither worked (it may have just been pruned): then it's written again."""
     try:
-        try:
-            os.link(src, dest)
-        except OSError:
-            shutil.copyfile(src, dest)
+        scaninfo.link_or_copy(src, dest)
         return True
     except OSError:
         with contextlib.suppress(OSError):
@@ -241,7 +231,7 @@ def run_prepare(args, log):
     os.makedirs(out, exist_ok=True)
 
     raw = os.path.join(out, 'raw.laz')
-    if getattr(args, 'raw_from', None) and reuse(args.raw_from, raw):
+    if args.raw_from and reuse(args.raw_from, raw):
         log('Every point: as made for another spacing', 0.55)
     else:
         write_laz(raw, xyz, intensity, source, name, labels,
@@ -303,7 +293,7 @@ def run_prepare(args, log):
 
 def run_recording(args, log):
     """A raw recording, its .mcap files compressed, into args.out."""
-    import zstandard  # only needed here
+    import zstandard
     bag, out = args.bag, args.out
     try:
         names = sorted(n for n in os.listdir(bag) if n.endswith('.mcap'))
