@@ -1,6 +1,6 @@
 // The editor's calls to edit.sh's local server. Every call carries the token the server put
 // in the page. The website has no local server, so it never makes them.
-import type { MarkerDetailsT, SavedMarkerT } from '#lib/types/types.ts';
+import type { BuildStateT, MarkerDetailsT, SavedMarkerT } from '#lib/types/types.ts';
 
 let token: string | undefined;
 
@@ -60,6 +60,32 @@ export const tokenUrl = (path: string) =>
 
 export const downloadUrl = (jobId: string, name: string) =>
 	tokenUrl(`jobs/${jobId}/download/${name}`);
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Whether the server is still at it (a scan's view files, a publish copy, a recording).
+export const building = (state: BuildStateT | null | undefined) =>
+	state === 'queued' || state === 'running';
+
+// Ask after a build every `everyMs` until it ends, from its first answer; `busy` hears each answer
+// while it's under way. Stops early, with the last answer, once `going` says it isn't wanted.
+export async function pollBuild<T extends { state: BuildStateT }>(
+	first: T,
+	again: () => Promise<T>,
+	{
+		everyMs,
+		going = () => true,
+		busy = () => {}
+	}: { everyMs: number; going?: () => boolean; busy?: (b: T) => void }
+): Promise<T> {
+	let b = first;
+	while (going() && building(b.state)) {
+		busy(b);
+		await sleep(everyMs);
+		if (going()) b = await again();
+	}
+	return b;
+}
 
 // Where a scan's markers are (tools.svelte.ts MarkerStoreT): their photos, only shown; or, on the
 // Publish page, kept in the scan's folder as they're changed (info.py), each change answered with

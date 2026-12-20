@@ -343,8 +343,7 @@ class Session {
 	// The current stage of the map: its points and its walls.
 	async #loadStage(s: JobT, keepView: boolean) {
 		try {
-			const header = await apiJson<ViewHeaderT>(`jobs/${this.jobId}/view.json`);
-			view.show(header, await apiBuffer(`jobs/${this.jobId}/view.bin`), keepView);
+			await showPoints(`jobs/${this.jobId}`, keepView);
 			if (currentStage(s)?.walls.length) await this.#loadMesh();
 			else view.clearMesh();
 		} catch (err) {
@@ -354,8 +353,7 @@ class Session {
 
 	async #loadMesh() {
 		try {
-			const header = await apiJson<MeshHeaderT>(`jobs/${this.jobId}/mesh.json`);
-			view.setMesh(header, await apiBuffer(`jobs/${this.jobId}/mesh.bin`));
+			await showWalls(`jobs/${this.jobId}`);
 		} catch (err) {
 			this.setFinishError("Couldn't show the walls", message(err));
 		}
@@ -509,6 +507,25 @@ class Session {
 }
 
 export const session = new Session();
+
+// A map's points from the local server (`at`: its job, or its scan in the library), shown unless
+// `current` says it was left meanwhile. Whether they were shown.
+export async function showPoints(at: string, keepView: boolean, current = () => true) {
+	const header = await apiJson<ViewHeaderT>(`${at}/view.json`);
+	const points = await apiBuffer(`${at}/view.bin`);
+	if (!current()) return false;
+	view.show(header, points, keepView);
+	return true;
+}
+
+// Likewise its walls.
+export async function showWalls(at: string, current = () => true) {
+	const header = await apiJson<MeshHeaderT>(`${at}/mesh.json`);
+	const mesh = await apiBuffer(`${at}/mesh.bin`);
+	if (!current()) return false;
+	view.setMesh(header, mesh);
+	return true;
+}
 
 // A reload or closing the tab would lose an unsaved edit of a library scan (its page can't find
 // the job again; a merge's comes back from the address, restore()): the browser asks first, as

@@ -19,6 +19,23 @@ export const uploaded = (task: UploadTask, sent: (bytes: number) => void) =>
 		task.on('state_changed', (s) => sent(s.bytesTransferred), reject, resolve)
 	);
 
+// Upload a file to `path` in Storage, resumably. `sent` hears how many of its bytes have gone, and
+// `started` gets the task, to cancel it.
+export async function sendFile(
+	path: string,
+	blob: Blob,
+	meta: { contentType: string; contentDisposition?: string },
+	sent: (bytes: number) => void = () => {},
+	started: (task: { cancel(): boolean }) => void = () => {}
+): Promise<CloudFileT> {
+	const { storage, st } = await fileStore();
+	const ref = st.ref(storage, path);
+	const task = st.uploadBytesResumable(ref, blob, { ...meta, cacheControl: IMMUTABLE });
+	started(task);
+	await uploaded(task, sent);
+	return cloudFile(st, ref, path.split('/').pop()!, blob.size, meta.contentType);
+}
+
 export const cloudFile = async (
 	st: StorageT['st'],
 	ref: StorageReference,
