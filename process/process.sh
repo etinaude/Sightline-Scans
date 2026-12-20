@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ ${#sessions[@]} -gt 0 ] || die "Which session? (see $0 --help)"
+[[ $skip =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--skip needs seconds, not '$skip'."
 
 venv_python="${MAP_MERGE_VENV:-$LIVOX_HOME/venv}/bin/python"  # edit.sh's, with Open3D
 [ -x "$venv_python" ] || die "Closing loops needs the editor's Python: run ./install.sh (or edit/edit.sh --setup)."
@@ -45,31 +46,41 @@ if ldd "$glim_bin" | grep -q 'gtsam.*not found'; then
   ! ldd "$glim_bin" | grep -q 'gtsam.*not found' || die "GLIM can't find GTSAM: run ./install.sh again."
 fi
 
-# GLIM's dump folder for SESSION, mapping it first unless that's done. Prints the dump's path.
+# Where SESSION is mapped: OUT if given, else SESSION_glim beside it (not inside: the editor lists
+# a session folder as its one map). SESSION is a session folder, its bag folder, or a folder this
+# already mapped, which is its own.
+map_dir() {
+  local session=$1 out=${2:-}
+  if [ -d "$session/dump" ]; then
+    echo "$session"
+    return 0
+  fi
+  [ -d "$session/bag" ] || session=$(dirname "$session")
+  echo "${out:-${session}_glim}"
+}
+
+# GLIM's dump of SESSION in DIR (map_dir's), mapping it first unless that's done. Prints the dump's
+# path.
 map_session() {
-  local session=$1 bag dir converted started=$SECONDS
+  local session=$1 dir=$2 bag name converted started=$SECONDS
   if [ -d "$session/dump" ]; then  # a folder this already mapped
     echo "$session/dump"
     return 0
   fi
   bag="$session/bag"
-  if [ ! -d "$bag" ]; then
-    bag=$session
-    session=$(dirname "$bag")
-  fi
-  # Not inside the session: the editor lists a session folder as its one map.
-  dir=${single_out:-${session}_glim}
+  [ -d "$bag" ] || bag=$session
+  name=$(basename "$(dirname "$bag")")
   # Mapped already (GLIM's dump finished: map.pcd is only there for a session processed alone).
   # A dump made with another --skip is made again.
   if [ "$(cat "$dir/dump/.complete" 2>/dev/null)" = "skip=$skip" ] ||
     { [ ! -f "$dir/dump/.complete" ] && [ -d "$dir/dump" ] && [ -f "$dir/map.pcd" ]; }; then
-    log_ok "$(basename "$session") is already mapped: $(hl "$dir")"
+    log_ok "$name is already mapped: $(hl "$dir")"
     echo "$dir/dump"
     return 0
   fi
   compgen -G "$bag/*.mcap" >/dev/null || die "No bag (.mcap) in $bag."
 
-  log_step "Mapping $(basename "$session")"
+  log_step "Mapping $name"
   if [ ! -f "$bag/metadata.yaml" ]; then
     log_warn "The bag wasn't closed (was the power cut?): rebuilding its index, which reads it all..."
     ros2 bag reindex "$bag" -s mcap >&2
@@ -82,7 +93,7 @@ map_session() {
   need=$(($(du -sb "$bag" | cut -f 1) * 6 / 10))
   free=$(df -B1 --output=avail "$dir" | tail -n 1 | tr -d ' ')
   [ "$free" -gt "$need" ] ||
-    die "Mapping $(basename "$session") needs ~$(numfmt --to=iec "$need") free beside it for a copy of its lidar data; $(numfmt --to=iec "$free") is free."
+    die "Mapping $name needs ~$(numfmt --to=iec "$need") free beside it for a copy of its lidar data; $(numfmt --to=iec "$free") is free."
   converted="$dir/pointcloud2"
   rm -rf "$converted" "$dir/dump"  # left by a run that was stopped
   trap 'rm -rf "$converted"' EXIT
@@ -100,6 +111,7 @@ map_session() {
   rm -rf "$converted"
   trap - EXIT
   [ -d "$dir/dump" ] || die "GLIM saved no map: see its messages above."
+  sync -f "$dir/dump"  # on the disk before the mark that vouches for it
   echo "skip=$skip" >"$dir/dump/.complete"  # so a join that fails later doesn't map it again
   log_ok "Mapped in $(hms $((SECONDS - started)))"
   echo "$dir/dump"
@@ -115,22 +127,21 @@ export_map() {
 }
 
 if [ ${#sessions[@]} -eq 1 ]; then
-  single_out=$out
-  dump=$(map_session "${sessions[0]}")
-  dest=$(dirname "$dump")
-  # Never over a map already made: it may be one the user kept from an older version.
+  dest=$(map_dir "${sessions[0]}" "$out")
+  # Never over a map already made (it may be one the user kept from an older version), and said
+  # before mapping, which takes hours.
   if [ -f "$dest/map.pcd" ]; then
     log_ok "Already processed: $(hl "$dest/map.pcd"). Delete it to process again."
     exit 0
   fi
+  dump=$(map_session "${sessions[0]}" "$dest")
   export_map "$dest" "$dump"
 else
-  single_out=""
   out=${out:-${RIG_MAPS:-$HOME/cave_maps}/joined_$(date +%Y%m%d_%H%M%S)}
   [ ! -e "$out/map.pcd" ] || die "$out already holds a map: pick another folder with -o."
   dumps=()
   for s in "${sessions[@]}"; do
-    dump=$(map_session "$s")  # on its own, so that set -e stops on a failure
+    dump=$(map_session "$s" "$(map_dir "$s")")  # on its own, so that set -e stops on a failure
     dumps+=("$dump")
   done
   log_info "Joining ${#dumps[@]} sessions in the order given"
