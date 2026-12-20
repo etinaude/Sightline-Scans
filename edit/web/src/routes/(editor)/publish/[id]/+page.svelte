@@ -93,6 +93,8 @@
 		return [...here.map((r) => ({ ...r, online: false })), ...gone];
 	});
 	let picked = $derived(withRecs ? form.recordings : []);
+	// The merged scans' names as they go online: one left empty keeps the scan's own.
+	let labels = $derived(form.labels.map((l, i) => l.trim() || detail?.labels[i] || ''));
 	// What's uploaded: all of it for a new scan; for one published before, only what changed.
 	let uploads = $derived.by(() => {
 		if (!m || !detail || (existing && !kept)) return null;
@@ -386,7 +388,7 @@
 			// them, from this copy's own spacing.
 			const again = view.header !== null;
 			view.pointSize = defaultSlider(manifest.view.spacing);
-			view.show({ ...manifest.view, labels: form.labels }, points, again, form.startView);
+			view.show({ ...manifest.view, labels }, points, again, form.startView);
 			if (manifest.mesh) {
 				const mesh = await fetchFile(at('mesh.bin.gz'), true);
 				if (!current()) return;
@@ -400,9 +402,9 @@
 
 	// Renaming the merged scans shows in the legend straight away.
 	$effect(() => {
-		const labels = form.labels.map((l, i) => l.trim() || detail?.labels[i] || '');
+		const names = labels;
 		untrack(() => {
-			if (view.header && labels.length === view.header.labels.length) view.relabel(labels);
+			if (view.header && names.length === view.header.labels.length) view.relabel(names);
 		});
 	});
 
@@ -539,11 +541,7 @@
 		if (!detail) return;
 		publisher.publish(
 			detail,
-			{
-				...form,
-				labels: form.labels.map((l, i) => l.trim() || detail!.labels[i]),
-				recordings: picked
-			},
+			{ ...form, labels, recordings: picked },
 			separate,
 			recs?.recordings ?? []
 		);
