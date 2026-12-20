@@ -19,6 +19,7 @@
 	} = $props();
 
 	let over = $state(false); // a file dragged over it
+	let off = $derived(disabled || busy);
 </script>
 
 <div class="photo">
@@ -26,19 +27,20 @@
 		class="drop"
 		class:over
 		class:empty={!photo}
-		class:off={disabled || busy}
+		class:off
 		title={photo ? 'Click or drop a photo to change it' : undefined}
 		ondragover={(e) => {
-			if (disabled) return;
+			// Taken even when off: else the browser opens the file, leaving the editor.
 			e.preventDefault();
-			over = true;
+			if (!off) over = true;
+			else if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
 		}}
 		ondragleave={() => (over = false)}
 		ondrop={(e) => {
 			e.preventDefault();
 			e.stopPropagation();
 			over = false;
-			onchoose(e.dataTransfer?.files[0]);
+			if (!off) onchoose(e.dataTransfer?.files[0]);
 		}}
 	>
 		{#if photo}
@@ -50,7 +52,7 @@
 			type="file"
 			accept="image/*"
 			aria-label={label}
-			disabled={disabled || busy}
+			disabled={off}
 			onchange={(e) => {
 				const f = e.currentTarget.files?.[0];
 				e.currentTarget.value = '';
