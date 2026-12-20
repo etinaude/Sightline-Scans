@@ -112,6 +112,15 @@
 			wall: h.index === null
 		};
 	});
+	// The pointer going onto the readout leaves the map, which clears view.hover: it keeps what it
+	// showed, so its coordinates can be copied. Caught in the capture phase, before the viewer's
+	// own pointerleave clears the hover.
+	let readoutBox = $state.raw<HTMLElement>();
+	let pinned = $state.raw<typeof readout>(null);
+	let shown = $derived(readout ?? pinned);
+	function leaveMap(e: PointerEvent) {
+		if (readoutBox?.contains(e.relatedTarget as Node | null)) pinned = readout;
+	}
 
 	let bar = $derived(view.scale ? niceLength(view.scale, 120) : null);
 	let hint = $derived.by(() => {
@@ -191,6 +200,7 @@
 
 <canvas
 	bind:this={canvas}
+	onpointerleavecapture={leaveMap}
 	class:lasso={tools.tool === 'area'}
 	style:cursor={tools.tool === 'none' || tools.tool === 'area' ? null : 'crosshair'}
 ></canvas>
@@ -230,20 +240,26 @@
 	{/if}
 
 	<!-- A phone has no pointer hovering over the map. -->
-	{#if readout && !phone.on}
-		<div class="readout" style:left="{inset + 12}px">
+	{#if shown && !phone.on}
+		<div
+			class="readout"
+			role="presentation"
+			style:left="{inset + 12}px"
+			bind:this={readoutBox}
+			onpointerleave={() => (pinned = null)}
+		>
 			<button
 				class="xyz"
 				title="Copy the coordinates"
-				onclick={() => tools.copy(readout.xyz.join(', '))}
+				onclick={() => tools.copy(shown.xyz.join(', '))}
 			>
-				{readout.xyz.join('  ')}
+				{shown.xyz.join('  ')}
 			</button>
-			<span class="muted">{readout.frame}{readout.wall ? ', on the walls' : ''}</span>
-			<span>{readout.height}</span>
-			{#if readout.scan}<span>Scan: {readout.scan}</span>{/if}
-			{#if readout.intensity}<span>Intensity {readout.intensity}</span>{/if}
-			{#if readout.fit}<span>{readout.fit}</span>{/if}
+			<span class="muted">{shown.frame}{shown.wall ? ', on the walls' : ''}</span>
+			<span>{shown.height}</span>
+			{#if shown.scan}<span>Scan: {shown.scan}</span>{/if}
+			{#if shown.intensity}<span>Intensity {shown.intensity}</span>{/if}
+			{#if shown.fit}<span>{shown.fit}</span>{/if}
 		</div>
 	{/if}
 
