@@ -1,0 +1,9 @@
+# Installed into ~/livox/venv by edit/edit.sh on first run.
+# open3d-cpu (no CUDA, smaller) is only built for x86-64; ARM boards get open3d, CPU-only there.
+open3d-cpu==0.20.0; platform_machine == "x86_64"
+open3d==0.20.0; platform_machine != "x86_64"
+# Publishing (publish.py): LAZ files. Wheels, no compiler needed.
+laspy==2.7.0
+lazrs==0.9.0
+# Publishing raw recordings (publish.py recording): zstd. A wheel.
+zstandard==0.26.0

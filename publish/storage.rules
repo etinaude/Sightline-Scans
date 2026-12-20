@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Storage rules for the online scan library (see "Your own online library" in the README).
+//
+// A template: publish/firebase.sh replaces __OWNER_EMAIL__ and writes the result to
+// publish/.generated/ (gitignored), which firebase.json points at. Don't deploy this file as is.
+//
+// Only the owner reads, lists, writes and deletes. Everyone else fetches a published scan's files
+// through the download-token URLs kept in its Firestore document; those bypass these rules, so no
+// public read rule is needed, and a hidden scan's files are never listed.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email == '__OWNER_EMAIL__'
+        && request.auth.token.email_verified == true;
+    }
+
+    // scans/{scanId}/{upload}/{file}: a new upload folder per publish, files never rewritten.
+    // share.jpg is the picture link previews show (web/src/lib/share.ts).
+    match /scans/{scanId}/{upload}/{file} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && file.matches('^(raw\\.(laz|las|pcd|ply)|small\\.(ply|pcd|laz)|view\\.bin\\.gz|mesh\\.bin\\.gz|thumb\\.(png|webp)|share\\.jpg|(entrance|cover)\\.(webp|jpg))$')
+        && request.resource.size < 20 * 1024 * 1024 * 1024;
+    }
+
+    // scans/{scanId}/{upload}/files/{file}: the files added to its Info, under the names the
+    // editor gave them (web/src/lib/info.ts fileName). Checked loosely here: no characters a
+    // system can't save, not hidden, and short (120 characters is under 480 however counted).
+    match /scans/{scanId}/{upload}/files/{file} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && file.size() <= 480
+        && !file.matches('^[. ].*|.*[. ]$|.*[<>:"\\\\|?*\\x00-\\x1f\\x7f].*')
+        && request.resource.size < 500 * 1024 * 1024;
+    }
+
+    // scans/{scanId}/{upload}/photos/{file}: its markers' photos, WebP or JPEG, under the names
+    // the editor gave them (server.py: 12 hex digits).
+    match /scans/{scanId}/{upload}/photos/{file} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && file.matches('^[A-Za-z0-9_-]{1,40}\\.(webp|jpg)$')
+        && request.resource.contentType.matches('image/(webp|jpeg)')
+        && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // scans/{scanId}/{upload}/raw/{recording}/{file}: a raw recording published with it, by the
+    // id it's known by (when it started, in ns): its metadata.yaml and its .mcap files compressed
+    // (publish.py recording). Several GB each.
+    match /scans/{scanId}/{upload}/raw/{recording}/{file} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && recording.matches('^[0-9]{1,20}$')
+        && file.matches('^(metadata\\.yaml|[A-Za-z0-9_.-]{1,80}\\.mcap\\.zst)$')
+        && request.resource.size < 100 * 1024 * 1024 * 1024;
+    }
+
+    // Listing a scan's folders (to find and delete old or orphaned uploads): owner only.
+    match /scans/{path=**} {
+      allow list: if isOwner();
+    }
+
+    // Everything else is denied: no rule allows it.
+  }
+}

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="visualiser/web/static/favicon.svg" alt="" width="96">
+<img src="edit/web/static/favicon.svg" alt="" width="96">
 
 # Sightline Scans
 
@@ -165,7 +165,7 @@ Ethernet. One NP-F970 lasts about 6.5 h, and the 1 TB SSD holds about 65 h of re
 | `isn't installed` or `isn't built`         | Re-run `./install.sh`                                                                                      |
 | The map smears, or Process makes no map    | Hold the rig still for the first 10 s and walk more slowly; start where there's detail                     |
 | The power was cut mid-scan                 | Process it as usual: the bag is repaired first, and loses at most its last 10 s                            |
-| The display says _No signal_               | `scripts/rig/setup.sh --check`, then `journalctl -u cave-rig`; check TX goes to the display's RX           |
+| The display says _No signal_               | `feedback/setup.sh --check`, then `journalctl -u cave-rig`; check TX goes to the display's RX           |
 | The button does nothing                    | `journalctl -u cave-rig` says why                                                                          |
 | _Sign-in isn't allowed from this address_  | Open the editor at `localhost`, not `127.0.0.1`                                                            |
 

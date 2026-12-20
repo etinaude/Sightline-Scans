@@ -1,6 +1,6 @@
 """Render the README's hero animation: a cave passage being mapped, drawn like the viewer.
 
-The passage is the made-up cave from the tests (visualiser/tests/synthetic.py), with its ceiling
+The passage is the made-up cave from the tests (edit/tests/synthetic.py), with its ceiling
 cut away. A rig walks along it and the map fills in ahead of it, coloured by height with the
 viewer's ramp and eye-dome lighting.
 
@@ -16,7 +16,7 @@ import tempfile
 import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "visualiser" / "tests"))
+sys.path.insert(0, str(ROOT / "edit" / "tests"))
 from synthetic import Cave  # noqa: E402
 
 W, H, SS = 960, 400, 2           # output size, supersampling

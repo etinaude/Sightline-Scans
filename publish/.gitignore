@@ -1,0 +1,4 @@
+# Rules rendered with the owner email by firebase.sh
+.generated/
+# The emulators' logs
+*-debug.log

@@ -15,10 +15,10 @@
 #   - ROS 2 Jazzy (desktop, dev tools, pcl_ros) and build tools, from apt
 #   - GLIM, for Process, from its author's apt source (not on the rig, which only scans)
 #   - Bun into ~/.bun, for the editor's and website's interface
-#   - the Livox SDK and ROS driver under ~/livox (scripts/livox/setup.sh)
-#   - the editor's Python env (~/livox/venv) and interface (scripts/edit.sh --setup)
+#   - the Livox SDK and ROS driver under ~/livox (scan/setup.sh)
+#   - the editor's Python env (~/livox/venv) and interface (edit/edit.sh --setup)
 #   - on the rig, the record button and status display, and the display's firmware
-#     (scripts/rig/setup.sh)
+#     (feedback/setup.sh)
 # It works out the lidar's Ethernet port and the board's pins (scripts/machine.sh) and saves them
 # in ~/.config/cave-mapping/config, which re-running keeps.
 set -euo pipefail
@@ -61,7 +61,7 @@ main() {
     die "needs Ubuntu 24.04 or a derivative of it, not ${PRETTY_NAME:-this system}"
 
   local dir clone=true
-  if [ -f "$SELF" ] && [ -f "$(dirname "$SELF")/scripts/livox/setup.sh" ]; then
+  if [ -f "$SELF" ] && [ -f "$(dirname "$SELF")/scan/setup.sh" ]; then
     dir=$(cd "$(dirname "$SELF")" && pwd)
     clone=false
   else
@@ -131,21 +131,21 @@ main() {
   fi
 
   step "Livox SDK and driver -> ${LIVOX_HOME:-$HOME/livox}"
-  scripts/livox/setup.sh
+  scan/setup.sh
 
   step "The editor"
-  scripts/edit.sh --setup
+  edit/edit.sh --setup
 
   if $rig; then
     step "The record button and status display (sudo)"
-    scripts/rig/setup.sh
+    feedback/setup.sh
   fi
 
   step "Done"
   if $rig; then
     echo "The rig is ready: press the button to record, and hold it 2 s to stop. The display shows"
     echo "how it's going."
-    scripts/rig/setup.sh --check
+    feedback/setup.sh --check
     echo
   fi
   cat <<EOF

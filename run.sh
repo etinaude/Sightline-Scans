@@ -7,8 +7,8 @@
 #                               map sessions with GLIM; without any, pick from a list
 #   ./run.sh edit [FILE...]     the editor in the browser (merge, edit, publish); with files,
 #                               merge them in the terminal
-# Arguments after the command go to the script behind it (scripts/scan.sh, process.sh, edit.sh;
-# each has --help).
+# Arguments after the command go to the script behind it (scan/scan.sh, process/process.sh,
+# edit/edit.sh; each has --help).
 set -eo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 scripts=$root/scripts
@@ -100,7 +100,7 @@ cmd_scan() {
     echo >&2
     set -- -o "$maps/livox_$(date +%Y%m%d_%H%M%S)"
   fi
-  exec "$scripts/scan.sh" "$@"
+  exec "$root/scan/scan.sh" "$@"
 }
 
 # The first Espressif board on USB, if any.
@@ -128,15 +128,15 @@ cmd_feedback() {
   key=$(ask_key q)
   echo >&2
   case $key in
-    1) exec "$scripts/rig/flash_display.sh" ${port:+"$port"} ;;
-    2) exec python3 "$scripts/rig/display_check.py" ${port:+"$port"} --show 3 ;;
+    1) exec "$root/feedback/flash_display.sh" ${port:+"$port"} ;;
+    2) exec python3 "$root/feedback/display_check.py" ${port:+"$port"} --show 3 ;;
     3)
       needs_install
       if $service && systemctl is-active --quiet cave-rig; then
         die "The cave-rig service is running and owns the button: sudo systemctl stop cave-rig"
       fi
       log_info "Press Enter to start a recording and again to stop it; Ctrl-C quits."
-      exec python3 "$scripts/rig/rig.py" --button key --serial "${port:--}" --maps "$maps"
+      exec python3 "$root/feedback/rig.py" --button key --serial "${port:--}" --maps "$maps"
       ;;
     4) $service && exec journalctl -u cave-rig -f ;;
   esac
@@ -191,12 +191,12 @@ cmd_process() {
     set -- "${chosen[@]}"
   fi
   log_info "Processing: $(printf '%s ' "${@##*/}")"
-  exec "$scripts/process.sh" "$@"
+  exec "$root/process/process.sh" "$@"
 }
 
 cmd_edit() {
   [ $# -gt 0 ] || set -- -o "$maps"  # the Scans page lists where recordings go (RIG_MAPS)
-  exec "$scripts/edit.sh" "$@"
+  exec "$root/edit/edit.sh" "$@"
 }
 
 command=${1:-}

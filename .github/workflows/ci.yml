@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: visualiser/requirements.txt
+          cache-dependency-path: edit/requirements.txt
 
       # Open3D loads these at import, even without a display.
       - name: Install Open3D's system libraries
@@ -34,16 +34,16 @@ jobs:
 
       # The annotate plugin puts each failure on the run's summary page.
       - name: Install Python packages
-        run: pip install -r visualiser/requirements.txt pytest pytest-github-actions-annotate-failures
+        run: pip install -r edit/requirements.txt pytest pytest-github-actions-annotate-failures
 
       # The merges and wall meshes (marked slow) take ~10 s each; run them locally with
       # scripts/test.sh.
       - name: Test
-        run: python -m pytest visualiser/tests -m "not slow" -p no:cacheprovider
+        run: python -m pytest edit/tests process -m "not slow" -p no:cacheprovider
 
       # The rig's button and display service, with a fake scan.sh: ~1 s.
       - name: Test the rig service
-        run: python -m unittest discover scripts/rig
+        run: python -m unittest discover feedback
 
   web:
     name: Web check, tests and build
@@ -51,7 +51,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: visualiser/web
+        working-directory: edit/web
     steps:
       - uses: actions/checkout@v5
 
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('visualiser/web/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('edit/web/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile

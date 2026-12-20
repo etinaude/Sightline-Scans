@@ -6,12 +6,12 @@ updates:
       interval: weekly
 
   - package-ecosystem: pip
-    directory: /visualiser
+    directory: /edit
     schedule:
       interval: weekly
 
   - package-ecosystem: bun
-    directory: /visualiser/web
+    directory: /edit/web
     schedule:
       interval: weekly
     groups:
