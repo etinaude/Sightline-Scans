@@ -90,7 +90,8 @@
 
 	$effect(() => {
 		account.start();
-		if (configured && account.ready && !cloud.loaded) cloud.refresh();
+		if (configured && account.ready && (!cloud.loaded || cloud.asOwner !== account.owner))
+			cloud.refresh();
 	});
 
 	$effect(() => {
