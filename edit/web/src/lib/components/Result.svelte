@@ -28,7 +28,8 @@
 	{/if}
 	{#if result.warnings?.length}
 		<ul class="warnings">
-			{#each result.warnings as w (w)}
+			<!-- Not keyed by their text: two can read the same, and a keyed list throws then. -->
+			{#each result.warnings as w}
 				<li>{w}</li>
 			{/each}
 		</ul>
