@@ -3,5 +3,3 @@ node_modules
 # The website (bun run build) and the editor (bun run build:editor, which edit.sh runs)
 build
 build-editor
-# The repo root ignores lib/ (a Python habit); SvelteKit keeps its code there.
-!src/lib/
