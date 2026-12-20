@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -44,6 +45,21 @@ def api(app, path, method='GET', body=None, token=True, raw=None, ctype=None):
     if ctype:
         headers['Content-Type'] = ctype
     return request(app, f'/api/{path}', method, data, headers)
+
+
+def raw(app, method, path, headers, body=b'', timeout=10):
+    """The status of a request to /api/path sent as written (the headers as given, with the
+    token): the client stops sending after body and waits for the answer. None if none came."""
+    head = {'Host': f'127.0.0.1:{app.port}', 'X-Token': app.token, **headers}
+    lines = [f'{method} /api/{path} HTTP/1.1'] + [f'{k}: {v}' for k, v in head.items()]
+    with socket.create_connection(('127.0.0.1', app.port), timeout=timeout) as s:
+        s.sendall(('\r\n'.join(lines) + '\r\n\r\n').encode() + body)
+        s.shutdown(socket.SHUT_WR)
+        try:
+            answer = s.recv(100)
+        except TimeoutError:
+            return None
+    return int(answer.split()[1]) if answer else None
 
 
 def decoded(status, headers, body):

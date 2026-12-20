@@ -11,7 +11,7 @@ import numpy as np
 
 import info as scaninfo
 import library
-from serving import api, request
+from serving import api, raw, request
 from synthetic import write_pcd
 from test_edit import finished, prepared, root, site  # noqa: F401 (fixtures)
 from test_library import snapshot
@@ -150,6 +150,19 @@ def test_the_cover_photo_is_kept_apart_from_the_entrance_photo(site, root):
     assert body['info']['photo'] == 'entrance.webp'
     assert send(site, f'library/{scan}/info/cover')[0] == 404
     assert sorted(os.listdir(folder)) == ['entrance.webp', 'info.json', 'map.pcd']
+
+
+def test_a_photo_cut_short_is_not_kept(site, root):
+    """A photo whose upload stops part way (the connection dropped) changes nothing."""
+    folder = root / 'Migovec' / 'trip4'
+    scan = sid('Migovec/trip4')
+    send(site, f'library/{scan}/info/photo', 'PUT', raw=WEBP)
+    before = snapshot(folder)
+    for method, path in (('PUT', 'info/photo'), ('PUT', 'info/cover'), ('POST', 'photos')):
+        status = raw(site, method, f'library/{scan}/{path}', {'Content-Length': len(JPEG)},
+                     JPEG[:20])
+        assert status == 400, path
+    assert snapshot(folder) == before
 
 
 def test_a_read_only_folder_says_so_and_stays_as_it_is(site, root):

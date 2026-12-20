@@ -1301,7 +1301,7 @@ class Handler(BaseHTTPRequestHandler):
                 if length > scaninfo.PHOTO_MAX:
                     raise HttpError(413, f'The photo is too big (at most '
                                          f'{scaninfo.PHOTO_MAX >> 20} MB)')
-                data = self.rfile.read(length)
+                data = self._read(length, 'Photo')
                 if why:
                     raise scaninfo.InfoError(409, why)
                 scaninfo.write_photo(where, data, key)
@@ -1344,6 +1344,13 @@ class Handler(BaseHTTPRequestHandler):
             return int(self.headers.get('Content-Length', ''))
         except ValueError:
             raise HttpError(411, 'Content-Length required')
+
+    def _read(self, length, what):
+        """The request's body, which must be length bytes."""
+        data = self.rfile.read(length)
+        if len(data) < length:
+            raise HttpError(400, f'{what} upload interrupted')
+        return data
 
     def _json_body(self):
         length = int(self.headers.get('Content-Length') or 0)
@@ -1389,9 +1396,7 @@ class Handler(BaseHTTPRequestHandler):
         length = self._length()
         if length > scaninfo.PHOTO_MAX:
             raise HttpError(413, f'The photo is too big (at most {scaninfo.PHOTO_MAX >> 20} MB)')
-        data = self.rfile.read(length)
-        if len(data) < length:
-            raise HttpError(400, 'Photo upload interrupted')
+        data = self._read(length, 'Photo')
         why = scaninfo.problem(scan)
         try:
             if why:
@@ -1425,9 +1430,7 @@ class Handler(BaseHTTPRequestHandler):
             cloud = (job.files.get(fid) or {}).get('path')
         if not cloud:
             raise HttpError(409, 'Upload the scan before its path')
-        data = self.rfile.read(length)
-        if len(data) < length:
-            raise HttpError(400, 'Path upload interrupted')
+        data = self._read(length, 'Path')
         with open(os.path.splitext(cloud)[0] + library.PATH_SUFFIX, 'wb') as f:
             f.write(data)
         return self._send(200, {'ok': True})
