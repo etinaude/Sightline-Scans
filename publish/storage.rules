@@ -33,7 +33,7 @@ service firebase.storage {
       allow create, update: if isOwner()
         && file.size() <= 480
         && !file.matches('^[. ].*|.*[. ]$|.*[<>:"\\\\|?*\\x00-\\x1f\\x7f].*')
-        && request.resource.size < 500 * 1024 * 1024;
+        && request.resource.size <= 500 * 1024 * 1024;
     }
 
     // scans/{scanId}/{upload}/photos/{file}: its markers' photos, WebP or JPEG, under the names
