@@ -472,7 +472,11 @@ export function load<T>(scope: string, what: string): T | null {
 }
 
 export function save(scope: string, what: string, value: unknown) {
-	if (scope) sessionStorage.setItem(`cave-mapping:${scope}:${what}`, JSON.stringify(value));
+	try {
+		if (scope) sessionStorage.setItem(`cave-mapping:${scope}:${what}`, JSON.stringify(value));
+	} catch {
+		// Full, or site data blocked: it just won't be remembered.
+	}
 }
 
 // "130,559 points, 14.3 × 8.8 × 5.4 m": how many points, and how big its view (once loaded) is.
