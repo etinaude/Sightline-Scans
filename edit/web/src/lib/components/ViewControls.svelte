@@ -3,7 +3,7 @@
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { tip } from '#lib/keys.ts';
 	import { phone } from '#lib/phone.svelte.ts';
-	import type { ViewHeaderT } from '#lib/types/types.ts';
+	import type { ColourModeT, ViewHeaderT } from '#lib/types/types.ts';
 	import { NO_FIT_CSS, PALETTE, VIRIDIS_CSS } from '#lib/viewer/colours.ts';
 	import { clock } from '#lib/viewer/route.ts';
 	import { MODES, view } from '#lib/view.svelte.ts';
@@ -13,27 +13,19 @@
 	let fit = $derived(header.fit ?? null);
 	const cm = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)} cm`);
 	let duration = $derived(view.route ? view.route.end - view.route.start : null);
+	// Why a colouring can't be chosen, or false; its tooltip says so only then.
+	const colour = (value: ColourModeT, label: string, why: string | false) => ({
+		value,
+		label,
+		disabled: !!why,
+		title: why || undefined
+	});
 	let colours = $derived(
 		[
-			{ value: 'height' as const, label: 'Height' },
-			{
-				value: 'scan' as const,
-				label: 'Scan',
-				disabled: header.labels.length < 2,
-				title: 'Needs two or more scans'
-			},
-			{
-				value: 'intensity' as const,
-				label: 'Intensity',
-				disabled: !header.intensity,
-				title: 'These files have no intensity'
-			},
-			{
-				value: 'fit' as const,
-				label: 'Fit',
-				disabled: !fit,
-				title: 'Where the scans disagree: needs a merge of two or more'
-			}
+			colour('height', 'Height', false),
+			colour('scan', 'Scan', header.labels.length < 2 && 'Needs two or more scans'),
+			colour('intensity', 'Intensity', !header.intensity && 'These files have no intensity'),
+			colour('fit', 'Fit', !fit && 'Where the scans disagree: needs a merge of two or more')
 		].filter((o) => MODES.includes(o.value))
 	);
 </script>
