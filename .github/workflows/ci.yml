@@ -1,4 +1,5 @@
-# Tests the editor's Python, the rig service and the Svelte app on every push and pull request.
+# Tests the Python of Edit and Process, the rig service, the shell scripts' syntax and the Svelte
+# app on every push and pull request.
 # Nothing is deployed from here: Cloudflare Pages builds the website itself.
 name: CI
 
@@ -45,6 +46,16 @@ jobs:
       - name: Test the rig service
         run: python -m unittest discover feedback
 
+  shell:
+    name: Shell syntax
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: bash -n every script
+        run: git ls-files -z '*.sh' | xargs -0 -n 1 bash -n
+
   web:
     name: Web check, tests and build
     runs-on: ubuntu-24.04
@@ -69,6 +80,6 @@ jobs:
       - run: bun run check
       - run: bun test src
 
-      # Without web/.env (kept out of git) the website builds with the online library off,
-      # which is enough to show it builds.
+      # Without .env (kept out of git) the website builds with the online library off, which is
+      # enough to show it builds.
       - run: bun run build
