@@ -55,8 +55,8 @@ Pages. Everything else works without them.
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project with Storage
    (the paid Blaze plan: set a budget alert), Firestore in production mode in the same location,
-   and Google sign-in. Replace the project ID `cave-mapping` in `publish/.firebaserc` and
-   `publish/firebase.sh` with yours.
+   and Google sign-in. Replace the project ID `cave-mapping` in `publish/firebase.sh`
+   (`prod=`) with yours.
 2. Copy `edit/web/.env.example` to `edit/web/.env` and fill it in from Project
    settings → Your apps. Put `OWNER_EMAIL=<your Google address>` in `publish/.env`. Both are
    gitignored; never commit them.
