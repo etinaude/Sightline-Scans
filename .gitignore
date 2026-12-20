@@ -219,10 +219,6 @@ __marimo__/
 
 
 .vscode/
-# colcon workspace
-install/
-log/
-
 # Firebase CLI deploy cache
 .firebase/
 

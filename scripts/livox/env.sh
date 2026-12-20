@@ -4,7 +4,11 @@
 # USB adapter. Without LIVOX_IFACE, the lidar's port is the wired one with a link
 # (machine_lidar_port).
 
-source "$(dirname "${BASH_SOURCE[0]}")/../ros_env.sh"  # system python + ROS 2 Jazzy
+# ROS 2 Jazzy with the system python: the PlatformIO venv and conda env lack numpy and catkin_pkg,
+# which rosidl needs, and CMake's FindPython prefers an active venv or conda env over PATH.
+unset VIRTUAL_ENV CONDA_PREFIX
+export PATH="/usr/bin:$PATH"
+source /opt/ros/jazzy/setup.bash
 source "$(dirname "${BASH_SOURCE[0]}")/../machine.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../log.sh"
 cave_config_load

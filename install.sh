@@ -11,11 +11,10 @@
 #   CAVE_MAPPING_DIR=DIR    where to clone (default ~/cave-mapping)
 #   CAVE_MAPPING_REPO=URL   what to clone (a fork, say)
 #
-# Asks for sudo only for apt and rosdep. Installs:
+# Asks for sudo only for apt. Installs:
 #   - ROS 2 Jazzy (desktop, dev tools, pcl_ros) and build tools, from apt
 #   - GLIM, for Process, from its author's apt source (not on the rig, which only scans)
 #   - Bun into ~/.bun, for the editor's and website's interface
-#   - the rig's ROS packages in src/ (rosdep, colcon)
 #   - the Livox SDK and ROS driver under ~/livox (scripts/livox/setup.sh)
 #   - the editor's Python env (~/livox/venv) and interface (scripts/edit.sh --setup)
 #   - on the rig, the record button and status display, and the display's firmware
@@ -130,17 +129,6 @@ main() {
     step "GLIM, for Process (sudo)"
     install_glim
   fi
-
-  step "The rig's ROS packages (sudo, for rosdep)"
-  (
-    set +u  # ROS's setup files aren't -u safe
-    . scripts/ros_env.sh
-    [ -d /etc/ros/rosdep/sources.list.d ] || sudo rosdep init
-    rosdep update
-    # KDE neon reports its own OS name, which rosdep doesn't know; it is Ubuntu 24.04 underneath.
-    rosdep install --from-paths src --ignore-src --rosdistro jazzy --os=ubuntu:noble -y
-    colcon build --symlink-install
-  )
 
   step "Livox SDK and driver -> ${LIVOX_HOME:-$HOME/livox}"
   scripts/livox/setup.sh

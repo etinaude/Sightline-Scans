@@ -8,7 +8,7 @@
                               ; several sessions' joined into one, in the order scanned; and
                               OUT/recordings.json naming the sessions' bags (recordings.py)
 
-convert only reads BAG. Run convert and config with ROS's python (scripts/ros_env.sh), and export
+convert only reads BAG. Run convert and config with ROS's python (livox/env.sh), and export
 with the editor's (~/livox/venv, which has Open3D).
 """
 

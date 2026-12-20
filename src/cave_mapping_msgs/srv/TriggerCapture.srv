@@ -1,5 +1,0 @@
-# Take a photo and pin it to the current pose (same path as the CAPTURE button).
----
-bool success
-string message
-cave_mapping_msgs/PhotoPin pin

@@ -22,10 +22,9 @@ just Python 3.12 and [Bun](https://bun.sh).
 | `scripts/livox/`            | The Livox driver's install, launch file, GLIM settings and shared shell helpers (`env.sh`) |
 | `scripts/firebase.sh`       | The online library's Firebase rules: deploy, test, local emulators                         |
 | `scripts/test.sh`           | The tests                                                                                  |
-| `scripts/log.sh`, `machine.sh`, `ros_env.sh` | Shared by the scripts: coloured messages, this computer's settings, ROS's environment |
+| `scripts/log.sh`, `machine.sh` | Shared by the scripts: coloured messages, this computer's settings |
 | `visualiser/`               | The editor's server (Python, Open3D) and `web/`, the Svelte app built as editor and website |
 | `display/`                  | The round display's firmware (PlatformIO)                                                  |
-| `src/`                      | The rig's ROS packages                                                                     |
 
 Run ROS builds through `scripts/`: they make sure the system Python is used, not a venv's.
 
@@ -42,7 +41,6 @@ bun run format   # Prettier
 ```bash
 scripts/test.sh -m "not slow"      # the editor's Python tests, as CI runs them (~1 min)
 scripts/test.sh                    # all of them, with the slow merges and wall meshes (~6 min)
-scripts/test.sh ros                # build and test the rig's ROS packages
 python3 -m unittest discover -s scripts/rig   # the button-and-display service
 scripts/firebase.sh test           # the security rules (needs Java 21 and the Firebase CLI)
 scripts/firebase.sh emulators      # Firebase on this computer, the website at http://localhost:5050
