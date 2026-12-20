@@ -1,3 +1,13 @@
+<script lang="ts" module>
+	import type { TaskT } from '#lib/types/types.ts';
+
+	// A clean-up's own steps, finding what to mark and deleting it, show their progress in its bar.
+	// Others (walls, a save) can run while something is marked: theirs is Finish's.
+	const DELETES: (TaskT | null | undefined)[] = ['drop', 'area', 'cut'];
+	export const cleaning = (task: TaskT | null | undefined) =>
+		task === 'find' || DELETES.includes(task);
+</script>
+
 <script lang="ts">
 	// What's about to be deleted (cleanup.svelte.ts), over the timeline: how much, how far to take
 	// it, and Delete.
@@ -8,7 +18,9 @@
 
 	let { inset }: { inset: number } = $props();
 
-	let working = $derived(cleanup.busy); // looking for them, or deleting
+	let working = $derived(cleanup.busy); // any step: nothing can change meanwhile
+	let task = $derived(session.busy ? session.job.task : null);
+	let deleting = $derived(DELETES.includes(task));
 	let amounts = $derived(
 		cleanup.kind === 'strays' || cleanup.kind === 'ghosts' ? AMOUNTS[cleanup.kind] : null
 	);
@@ -85,18 +97,18 @@
 				title={tip('delete')}
 				onclick={() => cleanup.delete()}
 			>
-				{working ? 'Deleting…' : 'Delete'}
+				{deleting ? 'Deleting…' : 'Delete'}
 			</button>
 		{/if}
 		<button
 			class="close"
 			aria-label="Cancel"
 			title={tip('escape', 'Cancel')}
-			onclick={() => (working && !cleanup.looking ? session.cancel(true) : cleanup.clear())}
+			onclick={() => (deleting ? session.cancel(true) : cleanup.clear())}
 		>
 			<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 		</button>
-		{#if working}<div class="progress" style:width="{session.finishBar * 100}%"></div>{/if}
+		{#if cleaning(task)}<div class="progress" style:width="{session.finishBar * 100}%"></div>{/if}
 	</div>
 {/if}
 

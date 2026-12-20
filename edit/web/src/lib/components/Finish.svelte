@@ -2,6 +2,7 @@
 	// Finishing the map being edited (a new merge, or a scan from the library), and saving it.
 	import { cleanup } from '#lib/cleanup.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
+	import { cleaning } from '#lib/components/CleanupBar.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import { tip } from '#lib/keys.ts';
 	import { savedId } from '#lib/library.svelte.ts';
@@ -15,8 +16,8 @@
 	let job = $derived(session.job);
 	let stages = $derived(job.stages ?? []);
 	let busy = $derived(job.state === 'running');
-	// A clean-up's progress is in its bar, over the view.
-	let stepRunning = $derived(busy && !isMerge(job) && !cleanup.kind);
+	// A clean-up's progress is in its bar, over the view, while that's up.
+	let stepRunning = $derived(busy && !isMerge(job) && !(cleanup.kind && cleaning(job.task)));
 	let walls = $derived(stage.walls.at(-1));
 	let stale = $derived(!walls && stages.slice(0, -1).some((s) => s.walls.length));
 
