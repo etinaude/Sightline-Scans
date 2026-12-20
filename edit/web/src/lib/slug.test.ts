@@ -68,3 +68,21 @@ describe('chooseSlug', () => {
 		expect(chooseSlug('a', 'Cave', [scan('a', 'Old', 10), scan('b', 'Cave', 20)])).toBe('cave-2');
 	});
 });
+
+describe('a long name', () => {
+	const name = 'a very long cave name '.repeat(10);
+
+	test('numbered, still within the limit', () => {
+		const second = assignSlugs([scan('a', name, 10), scan('b', name, 20)]).get('b')!;
+		expect(second.length).toBeLessThanOrEqual(60);
+		expect(second).toMatch(SLUG);
+		expect(second).toEndWith('-2');
+	});
+
+	test('republished under the same name keeps its numbered slug', () => {
+		const three = [scan('a', name, 1), scan('x', name, 2), scan('b', name, 3)];
+		const third = assignSlugs(three).get('b')!;
+		const list = [scan('a', name, 1), scan('b', name, 3, { slug: third })];
+		expect(chooseSlug('b', name, list)).toBe(third);
+	});
+});

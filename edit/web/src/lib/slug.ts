@@ -32,19 +32,24 @@ export function slugify(name: string): string {
 	return words.slice(0, MAX).replace(/-+$/, '') || 'scan';
 }
 
+// The slug numbered n, its words cut short to keep within MAX.
+function numbered(base: string, n: number | string) {
+	const end = `-${n}`;
+	return base.slice(0, MAX - end.length).replace(/-+$/, '') + end;
+}
+
 // The name's slug, numbered past those taken.
 export function freeSlug(name: string, taken: Set<string>): string {
 	const base = slugify(name);
 	if (!taken.has(base)) return base;
-	for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+	for (let n = 2; ; n++) if (!taken.has(numbered(base, n))) return numbered(base, n);
 }
 
 // Whether a slug is the name's, numbered or not: a renamed scan needs a new one.
 function fitsName(slug: string, name: string) {
 	const base = slugify(name);
-	return (
-		slug === base || (slug.startsWith(`${base}-`) && /^\d+$/.test(slug.slice(base.length + 1)))
-	);
+	const n = /-(\d+)$/.exec(slug)?.[1];
+	return slug === base || (n !== undefined && slug === numbered(base, n));
 }
 
 // Every scan's slug, by its id. A stored slug stands (the first, in this order, should two scans
