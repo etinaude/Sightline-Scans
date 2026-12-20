@@ -30,6 +30,7 @@ import {
 import {
 	connectFirestoreEmulator,
 	doc,
+	getDoc,
 	getFirestore,
 	setDoc,
 	setLogLevel,
@@ -47,7 +48,10 @@ setDefaultTimeout(30_000);
 setLogLevel('error'); // not a warning for every write the rules refuse, as they should
 
 function rules(name: string): string {
-	const text = readFileSync(new URL(`../../../publish/.generated/${name}`, import.meta.url), 'utf8');
+	const text = readFileSync(
+		new URL(`../../../publish/.generated/${name}`, import.meta.url),
+		'utf8'
+	);
 	if (!text.includes(`'${OWNER}'`)) {
 		throw new Error(`${name} isn't rendered for ${OWNER}: run publish/firebase.sh test`);
 	}
@@ -210,6 +214,11 @@ describe.skipIf(!haveEmulators)('rules', () => {
 					.set(scan({ slug: 'somerset-house-2' }))
 			);
 			await assertSucceeds(db(owner).doc('scans/pub').update({ slug: 'public-one' }));
+			await assertSucceeds(
+				db(owner)
+					.doc('scans/l')
+					.set(scan({ slug: `${'a'.repeat(58)}-2` }))
+			);
 			await assertFails(db(stranger).doc('scans/pub').update({ slug: 'mine' }));
 			await assertFails(db(anon).doc('scans/pub').update({ slug: 'mine' }));
 		});
@@ -385,10 +394,9 @@ describe.skipIf(!haveEmulators)('rules', () => {
 	describe('Firestore meta/owner and the rest', () => {
 		const db = (c: RulesTestContext) => c.firestore();
 
-		test('meta/owner is readable by the owner only', async () => {
-			await assertSucceeds(db(owner).doc('meta/owner').get()); // not there yet: still allowed
-			await assertSucceeds(db(owner).doc('meta/owner').set({ since: new Date() }));
-			await assertSucceeds(db(owner).doc('meta/owner').get());
+		test('meta/owner is readable by the owner only, and written by nobody', async () => {
+			await assertSucceeds(db(owner).doc('meta/owner').get()); // not there: still allowed
+			await assertFails(db(owner).doc('meta/owner').set({ since: new Date() }));
 			await assertFails(db(stranger).doc('meta/owner').get());
 			await assertFails(db(unverified).doc('meta/owner').get());
 			await assertFails(db(anon).doc('meta/owner').get());
@@ -557,7 +565,7 @@ describe.skipIf(!haveEmulators)('rules', () => {
 				const db = getFirestore(app);
 				const colon = fsHost.lastIndexOf(':');
 				connectFirestoreEmulator(db, fsHost.slice(0, colon), Number(fsHost.slice(colon + 1)));
-				await assertSucceeds(setDoc(doc(db, 'meta/owner'), { checked: true }));
+				await assertSucceeds(getDoc(doc(db, 'meta/owner')));
 				await assertSucceeds(setDoc(doc(db, 'scans/e2e'), scan()));
 				await terminate(db);
 			} finally {

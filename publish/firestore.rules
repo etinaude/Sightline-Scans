@@ -119,7 +119,7 @@ service cloud.firestore {
     }
 
     match /meta/owner {
-      allow read, write: if isOwner();
+      allow read: if isOwner();
     }
 
     // Everything else is denied: no rule allows it.
