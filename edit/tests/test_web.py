@@ -7,7 +7,7 @@ import os
 import pytest
 
 import server
-from serving import request, running
+from serving import raw, request, running
 
 PAGE = '<html><meta name="token" content="__TOKEN__" /><body>app</body></html>'
 
@@ -120,6 +120,27 @@ def test_a_scans_path_file_goes_beside_it(site):
     cloud = app.job(job).files['f1']['path']
     with open(os.path.splitext(cloud)[0] + '.path.csv') as f:
         assert f.read() == 'time,x,y,z\n0.1,0,0,0\n'
+
+
+def test_a_malformed_request_gets_an_answer(site):
+    app, _ = site
+    job = send(app, 'jobs', 'POST')[1]['id']
+    # A negative length would have the server wait for a body until the client hangs up.
+    assert raw(app, 'POST', f'jobs/{job}/find', {'Content-Length': -1}, end=False, timeout=5) == 400
+    assert raw(app, 'POST', f'jobs/{job}/find', {'Content-Length': 'many'}) == 411
+    assert send(app, f'jobs/{job}?since=x', 'GET')[0] == 400
+
+
+def test_ghost_level_is_a_whole_number(site):
+    """finish.py reads the level as an integer: anything else would fail there, after the page
+    was told it had started."""
+    app, _ = site
+    job = app.job(send(app, 'jobs', 'POST')[1]['id'])
+    job.found = {'what': 'ghosts', 'dir': 'unused'}
+    for bad in (True, 2.5, 0, 256, '3', [1]):
+        with pytest.raises(server.HttpError) as e:
+            app.drop(job, bad)
+        assert e.value.code == 400, bad
 
 
 def test_serve_opens_localhost(monkeypatch, tmp_path, capsys):

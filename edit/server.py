@@ -320,7 +320,9 @@ class App:
             if job.found is None:
                 raise HttpError(409, 'Look for them again: the map has changed since')
             strays = job.found['what'] == 'strays'
-            if level not in finish.STRENGTHS if strays else not _between(level, 1, 255):
+            ok = (level in finish.STRENGTHS if strays  # ghosts: finish.py takes a whole number
+                  else type(level) is int and 1 <= level <= 255)
+            if not ok:
                 raise HttpError(400, 'Bad level')
             self._clean(job, 'drop', job.found['what'], f"--found={job.found['dir']}",
                         f'--level={level}')
@@ -958,14 +960,14 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self):
         try:
             self._route()
-        except HttpError as e:
-            self.close_connection = True  # an unread request body must not be parsed as a request
-            self._send(e.code, {'error': str(e)})
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except Exception as e:  # report it rather than drop the connection
-            self.close_connection = True
-            self._send(500, {'error': f'{type(e).__name__}: {e}'})
+            self.close_connection = True  # an unread request body must not be parsed as a request
+            code, msg = ((e.code, str(e)) if isinstance(e, HttpError)
+                         else (500, f'{type(e).__name__}: {e}'))
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the client has gone
+                self._send(code, {'error': msg})
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _handle
 
@@ -1045,7 +1047,10 @@ class Handler(BaseHTTPRequestHandler):
         rest = api[2:]
 
         if rest == [] and get:
-            since = int(query.get('since', ['0'])[0] or 0)
+            try:
+                since = int(query.get('since', ['0'])[0] or 0)
+            except ValueError:
+                raise HttpError(400, 'since must be a whole number')
             return self._send(200, {**job.status(max(since, 0)), 'out_root': app.out_root})
         if len(rest) == 2 and rest[0] == 'files' and ID.match(rest[1]):
             if self.command == 'PUT':
@@ -1341,9 +1346,12 @@ class Handler(BaseHTTPRequestHandler):
     def _length(self):
         """The Content-Length an upload must have."""
         try:
-            return int(self.headers.get('Content-Length', ''))
+            length = int(self.headers.get('Content-Length', ''))
         except ValueError:
             raise HttpError(411, 'Content-Length required')
+        if length < 0:  # rfile.read would wait for the client to close
+            raise HttpError(400, 'Bad Content-Length')
+        return length
 
     def _read(self, length, what):
         """The request's body, which must be length bytes."""
@@ -1353,7 +1361,7 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def _json_body(self):
-        length = int(self.headers.get('Content-Length') or 0)
+        length = self._length() if self.headers.get('Content-Length') else 0
         if length > 1 << 20:
             raise HttpError(413, 'Request too large')
         try:
