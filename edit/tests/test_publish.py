@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 
 import numpy as np
 
@@ -258,6 +259,30 @@ def test_copies_made_before_md5s_get_them(tmp_path):
             del f['md5']
     assert publish.with_md5(out, older) == made
     assert json.load(open(path)) == made  # written back, so worked out once
+
+
+def test_md5s_filled_in_by_requests_at_once(tmp_path):
+    """The page's polls can ask for the same older copies together: none of them may fail, and
+    the manifest is whole after each."""
+    for name in ('raw.laz', 'view.bin.gz'):
+        (tmp_path / name).write_bytes(os.urandom(1000))
+    failed = []
+
+    def ask():
+        for _ in range(30):
+            older = {'format': publish.FORMAT, 'files': {'raw': {'name': 'raw.laz'},
+                                                         'view': {'name': 'view.bin.gz'}}}
+            try:
+                publish.with_md5(str(tmp_path), older)
+                json.loads((tmp_path / 'manifest.json').read_text())
+            except (OSError, ValueError) as e:
+                failed.append(e)
+    threads = [threading.Thread(target=ask) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert failed == []
 
 
 def test_command_line_reports_progress_as_json(tmp_path):

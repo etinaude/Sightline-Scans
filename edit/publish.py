@@ -49,6 +49,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import sys
 
@@ -97,9 +98,11 @@ def with_md5(folder, manifest):
     for f in files:
         f['md5'] = md5_base64(os.path.join(folder, f['name']))
     path = os.path.join(folder, 'manifest.json')
-    with open(path + '.tmp', 'w') as out:
+    # A name of its own: two requests can fill in the same manifest at once.
+    tmp = f'{path}.{secrets.token_hex(4)}.part'
+    with open(tmp, 'w') as out:
         json.dump(manifest, out)
-    os.replace(path + '.tmp', path)
+    os.replace(tmp, path)
     return manifest
 
 
