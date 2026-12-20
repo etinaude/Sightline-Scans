@@ -235,10 +235,7 @@
 			<button
 				class="xyz"
 				title="Copy the coordinates"
-				onclick={() => {
-					navigator.clipboard?.writeText(readout.xyz.join(', '));
-					tools.say('Copied');
-				}}
+				onclick={() => tools.copy(readout.xyz.join(', '))}
 			>
 				{readout.xyz.join('  ')}
 			</button>

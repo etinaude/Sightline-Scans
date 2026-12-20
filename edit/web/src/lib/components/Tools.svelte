@@ -94,10 +94,7 @@
 						class="small"
 						title="Copy"
 						aria-label="Copy {letter(i)}"
-						onclick={() => {
-							navigator.clipboard?.writeText(d.text);
-							tools.say('Copied');
-						}}
+						onclick={() => tools.copy(d.text)}
 					>
 						⧉
 					</button>

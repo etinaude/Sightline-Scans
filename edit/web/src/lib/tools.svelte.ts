@@ -187,6 +187,16 @@ class Tools {
 		this.#noteTimer = setTimeout(() => (this.note = ''), 2500);
 	}
 
+	// An insecure page (plain http) has no clipboard, and the browser may refuse.
+	async copy(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			this.say('Copied');
+		} catch {
+			this.say("Couldn't copy");
+		}
+	}
+
 	#click(hit: PickT | null) {
 		if (this.tool === 'none' || this.tool === 'area') return;
 		if (!hit) return this.say('No point here');
