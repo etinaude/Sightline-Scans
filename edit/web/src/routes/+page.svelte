@@ -18,7 +18,7 @@
 	import Tag from '#lib/components/Tag.svelte';
 	import TypeBar from '#lib/components/TypeBar.svelte';
 	import { fmtSize } from '#lib/files.ts';
-	import { configured, NOT_SET_UP } from '#lib/firebase.ts';
+	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { SCAN_TYPES } from '#lib/info.ts';
 	import { KINDS, KIND_LABEL, library, localText, when } from '#lib/library.svelte.ts';
 	import { EDITOR, EMULATORS } from '#lib/mode.ts';
@@ -115,13 +115,14 @@
 		return b;
 	}
 
-	async function setPublic(s: CloudScanT, value: boolean) {
+	async function setPublic(s: CloudScanT, box: HTMLInputElement) {
 		changing = s.id;
 		changeError = null;
 		try {
-			await cloud.update(s.id, { public: value });
+			await cloud.update(s.id, { public: box.checked });
 		} catch (err) {
-			changeError = `Couldn't change ${s.name}: ${err instanceof Error ? err.message : err}`;
+			box.checked = s.public; // Svelte sets it only when s.public changes, which it didn't
+			changeError = `Couldn't change ${s.name}: ${fbMessage(err)}`;
 		} finally {
 			changing = null;
 		}
@@ -236,7 +237,7 @@
 											type="checkbox"
 											checked={s.public}
 											disabled={changing === s.id}
-											onchange={(e) => setPublic(s, e.currentTarget.checked)}
+											onchange={(e) => setPublic(s, e.currentTarget)}
 										/>
 										Public
 									</label>
