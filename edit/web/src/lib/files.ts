@@ -123,9 +123,11 @@ export function defaultName() {
 	);
 }
 
-// The name a download is saved under: the scan's name, with the file's extension.
-export const disposition = (name: string, file: string) =>
-	saveAs(`${name}${file.slice(file.indexOf('.'))}`);
+// The name a download is saved under: the scan's name, with the file's extension(s), if any.
+export function disposition(name: string, file: string) {
+	const dot = file.indexOf('.');
+	return saveAs(dot < 0 ? name : `${name}${file.slice(dot)}`);
+}
 
 // A download saved under this name: ASCII for old browsers, exact for others. RFC 5987 allows no
 // ' ( ) * unescaped, which encodeURIComponent leaves, and Firefox drops a filename* with them.

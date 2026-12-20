@@ -51,6 +51,10 @@ describe('disposition', () => {
 		expect(disposition('a', 'view.bin.gz')).toStartWith('attachment; filename="a.bin.gz"');
 	});
 
+	test('a file with no extension adds none', () => {
+		expect(disposition('Cave 1', 'README')).toStartWith('attachment; filename="Cave 1";');
+	});
+
 	test('names that are not plain ASCII get a safe fallback and the exact name', () => {
 		const d = disposition('Jama "Črna" (small)', 'small.ply');
 		expect(d).toContain('filename="Jama __rna_ (small).ply"');
