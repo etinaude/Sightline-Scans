@@ -360,8 +360,12 @@
 		shownFor = key;
 		preview(id, asked, key);
 	});
-	// Gone to another page: a preview still downloading mustn't be drawn in its view.
-	onDestroy(() => (shownFor = ''));
+	// Gone to another page: a preview still downloading mustn't be drawn in its view, and a spacing
+	// still to be asked for isn't this scan's any more.
+	onDestroy(() => {
+		shownFor = '';
+		clearTimeout(asking);
+	});
 
 	async function preview(scanId: string, asked: number, key: string) {
 		const manifest = m;
