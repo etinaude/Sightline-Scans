@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The files to merge: drop them, and drag to reorder (the first sets the merged map's frame).
-	import { EXTENSIONS, fmtSize } from '#lib/files.ts';
+	import { EXTENSIONS, fmtSize, withPaths } from '#lib/files.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	const TYPE = 'text/x-scan-id';
@@ -14,7 +14,9 @@
 	const ours = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(TYPE);
 
 	function pick() {
-		session.addFiles([...(picker.files ?? [])].map((file) => ({ file, label: file.name })));
+		session.addFiles(
+			withPaths([...(picker.files ?? [])].map((file) => ({ file, label: file.name })))
+		);
 		picker.value = '';
 	}
 
@@ -56,7 +58,7 @@
 	bind:this={picker}
 	type="file"
 	multiple
-	accept={EXTENSIONS.join(',')}
+	accept={[...EXTENSIONS, '.csv'].join(',')}
 	hidden
 	onchange={pick}
 />
