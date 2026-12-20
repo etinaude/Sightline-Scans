@@ -69,6 +69,7 @@
 	// in form.recordings.
 	let recs = $state.raw<RecordingsT | null>(null);
 	let withRecs = $state(false);
+	let opening = 0; // which open() is current: another scan may be opened before one finishes
 	let touched = false; // the form was changed here (so isn't filled again)
 	let separate = $state(false); // publish as a new scan even though it was published before
 	let shownFor = ''; // the manifest the preview is of
@@ -224,6 +225,8 @@
 	});
 
 	async function open(scanId: string) {
+		const mine = ++opening;
+		const current = () => mine === opening;
 		detail = null;
 		error = null;
 		shownFor = ''; // another scan's preview still downloading isn't this one's
@@ -238,6 +241,7 @@
 		}
 		try {
 			await drafts.flush(scanId); // its Info as just changed is what's published
+			if (!current()) return;
 			if (drafts.dirty(scanId)) {
 				// The last save failed: what would go online is the Info before it, which may show
 				// where the entrance is after it was hidden.
@@ -255,7 +259,7 @@
 					linked: []
 				}))
 			]);
-			if (scanId !== id) return;
+			if (!current()) return;
 			recs = r;
 			if (!d.viewable) {
 				error = { title: "This scan can't be published", text: d.problem ?? 'It has no points.' };
@@ -288,7 +292,7 @@
 			if (publisher.scanId !== scanId || stage === 'idle' || stage === 'failed' || stage === 'done')
 				publisher.prepare(scanId, cm);
 		} catch (err) {
-			error = { title: "Couldn't open this scan", text: message(err) };
+			if (current()) error = { title: "Couldn't open this scan", text: message(err) };
 		}
 	}
 
@@ -360,9 +364,10 @@
 		shownFor = key;
 		preview(id, asked, key);
 	});
-	// Gone to another page: a preview still downloading mustn't be drawn in its view, and a spacing
-	// still to be asked for isn't this scan's any more.
+	// Gone to another page: what's still opening or downloading mustn't be shown in its view, and a
+	// spacing still to be asked for isn't this scan's any more.
 	onDestroy(() => {
+		opening++;
 		shownFor = '';
 		clearTimeout(asking);
 	});
