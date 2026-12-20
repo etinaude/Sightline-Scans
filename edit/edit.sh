@@ -16,6 +16,7 @@
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../scripts/log.sh"
+source "$here/../scripts/bun.sh"
 tool="$here"
 venv="${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"
 
@@ -41,19 +42,10 @@ build_web() {
   if [ -f "$out/index.html" ] && [ "$(cat "$out/.sources" 2>/dev/null)" = "$want" ]; then
     return 0
   fi
-  bun=$(command -v bun || echo "$HOME/.bun/bin/bun")
-  if [ ! -x "$bun" ]; then
-    log_error "The interface is built with Bun, which isn't installed. Install it (no root):"
-    log_error "  curl -fsSL https://bun.sh/install | bash"
-    return 1
-  fi
+  bun=$(find_bun)
   log_info "Building the editor's interface (only needed after it changes)..."
   log=$(mktemp)
-  local lock; lock=$(cat "$web/bun.lock" "$web/package.json" | sha1sum | cut -d' ' -f1)
-  if [ "$(cat "$web/node_modules/.lock-sha" 2>/dev/null)" != "$lock" ]; then
-    (cd "$web" && "$bun" install --frozen-lockfile) >"$log" 2>&1 || { cat "$log" >&2; return 1; }
-    echo "$lock" > "$web/node_modules/.lock-sha"
-  fi
+  web_deps "$bun" "$web" >"$log" 2>&1 || { cat "$log" >&2; return 1; }
   # Bun before 1.4 quits during SvelteKit's last build step, so there Node runs Vite.
   local ver; ver=$("$bun" --version)
   local run=("$bun" --bun run "$script")
