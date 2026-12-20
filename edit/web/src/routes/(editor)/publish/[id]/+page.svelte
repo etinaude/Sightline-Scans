@@ -129,7 +129,7 @@
 				.join('; ')
 	);
 	let deleting = $state(false);
-	let deleteError = $state<string | null>(null);
+	let deleteError = $state.raw<AlertT | null>(null);
 	let coverBusy = $state(false);
 	let coverError = $state<string | null>(null);
 	let cover = $derived(
@@ -231,6 +231,7 @@
 		error = null;
 		shownFor = ''; // another scan's preview still downloading isn't this one's
 		previewError = null;
+		deleteError = null;
 		separate = false;
 		slid = null;
 		options = null;
@@ -497,7 +498,17 @@
 			await cloud.remove(online.id);
 			publisher.unpublished(online.id);
 		} catch (err) {
-			deleteError = fbMessage(err);
+			// cloud.remove() deletes the document first: if that went, the scan is off the library
+			// and only some of its files were left behind.
+			if (cloud.scans.some((s) => s.id === online.id))
+				deleteError = { title: 'Not deleted', text: fbMessage(err) };
+			else {
+				publisher.unpublished(online.id);
+				deleteError = {
+					title: 'Some of its files were left',
+					text: `It's off the online library, but not all its files were deleted: what's left is in Storage under scans/${online.id}/.\n${fbMessage(err)}`
+				};
+			}
 		} finally {
 			deleting = false;
 		}
@@ -847,17 +858,20 @@
 			<Markers />
 		{/if}
 
-		{#if before && account.owner}
+		<!-- The error stays once the scan is off the library, when some of its files were left. -->
+		{#if (before && account.owner) || deleteError}
 			<section>
-				<h2>Delete online</h2>
-				<p class="hint gap">
-					Takes {before.name} and its files out of the online library. This scan, on this computer, isn't
-					touched.
-				</p>
-				<button class="danger" disabled={deleting || uploading} onclick={removeOnline}>
-					{deleting ? 'Deleting…' : 'Delete from the online library'}
-				</button>
-				{#if deleteError}<Alert title="Not deleted" text={deleteError} small />{/if}
+				{#if before && account.owner}
+					<h2>Delete online</h2>
+					<p class="hint gap">
+						Takes {before.name} and its files out of the online library. This scan, on this computer,
+						isn't touched.
+					</p>
+					<button class="danger" disabled={deleting || uploading} onclick={removeOnline}>
+						{deleting ? 'Deleting…' : 'Delete from the online library'}
+					</button>
+				{/if}
+				{#if deleteError}<Alert title={deleteError.title} text={deleteError.text} small />{/if}
 			</section>
 		{/if}
 	{/if}
