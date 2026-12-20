@@ -4,6 +4,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import FileList from '#lib/components/FileList.svelte';
 	import Finish from '#lib/components/Finish.svelte';
+	import MapPlaceholder from '#lib/components/MapPlaceholder.svelte';
 	import Panel from '#lib/components/Panel.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import Result from '#lib/components/Result.svelte';
@@ -96,11 +97,7 @@
 	onerror={(t, x) => session.setError(t, x)}
 	ontogglepanel={() => (panelHidden = !panelHidden)}
 >
-	<div class="placeholder" class:full={panelHidden}>
-		<p class="big">
-			{view.unsupported ? "This browser can't show 3D (WebGL)" : 'Drop scan files here'}
-		</p>
-	</div>
+	<MapPlaceholder full={panelHidden} busy={false} text="Drop scan files here" />
 </Viewport>
 
 {#if dragDepth > 0}
@@ -194,29 +191,6 @@
 
 <style lang="scss">
 	@use 'variables' as *;
-
-	.placeholder {
-		position: fixed;
-		inset: 0 0 0 $panel-width;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		text-align: center;
-		color: $muted;
-		pointer-events: none;
-		line-height: 1.5;
-
-		&.full {
-			left: 0;
-		}
-
-		.big {
-			font-size: 26px;
-			color: $text;
-			margin: 0 0 8px;
-		}
-	}
 
 	.drop-overlay {
 		position: fixed;
