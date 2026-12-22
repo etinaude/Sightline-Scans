@@ -63,7 +63,7 @@ HINT = 3.0                # s a short press while recording shows how to stop
 MEASURE_EVERY = 1.0       # s between looks at the disk, the lidar port and the temperature
 FIND_PORT = 5.0           # s between looks for the lidar on another port, while it has no link
 
-# What scan.sh says when it fails, shortened to fit the display.
+# What scan.sh, or the driver or nmcli under it, says when it fails, shortened to fit the display.
 REASONS = (
     ('No Ethernet link', 'LiDAR not connected'),
     ('No lidar found', 'LiDAR not found'),
@@ -72,6 +72,7 @@ REASONS = (
     ('Not authorized', 'Network not allowed'),
     ('activation failed', 'Network setup failed'),
     ('No bag was written', 'Nothing recorded'),
+    ("bag wasn't closed", 'Bag not closed'),
 )
 
 

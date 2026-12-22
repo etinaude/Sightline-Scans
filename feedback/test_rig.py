@@ -154,6 +154,23 @@ class RigTest(unittest.TestCase):
         self.assertGreater(r.status(0)['left'], 0)
 
 
+class ReasonsTest(unittest.TestCase):
+    def test_our_scripts_still_say_what_reasons_looks_for(self):
+        """A reworded message would show as "Couldn't start (1)" on the display."""
+        theirs = {'bind failed': 'the driver', 'Not authorized': 'nmcli',
+                  'activation failed': 'nmcli'}
+        scripts = ''.join(p.read_text() for folder in ('scan', 'scripts')
+                          for p in sorted((rig.ROOT / folder).glob('*.sh')))
+        for needle, _ in rig.REASONS:
+            if needle not in theirs:
+                self.assertIn(needle, scripts)
+
+    def test_newest_reason_wins(self):
+        lines = ['No Ethernet link on eno2', 'retrying', "The bag wasn't closed: Process repairs it."]
+        self.assertEqual(rig.reason(lines, 'fallback'), 'Bag not closed')
+        self.assertEqual(rig.reason(['nothing known'], 'fallback'), 'fallback')
+
+
 class ButtonTest(unittest.TestCase):
     def test_one_press_per_steady_push(self):
         levels = iter([0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1])

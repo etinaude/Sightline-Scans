@@ -50,6 +50,8 @@ livox_stop_loop "$heartbeat"
 
 if [ -f "$OUT_DIR/bag/metadata.yaml" ]; then
   log_ok "Bag: $(hl "$OUT_DIR/bag") ($(du -sh "$OUT_DIR/bag" | cut -f 1))"
+elif compgen -G "$OUT_DIR/bag/*.mcap" >/dev/null; then
+  die "The bag wasn't closed: Process repairs it."
 else
   die "No bag was written."
 fi
