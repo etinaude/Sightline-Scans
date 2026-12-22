@@ -1,34 +1,17 @@
-"""The drop-files interface: a small web server on 127.0.0.1 (opened as localhost, the name
-Firebase sign-in allows) that takes the dropped scan files, runs each merge as a `main.py --json`
-subprocess (so it can be cancelled, and a crash can't take the server down), and serves the result
-to the 3D explorer: the editor build of the Svelte app in web/, built into web/build-editor by
-edit.sh (with Bun). (The same app's website build is the public library, on Cloudflare
-Pages; it has no server of ours.)
+"""The editor's server: a small web server on 127.0.0.1 (opened as localhost, the name Firebase
+sign-in allows) with the interface, the editor build of the Svelte app in web/, and its API. This
+module is the requests, and what they may say; the work is in
 
-After a merge, the Finish tools work on it in steps, each a `finish.py --json` subprocess: clean
-it up, by taking out strays, ghosts, an area or an end of the recording (each a new stage of the
-map, which Undo drops), make walls (a mesh on the current stage), and save the current stage, with
-its walls, as the final scan in a named folder. Strays and ghosts are looked for first (find), for
-the page to show, then dropped.
+- jobs.py: a merge of the dropped files, or a scan opened to edit, and the finishing steps on it;
+- library.py: the scans saved in out_root, listed and opened;
+- builds.py: what's made in the cache: view files, and what a scan is published as;
+- info.py: a scan's Info and markers, the only things written in a saved scan's folder.
 
-The Scans page lists the scans saved in out_root and opens them view-only (library.py): nothing
-it asks for writes there, but for a scan's Info and markers (info.json, markers.json, their
-photos and files, or a loose cloud's beside it: info.py). Markers are placed on the Publish page,
-their photos sent here as they're added (made small by the page).
-Their view files are made in a cache folder by `viewdata.py build` subprocesses, one at a time
-and at low priority. A scan can also be opened to edit: a job like a merge's, whose one stage is
-the scan as saved (shown from its view files), finished with the same tools and saved, like any
-other, as a new scan in a new folder (its Info copied over).
+Anything slow or heavy is a subprocess (steps.py), so it can be cancelled, and a crash can't take
+the server down. Publishing is only prepared here: the page uploads to Firebase itself.
 
-To publish a scan to the online library, `publish.py prepare` makes its two copies (raw.laz with
-every point, and small.laz, a thinned copy, with the view files the website shows made from it) in
-a cache folder beside the views, named with publish.FORMAT so older copies are made again, in the
-same queue but first. The page previews them and uploads them to Firebase itself. With them, if
-asked, go the raw recordings the scan was made from (recordings.py), each compressed by
-`publish.py recording` into the same cache.
-
-Only this computer can reach it. API calls need the token embedded in the page, and the Host
-header must be this server's own address, so other web pages can't drive it.
+Only this computer can reach the server. API calls need the token embedded in the page, and the
+Host header must be this server's own address, so other web pages can't drive it.
 """
 
 import contextlib
@@ -49,13 +32,13 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import cloudio
 import info as scaninfo
-import library
 import publish
 import recordings
 import steps
 from builds import Builds
 from info import HttpError
 from jobs import Job, suggest_name
+from library import VIEW_FILES, Library
 from walls import DETAILS as WALL_DETAILS
 
 WEB = os.path.join(steps.HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
@@ -66,7 +49,6 @@ MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=ut
 NOT_BUILT = ("The interface isn't built. Start it with ./run.sh edit, which builds it (with "
              "Bun) the first time.")
 BINARY = 'application/octet-stream'
-DOWNLOADS = {'merged.pcd': BINARY, 'merged.ply': BINARY, 'report.json': 'application/json'}
 ID = re.compile(r'^[A-Za-z0-9_-]{1,40}\Z')
 PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is about 20 MB
 PUBLISH_FILES = ('raw.laz', 'small.laz', 'view.json', 'view.bin.gz', 'mesh.json', 'mesh.bin.gz',
@@ -81,7 +63,7 @@ class App:
         self.jobs = {}
         self.lock = threading.Lock()
         self.port = None
-        self.library = library.Library(self.out_root, cache)
+        self.library = Library(self.out_root, cache)
         self.tmp = _work_dir(os.path.join(os.path.dirname(self.library.cache), 'work'))
         cloudio.remove_parts(self.out_root)  # saves and merges cut off by a crash
         self.builds = Builds(self.library, self.jobs)
@@ -236,6 +218,12 @@ def _attachment(name):
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
+def _found(path, missing):
+    if path is None:
+        raise HttpError(404, missing)
+    return path
+
+
 def _text(value, most):
     """A free-text field from the page: a string, trimmed and capped."""
     return value.strip()[:most] if isinstance(value, str) else ''
@@ -244,7 +232,7 @@ def _text(value, most):
 class Handler(BaseHTTPRequestHandler):
     server_version = 'map_merge'
     protocol_version = 'HTTP/1.1'
-    app = None  # set by serve()
+    app = None  # set by make_server()
 
     def log_message(self, fmt, *args):
         pass
@@ -262,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             code, msg = ((e.code, str(e)) if isinstance(e, HttpError) else
                          (500, f'{type(e).__name__}: {e}'))
             with contextlib.suppress(ConnectionError):  # the client has gone
-                self._send(code, {'error': msg})
+                self._send({'error': msg}, code=code)
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _handle
 
@@ -277,14 +265,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
 
-    def _send(self, code, body, ctype='application/json'):
-        if isinstance(body, (dict, list)):
-            body = json.dumps(body).encode()
-        elif isinstance(body, str):
-            body = body.encode()
-        self._head(code, ctype, len(body), 'no-store')
+    def _send(self, body, ctype='application/json', code=200):
+        data = (body if isinstance(body, str) else json.dumps(body)).encode()
+        self._head(code, ctype, len(data), 'no-store')
         if self.command != 'HEAD':
-            self.wfile.write(body)
+            self.wfile.write(data)
 
     def _send_file(self, path, ctype=None, save_as=None, cache='no-store'):
         """A file, of the type its name says unless given; save_as: to download, by this name."""
@@ -294,6 +279,38 @@ class Handler(BaseHTTPRequestHandler):
                        [('Content-Disposition', _attachment(save_as))] if save_as else ())
             if self.command != 'HEAD':
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
+
+    def _route(self):
+        app = self.app
+        if self.headers.get('Host', '') not in (f'127.0.0.1:{app.port}', f'localhost:{app.port}'):
+            raise HttpError(403, 'Wrong host')
+        url = urlsplit(self.path)
+        parts = [unquote(p) for p in url.path.split('/') if p]
+        query = {name: values[0] for name, values in parse_qs(url.query).items()}
+        method = 'GET' if self.command == 'HEAD' else self.command
+
+        if parts[:1] != ['api']:
+            if method != 'GET':
+                raise HttpError(404, 'Not found')
+            return self._web(parts)
+
+        token = self.headers.get('X-Token') or (query.get('t', '') if method == 'GET' else '')
+        if not secrets.compare_digest(token.encode(), app.token.encode()):  # a str must be ASCII
+            raise HttpError(403, 'Bad token; reload the page')
+        match (method, *parts[1:]):
+            case 'POST', 'jobs':
+                return self._send({'id': app.new_job().id})
+            case _, 'jobs', job_id, *rest:
+                return self._job(app.job(job_id), method, rest, query)
+            case 'GET', 'library':
+                return self._list_scans()
+            case _, 'library', scan_id, *rest if scan := app.library.get(scan_id):
+                return self._scan(scan, method, rest, query)
+            case _, 'library', *_:
+                raise HttpError(404, 'No such scan: it may have been moved or deleted')
+            case _, 'recordings', rid, *rest:
+                return self._recording(rid, method, rest)
+        raise HttpError(404, 'Not found')
 
     def _web(self, parts):
         """The interface's files. Any other path is one of the app's own pages, which all start
@@ -311,314 +328,237 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(root, 'index.html'), encoding='utf-8') as f:
                 page = f.read().replace('__TOKEN__', self.app.token)
         except FileNotFoundError:
-            return self._send(503, NOT_BUILT, MIME['.txt'])
-        return self._send(200, page, MIME['.html'])
+            return self._send(NOT_BUILT, MIME['.txt'], 503)
+        return self._send(page, MIME['.html'])
 
-    def _route(self):
-        app = self.app
-        if self.headers.get('Host', '') not in (f'127.0.0.1:{app.port}', f'localhost:{app.port}'):
-            raise HttpError(403, 'Wrong host')
-        url = urlsplit(self.path)
-        parts = [unquote(p) for p in url.path.split('/') if p]
-        query = parse_qs(url.query)
-        get = self.command in ('GET', 'HEAD')
+    def _job(self, job, method, parts, query):
+        """A merge, or a scan opened to edit, and the finishing steps on it."""
+        match (method, *parts):
+            case ('GET',):
+                try:
+                    since = int(query.get('since', 0))
+                except ValueError:
+                    raise HttpError(400, 'since must be a whole number')
+                return self._send({**job.status(max(since, 0)), 'out_root': self.app.out_root})
+            case 'PUT', 'files', fid if ID.match(fid):
+                length = self._length()
+                label = unquote(self.headers.get('X-Label', '')).strip() or 'scan'
+                added = job.add_file(fid, label, length, self.rfile.read)
+                return self._send({'id': fid, 'label': added['label'], 'size': added['size']})
+            case 'PUT', 'files', fid, 'path' if ID.match(fid):
+                length = self._length()
+                if length > PATH_MAX:
+                    raise HttpError(413, 'That path file is too big')
+                job.add_path(fid, self._read(length, 'Path'))
+            case 'DELETE', 'files', fid if ID.match(fid):
+                job.remove_file(fid)
+            case 'POST', 'run':
+                self._merge(job)
+            case 'POST', 'cancel':
+                job.cancel()
+            case 'POST', 'find':
+                what = self._json_body().get('what')
+                if what not in ('strays', 'ghosts'):
+                    raise HttpError(400, 'Look for strays or ghosts')
+                job.find(what)
+            case 'POST', 'drop':
+                job.drop(self._json_body().get('level'))
+            case 'POST', 'area':
+                job.area(_outlines(self._json_body().get('outlines')))
+            case 'POST', 'cut':
+                body = self._json_body()
+                start, end = _share(body.get('from')), _share(body.get('to'))
+                if (start is None and end is None) or (1 if end is None else end) <= (start or 0):
+                    raise HttpError(400, 'Cut the start or the end, leaving some of the scan')
+                job.cut(start, end)
+            case 'POST', 'walls':
+                detail = self._json_body().get('detail', 'normal')
+                if detail not in WALL_DETAILS:
+                    raise HttpError(400, f"Detail must be {', '.join(WALL_DETAILS)}")
+                job.walls(detail)
+            case 'POST', 'undo':
+                job.undo()
+            case 'POST', 'save':
+                body = self._json_body()
+                name = body.get('name')
+                job.save(self.app.out_root, name if isinstance(name, str) else '',
+                         _level(body.get('level')),
+                         _text(body.get('cave'), scaninfo.TEXTS['cave']),
+                         _text(body.get('notes'), scaninfo.TEXTS['notes']),
+                         lambda: self.app.prepare_saved(name))
+            case 'POST', 'reveal':
+                folder = (job.saved_dir if self._json_body().get('what') == 'final'
+                          else job.merged_dir)
+                if not folder or not os.path.isdir(folder):
+                    raise HttpError(404, 'No output folder')
+                _reveal(folder)
+            case 'GET', ('view.json' | 'view.bin' | 'found.bin' | 'mesh.json' | 'mesh.bin') as name:
+                return self._send_file(job.file(name))
+            case 'GET', 'download', ('merged.pcd' | 'merged.ply' | 'report.json') as name:
+                path = job.merged_dir and os.path.join(job.merged_dir, name)
+                if not path or not os.path.isfile(path):
+                    raise HttpError(404, 'No merged file to download')
+                return self._send_file(path, save_as=name)
+            case _:
+                raise HttpError(404, 'Not found')
+        return self._send({'ok': True})
 
-        if get and (not parts or parts[0] != 'api'):
-            return self._web(parts)
-        if not parts or parts[0] != 'api':
-            raise HttpError(404, 'Not found')
+    def _merge(self, job):
+        opts = self._json_body()
+        try:
+            voxel = float(opts.get('voxel') or 0)
+            min_overlap = float(opts.get('min_overlap', 5))
+            resolution = float(opts.get('resolution', 0.02))
+        except (TypeError, ValueError):
+            raise HttpError(400, 'Settings must be numbers')
+        if not (0 <= voxel <= 5 and 0 <= min_overlap <= 100 and 0 <= resolution <= 1):
+            raise HttpError(400, 'Settings out of range')
+        order = opts.get('order') or []
+        if not isinstance(order, list) or not all(isinstance(f, str) for f in order):
+            raise HttpError(400, 'Bad file order')
+        job.merge(order, voxel, min_overlap, resolution, self.app.next_out_dir)
 
-        token = self.headers.get('X-Token') or (query.get('t', [''])[0] if get else '')
-        if not secrets.compare_digest(token.encode(), app.token.encode()):  # a str must be ASCII
-            raise HttpError(403, 'Bad token; reload the page')
-        api = parts[1:]
+    def _list_scans(self):
+        library, builds = self.app.library, self.app.builds
+        scans = []
+        for scan in library.refresh():
+            s = scan.summary(library.cache)
+            if s['viewable'] and not s['ready']:
+                try:  # one scan that can't be read (vanished, a dead link) isn't the list's
+                    build = builds.prepare(scan, background=True)
+                except (HttpError, OSError):
+                    build = None
+                s['building'] = build.state if build else None
+            scans.append(s)
+        return self._send({'root': self.app.out_root, 'scans': scans})
 
-        if api == ['jobs'] and self.command == 'POST':
-            return self._send(200, {'id': app.new_job().id})
-        if api and api[0] == 'library':
-            return self._library(api[1:], query, get)
-        if len(api) >= 2 and api[0] == 'recordings':
-            return self._recordings(api[1], api[2:], get)
-        if len(api) < 2 or api[0] != 'jobs':
-            raise HttpError(404, 'Not found')
-        job = app.job(api[1])
-        rest = api[2:]
+    def _scan(self, scan, method, parts, query):
+        """A scan in the library. Nothing here writes in its folder but its Info and markers."""
+        app, library = self.app, self.app.library
+        match (method, *parts):
+            case ('GET',):
+                build = app.builds.view(scan)
+                return self._send({**scan.details(library.cache),
+                                   'build': build.status() if build else None})
+            case 'POST', 'prepare':
+                build = app.builds.prepare(scan)
+                return self._send(build.status() if build else {'state': 'done'})
+            case 'GET', 'build':
+                if build := app.builds.view(scan):
+                    return self._send(build.status())
+                ready = library.view_file(scan, 'view.json') is not None
+                return self._send({'state': 'done' if ready else 'none'})
+            case 'POST', 'cancel':
+                app.builds.cancel_view(scan)
+            case 'POST', 'edit':
+                job = app.edit(scan)
+                return self._send({'id': job.id, 'suggested': suggest_name(app.out_root, scan)})
+            case 'POST', 'reveal':
+                _reveal(scan.dir)
+            case 'GET', name if name in VIEW_FILES:
+                path = _found(library.view_file(scan, name),
+                              'No walls' if name == 'mesh.json' else 'Not prepared yet')
+                # A thumbnail asked for by its cache key never changes.
+                same = name == 'thumb.png' and query.get('k', '') == scan.key
+                return self._send_file(path, cache=FOREVER if same else 'no-store')
+            case 'GET', 'file', name:
+                path = _found(library.scan_file(scan, name), 'No such file in this scan')
+                return self._send_file(path, BINARY, name)
+            case 'GET', 'photos', name:
+                path = _found(library.photo(scan, name), 'No such photo in this scan')
+                return self._send_file(path, cache=FOREVER)  # a new photo gets a new name
+            case 'POST', 'photos':  # on no marker until the markers are put
+                data = self._photo()
+                _check_changeable(scan)
+                return self._send({'name': scaninfo.add_marker_photo(scan.place, data)})
+            case 'PUT', 'markers':
+                body = self._json_body()
+                _check_changeable(scan)
+                scan.markers = scaninfo.set_markers(scan.place, body.get('markers'))
+                return self._send(scan.marker_details())
+            case _, 'info', *rest:
+                return self._info(scan, method, rest)
+            case _, 'publish', *rest:
+                return self._publish(scan, method, rest, query)
+            case 'GET', 'recordings':
+                return self._send(app.builds.list_recordings(scan))
+            case _:
+                raise HttpError(404, 'Not found')
+        return self._send({'ok': True})
 
-        if rest == [] and get:
-            try:
-                since = int(query.get('since', ['0'])[0] or 0)
-            except ValueError:
-                raise HttpError(400, 'since must be a whole number')
-            return self._send(200, {**job.status(max(since, 0)), 'out_root': app.out_root})
-        if len(rest) == 2 and rest[0] == 'files' and ID.match(rest[1]):
-            if self.command == 'PUT':
-                return self._upload(job, rest[1])
-            if self.command == 'DELETE':
-                return self._remove(job, rest[1])
-        if (len(rest) == 3 and rest[0] == 'files' and ID.match(rest[1]) and rest[2] == 'path'
-                and self.command == 'PUT'):
-            return self._upload_path(job, rest[1])
-        if rest == ['run'] and self.command == 'POST':
-            opts = self._json_body()
-            try:
-                voxel = float(opts.get('voxel') or 0)
-                min_overlap = float(opts.get('min_overlap', 5))
-                resolution = float(opts.get('resolution', 0.02))
-            except (TypeError, ValueError):
-                raise HttpError(400, 'Settings must be numbers')
-            if not (0 <= voxel <= 5 and 0 <= min_overlap <= 100 and 0 <= resolution <= 1):
-                raise HttpError(400, 'Settings out of range')
-            order = opts.get('order') or []
-            if not isinstance(order, list) or not all(isinstance(f, str) for f in order):
-                raise HttpError(400, 'Bad file order')
-            job.merge(order, voxel, min_overlap, resolution, app.next_out_dir)
-            return self._send(200, {'ok': True})
-        if rest == ['cancel'] and self.command == 'POST':
-            job.cancel()
-            return self._send(200, {'ok': True})
-        if rest == ['find'] and self.command == 'POST':
-            what = self._json_body().get('what')
-            if what not in ('strays', 'ghosts'):
-                raise HttpError(400, 'Look for strays or ghosts')
-            job.find(what)
-            return self._send(200, {'ok': True})
-        if rest == ['drop'] and self.command == 'POST':
-            job.drop(self._json_body().get('level'))
-            return self._send(200, {'ok': True})
-        if rest == ['area'] and self.command == 'POST':
-            job.area(_outlines(self._json_body().get('outlines')))
-            return self._send(200, {'ok': True})
-        if rest == ['cut'] and self.command == 'POST':
-            body = self._json_body()
-            start, end = _share(body.get('from')), _share(body.get('to'))
-            if (start is None and end is None) or (end if end is not None else 1) <= (start or 0):
-                raise HttpError(400, 'Cut the start or the end, leaving some of the scan')
-            job.cut(start, end)
-            return self._send(200, {'ok': True})
-        if rest == ['walls'] and self.command == 'POST':
-            detail = self._json_body().get('detail', 'normal')
-            if detail not in WALL_DETAILS:
-                raise HttpError(400, f"Detail must be {', '.join(WALL_DETAILS)}")
-            job.walls(detail)
-            return self._send(200, {'ok': True})
-        if rest == ['undo'] and self.command == 'POST':
-            job.undo()
-            return self._send(200, {'ok': True})
-        if rest == ['save'] and self.command == 'POST':
-            body = self._json_body()
-            name = body.get('name')
-            job.save(app.out_root, name if isinstance(name, str) else '',
-                     _level(body.get('level')), _text(body.get('cave'), scaninfo.TEXTS['cave']),
-                     _text(body.get('notes'), scaninfo.TEXTS['notes']),
-                     lambda: app.prepare_saved(name))
-            return self._send(200, {'ok': True})
-        if rest in (['view.json'], ['view.bin']) and get:
-            with job.lock:
-                view = job.view
-            if view is None:
-                raise HttpError(404, 'Nothing to show yet')
-            return self._send_file(os.path.join(view, rest[0]))
-        if rest == ['found.bin'] and get:
-            with job.lock:
-                found = job.found
-            if found is None:
-                raise HttpError(404, 'Nothing looked for')
-            return self._send_file(os.path.join(found['dir'], 'found.bin'))
-        if rest in (['mesh.json'], ['mesh.bin']) and get:
-            with job.lock:
-                walls = job.stage().walls
-                folder = walls[-1].dir if walls else None
-            if folder is None:
-                raise HttpError(404, 'No walls made')
-            return self._send_file(os.path.join(folder, rest[0]))
-        if len(rest) == 2 and rest[0] == 'download' and rest[1] in DOWNLOADS and get:
-            with job.lock:
-                out_dir = (job.result or {}).get('out_dir')
-            if not out_dir or not os.path.isfile(os.path.join(out_dir, rest[1])):
-                raise HttpError(404, 'No merged file to download')
-            return self._send_file(os.path.join(out_dir, rest[1]), DOWNLOADS[rest[1]], rest[1])
-        if rest == ['reveal'] and self.command == 'POST':
-            what = self._json_body().get('what', 'merge')
-            with job.lock:
-                out_dir = ((job.saved or {}) if what == 'final' else (job.result or {})).get(
-                    'dir' if what == 'final' else 'out_dir')
-            if not out_dir or not os.path.isdir(out_dir):
-                raise HttpError(404, 'No output folder')
-            _reveal(out_dir)
-            return self._send(200, {'ok': True})
-        raise HttpError(404, 'Not found')
+    def _info(self, scan, method, parts):
+        """The Info tab's info.json, photos (the entrance's, and the Publish tab's cover) and
+        files (info.py). The answer to a change is the Info as it now is."""
+        library, where = self.app.library, scan.place
+        match (method, *parts):
+            case ('GET',):
+                pass
+            case 'GET', key if key in scaninfo.PHOTO_STEMS:
+                return self._send_file(_found(library.info_photo(scan, key), 'No photo'))
+            case 'GET', 'files', name:
+                path = _found(library.info_file(scan, name), 'No such file')
+                return self._send_file(path, BINARY, name)
+            case ('PUT',):
+                body = self._json_body()
+                _check_changeable(scan)
+                scaninfo.write(where, body)
+            case 'PUT', key if key in scaninfo.PHOTO_STEMS:
+                data = self._photo()
+                _check_changeable(scan)
+                scaninfo.write_photo(where, data, key)
+            case 'DELETE', key if key in scaninfo.PHOTO_STEMS:
+                _check_changeable(scan)
+                scaninfo.remove_photo(where, key)
+            case 'PUT', 'files', name:
+                _check_changeable(scan)
+                scaninfo.write_file(where, name, self._length(), self.rfile.read)
+            case 'DELETE', 'files', name:
+                _check_changeable(scan)
+                scaninfo.remove_file(where, name)
+            case _:
+                raise HttpError(404, 'Not found')
+        state = scan.info_state()
+        scan.set_info(state['info'])
+        return self._send({**state, 'name': scan.name(), 'cave': scan.detail('cave'),
+                           'notes': scan.detail('notes'), 'tags': scan.tags})
 
-    def _library(self, rest, query, get):
-        """The Scans page. Nothing here writes inside out_root but a scan's Info (_info): prepare
-        writes only to the view cache, and edit makes a job (in the server's temporary folder)
-        whose save is a new scan."""
-        app = self.app
-        lib = app.library
-        if rest == [] and get:
-            scans = []
-            for scan in lib.refresh():
-                s = scan.summary(lib.cache)
-                if s['viewable'] and not s['ready']:
-                    try:  # one scan that can't be read (vanished, a dead link) isn't the list's
-                        build = app.builds.prepare(scan, background=True)
-                    except (HttpError, OSError):
-                        build = None
-                    s['building'] = build.state if build else None
-                scans.append(s)
-            return self._send(200, {'root': app.out_root, 'scans': scans})
-        scan = lib.get(rest[0]) if rest else None
-        if scan is None:
-            raise HttpError(404, 'No such scan: it may have been moved or deleted')
-        rest = rest[1:]
-        if rest == [] and get:
-            build = app.builds.view(scan)
-            return self._send(200, {**scan.details(lib.cache),
-                                    'build': build.status() if build else None})
-        if rest == ['prepare'] and self.command == 'POST':
-            build = app.builds.prepare(scan)
-            return self._send(200, build.status() if build else {'state': 'done'})
-        if rest == ['build'] and get:
-            build = app.builds.view(scan)
-            if build is None:
-                ready = lib.view_file(scan, 'view.json') is not None
-                return self._send(200, {'state': 'done' if ready else 'none'})
-            return self._send(200, build.status())
-        if rest == ['cancel'] and self.command == 'POST':
-            app.builds.cancel_view(scan)
-            return self._send(200, {'ok': True})
-        if rest == ['edit'] and self.command == 'POST':
-            job = app.edit(scan)
-            return self._send(200, {'id': job.id, 'suggested': suggest_name(app.out_root, scan)})
-        if len(rest) == 1 and rest[0] in library.VIEW_FILES and get:
-            path = lib.view_file(scan, rest[0])
-            if path is None:
-                raise HttpError(404, 'Not prepared yet' if rest[0] != 'mesh.json'
-                                else 'No walls')
-            # A thumbnail asked for by its cache key never changes.
-            same = rest[0] == 'thumb.png' and query.get('k', [''])[0] == scan.key
-            return self._send_file(path, cache=FOREVER if same else 'no-store')
-        if len(rest) == 2 and rest[0] == 'file' and get:
-            path = lib.scan_file(scan, rest[1])
-            if path is None:
-                raise HttpError(404, 'No such file in this scan')
-            return self._send_file(path, BINARY, rest[1])
-        if len(rest) == 2 and rest[0] == 'photos' and get:
-            path = lib.photo(scan, rest[1])
-            if path is None:
-                raise HttpError(404, 'No such photo in this scan')
-            return self._send_file(path, cache=FOREVER)  # a new photo gets a new name
-        if rest == ['photos'] and self.command == 'POST':
-            return self._add_photo(scan)
-        if rest == ['markers'] and self.command == 'PUT':
-            return self._put_markers(scan)
-        if rest[:1] == ['publish']:
-            return self._publish(scan, rest[1:], query, get)
-        if rest == ['recordings'] and get:
-            return self._send(200, app.builds.list_recordings(scan))
-        if rest[:1] == ['info']:
-            return self._info(scan, rest[1:], get)
-        if rest == ['reveal'] and self.command == 'POST':
-            _reveal(scan.dir)
-            return self._send(200, {'ok': True})
-        raise HttpError(404, 'Not found')
-
-    def _publish(self, scan, rest, query, get):
-        """Making a scan's copies for the online library, in the publish cache (not out_root)."""
+    def _publish(self, scan, method, parts, query):
+        """A scan's copies for the online library, which the page uploads."""
         builds = self.app.builds
-        if rest == [] and self.command == 'POST':
+        if (method, *parts) == ('POST',):
             spacing = _spacing(self._json_body().get('spacing', publish.SPACING))
             builds.publish(scan, spacing)
-            return self._send(200, builds.publish_state(scan, spacing))
-        spacing = _spacing(query.get('spacing', [str(publish.SPACING)])[0], text=True)
-        if rest == [] and get:
-            return self._send(200, builds.publish_state(scan, spacing))
-        if rest == ['cancel'] and self.command == 'POST':
-            builds.cancel_publish(scan, spacing)
-            return self._send(200, {'ok': True})
-        if len(rest) == 1 and get:
-            if rest[0] not in PUBLISH_FILES:
-                raise HttpError(404, 'No such file to publish')
-            path = builds.publish_file(scan, spacing, rest[0])
-            if path is None:
-                raise HttpError(404, 'No walls to publish' if rest[0].startswith('mesh.')
-                                else 'Not prepared yet')
-            return self._send_file(path)
+            return self._send(builds.publish_state(scan, spacing))
+        spacing = _spacing(query.get('spacing', str(publish.SPACING)), text=True)
+        match (method, *parts):
+            case ('GET',):
+                return self._send(builds.publish_state(scan, spacing))
+            case 'POST', 'cancel':
+                builds.cancel_publish(scan, spacing)
+                return self._send({'ok': True})
+            case 'GET', name:
+                if name not in PUBLISH_FILES:
+                    raise HttpError(404, 'No such file to publish')
+                return self._send_file(_found(
+                    builds.publish_file(scan, spacing, name),
+                    'No walls to publish' if name.startswith('mesh.') else 'Not prepared yet'))
         raise HttpError(404, 'Not found')
 
-    def _recordings(self, rid, rest, get):
-        """Compressing a raw recording to publish (by its id from the latest listing), in the
-        publish cache."""
+    def _recording(self, rid, method, parts):
+        """A raw recording to publish, compressed; rid is from the latest list of a scan's."""
         builds = self.app.builds
-        if rest == [] and self.command == 'POST':
-            builds.compress(rid)
-            return self._send(200, builds.recording_state(rid))
-        if rest == [] and get:
-            return self._send(200, builds.recording_state(rid))
-        if rest == ['cancel'] and self.command == 'POST':
-            builds.cancel_recording(rid)
-            return self._send(200, {'ok': True})
-        if len(rest) == 1 and get:
-            path = builds.recording_file(rid, rest[0])
-            if path is None:
-                raise HttpError(404, 'Not compressed yet')
-            return self._send_file(path)
-        raise HttpError(404, 'Not found')
-
-    def _info(self, scan, rest, get):
-        """The Info tab's info.json, photos (the entrance's, and the Publish tab's cover) and
-        files, in the scan's own folder or, for a loose cloud, beside it (info.py). The page
-        offers changing them only to whoever can edit (signed in, as for Edit). Each answer is the Info as it now is, with the scan's name,
-        cave, notes and tags that it sets."""
-        where = scan.place
-
-        def answer():
-            state = scan.info_state()
-            scan.set_info(state['info'])
-            return self._send(200, {**state, 'name': scan.name(),
-                                    'cave': scan.detail('cave'), 'notes': scan.detail('notes'),
-                                    'tags': scan.tags})
-        if rest == [] and get:
-            return answer()
-        if len(rest) == 2 and rest[0] == 'files':
-            return self._info_file(scan, where, rest[1], answer)
-        if rest == [] and self.command == 'PUT':
-            body = self._json_body()
-            _check_changeable(scan)
-            scaninfo.write(where, body)
-            return answer()
-        key = rest[0] if len(rest) == 1 and rest[0] in scaninfo.PHOTO_STEMS else None
-        if key and get:
-            path = scaninfo.photo_path(where, key)
-            if path is None or not self.app.library.inside(path):
-                raise HttpError(404, 'No photo')
-            return self._send_file(path)
-        if key and self.command == 'PUT':
-            length = self._length()
-            scaninfo.check_photo_size(length)
-            data = self._read(length, 'Photo')
-            _check_changeable(scan)
-            scaninfo.write_photo(where, data, key)
-            return answer()
-        if key and self.command == 'DELETE':
-            _check_changeable(scan)
-            scaninfo.remove_photo(where, key)
-            return answer()
-        raise HttpError(404, 'Not found')
-
-    def _info_file(self, scan, where, name, answer):
-        """One of the files added to the Info: downloaded, added (or replaced), or taken away."""
-        if self.command in ('GET', 'HEAD'):
-            path = scaninfo.file_path(where, name)
-            if path is None or not self.app.library.inside(path):
-                raise HttpError(404, 'No such file')
-            return self._send_file(path, BINARY, name)
-        _check_changeable(scan)
-        if self.command == 'PUT':
-            scaninfo.write_file(where, name, self._length(), self.rfile.read)
-            return answer()
-        if self.command == 'DELETE':
-            scaninfo.remove_file(where, name)
-            return answer()
+        match (method, *parts):
+            case ('POST',):
+                builds.compress(rid)
+                return self._send(builds.recording_state(rid))
+            case ('GET',):
+                return self._send(builds.recording_state(rid))
+            case 'POST', 'cancel':
+                builds.cancel_recording(rid)
+                return self._send({'ok': True})
+            case 'GET', name:
+                return self._send_file(_found(builds.recording_file(rid, name),
+                                              'Not compressed yet'))
         raise HttpError(404, 'Not found')
 
     def _length(self):
@@ -638,6 +578,11 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, f'{what} upload interrupted')
         return data
 
+    def _photo(self):
+        length = self._length()
+        scaninfo.check_photo_size(length)
+        return self._read(length, 'Photo')
+
     def _json_body(self):
         length = self._length() if self.headers.get('Content-Length') else 0
         if length > 1 << 20:
@@ -649,40 +594,6 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise HttpError(400, 'Bad JSON')
         return body
-
-    def _upload(self, job, fid):
-        length = self._length()
-        label = unquote(self.headers.get('X-Label', '')).strip() or 'scan'
-        added = job.add_file(fid, label, length, self.rfile.read)
-        return self._send(200, {'id': fid, 'label': added['label'], 'size': added['size']})
-
-    def _add_photo(self, scan):
-        """A photo for one of the scan's markers (made small by the page), kept in its folder
-        under a new name, which the answer gives. It's on no marker until the markers are put."""
-        length = self._length()
-        scaninfo.check_photo_size(length)
-        data = self._read(length, 'Photo')
-        _check_changeable(scan)
-        return self._send(200, {'name': scaninfo.add_marker_photo(scan.place, data)})
-
-    def _put_markers(self, scan):
-        """The scan's markers, as placed on the Publish page, in place of its own. The answer is
-        them as they now are, with their photos (as the scan's details have them)."""
-        body = self._json_body()
-        _check_changeable(scan)
-        scan.markers = scaninfo.set_markers(scan.place, body.get('markers'))
-        return self._send(200, scan.marker_details())
-
-    def _upload_path(self, job, fid):
-        length = self._length()
-        if length > PATH_MAX:
-            raise HttpError(413, 'That path file is too big')
-        job.add_path(fid, self._read(length, 'Path'))
-        return self._send(200, {'ok': True})
-
-    def _remove(self, job, fid):
-        job.remove_file(fid)
-        return self._send(200, {'ok': True})
 
 
 def make_server(out_root, port, cache=None):

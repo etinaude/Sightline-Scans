@@ -78,7 +78,32 @@ class Job(Step):
                           for k, f in self.files.items()],
             }
 
-    def stage(self):
+    @property
+    def merged_dir(self):
+        """The folder the merge made, or None."""
+        return (self.result or {}).get('out_dir')
+
+    @property
+    def saved_dir(self):
+        """The folder of the latest save, or None."""
+        return (self.saved or {}).get('dir')
+
+    def file(self, name):
+        """What the page shows of the map: view.json and view.bin, found.bin (the strays or ghosts
+        found) or mesh.json and mesh.bin (its walls)."""
+        with self.lock:
+            if name.startswith('view.'):
+                folder, missing = self.view, 'Nothing to show yet'
+            elif name == 'found.bin':
+                folder, missing = self.found and self.found['dir'], 'Nothing looked for'
+            else:
+                walls = self._stage().walls
+                folder, missing = walls[-1].dir if walls else None, 'No walls made'
+        if folder is None:
+            raise HttpError(404, missing)
+        return os.path.join(folder, name)
+
+    def _stage(self):
         if not self.stages:
             raise HttpError(409, 'Merge or view some files first')
         return self.stages[-1]
@@ -198,7 +223,7 @@ class Job(Step):
         """Look for strays or ghosts in the current stage, for the page to show and drop()."""
         with self.lock:
             self._check_idle()
-            stage = self.stage()
+            stage = self._stage()
             out = self._new_path('found')
             self.found = None
 
@@ -223,7 +248,7 @@ class Job(Step):
         """Remove what outlines drawn on the view take in (finish.inside)."""
         with self.lock:
             self._check_idle()
-            view = self.stage().view
+            view = self._stage().view
             self._clean('area', 'area', f"--outlines={self._write_json('outlines', outlines)}",
                         f'--view={view}')
 
@@ -238,7 +263,7 @@ class Job(Step):
     def walls(self, detail):
         with self.lock:
             self._check_idle()
-            stage = self.stage()
+            stage = self._stage()
             out = self._new_path('walls')
 
             def made(info):
@@ -250,7 +275,7 @@ class Job(Step):
         """Take back the latest clean-up or walls."""
         with self.lock:
             self._check_idle()
-            stage = self.stage()
+            stage = self._stage()
             if stage.walls:
                 self._discard(stage.walls.pop().dir)
             elif len(self.stages) > 1:
@@ -268,7 +293,7 @@ class Job(Step):
         dest = os.path.join(out_root, name)
         with self.lock:
             self._check_idle()
-            stage = self.stage()
+            stage = self._stage()
             if os.path.exists(dest):
                 raise HttpError(409, f'{dest} already exists; choose another name')
             walls = stage.walls[-1] if stage.walls else None
@@ -329,7 +354,7 @@ class Job(Step):
 
     def _clean(self, step, kind, *args):
         """Run a step that leaves a new stage of the map. The caller holds self.lock."""
-        self.stage()  # an error if there's none yet
+        self._stage()  # an error if there's none yet
         out = self._new_path('stage')
 
         def made(info):
@@ -339,7 +364,7 @@ class Job(Step):
 
     def _finish(self, step, args, out, on_done):
         """Run a finish.py step on the current stage. The caller holds self.lock."""
-        self._launch(step, command('finish.py', step, '--json', *args, '--', self.stage().points,
+        self._launch(step, command('finish.py', step, '--json', *args, '--', self._stage().points,
                                    out), out, on_done)
 
     def _launch(self, task, cmd, out, on_done):

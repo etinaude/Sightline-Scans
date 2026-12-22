@@ -367,6 +367,16 @@ class Library:
         return path if self.inside(path) and os.path.isfile(path) else None
 
     def photo(self, scan, name):
-        """One of its markers' photos, to show: its path, or None."""
-        path = scaninfo.marker_photo(scan.place, name)
+        """One of its markers' photos: its path, or None."""
+        return self._if_inside(scaninfo.marker_photo(scan.place, name))
+
+    def info_photo(self, scan, key):
+        """One of its Info's photos (info.PHOTO_STEMS): its path, or None."""
+        return self._if_inside(scaninfo.photo_path(scan.place, key))
+
+    def info_file(self, scan, name):
+        """One of the files added to its Info: its path, or None."""
+        return self._if_inside(scaninfo.file_path(scan.place, name))
+
+    def _if_inside(self, path):
         return path if path and self.inside(path) else None
