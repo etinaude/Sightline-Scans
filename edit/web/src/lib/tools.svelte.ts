@@ -56,7 +56,7 @@ class Tools {
 	measures = $state<MeasureT[]>([]);
 	drawing = $state(false); // the last measurement is still taking points
 	markers = $state<MarkerT[]>([]);
-	pending = $state.raw<Vec3T | null>(null); // a marker waiting for its name
+	pending = $state<{ p: Vec3T; name: string } | null>(null); // a marker being named
 	levelPoints = $state.raw<Vec3T[]>([]);
 	levelTilt = $state<number | null>(null); // degrees the last levelling turned the map by
 	note = $state(''); // a short message over the view
@@ -200,7 +200,7 @@ class Tools {
 		if (this.tool === 'none' || this.tool === 'area') return;
 		if (!hit) return this.say('No point here');
 		if (this.tool === 'measure') this.#measurePoint(hit.map);
-		else if (this.tool === 'marker') this.pending = hit.map;
+		else if (this.tool === 'marker') this.pending = { p: hit.map, name: this.pending?.name ?? '' };
 		else if (this.tool === 'level') this.#levelPoint(hit.map);
 		else if (this.tool === 'section') {
 			view.placeSection(hit.map, view.cuts.section?.thickness ?? 0.2);
@@ -267,15 +267,16 @@ class Tools {
 		return { total, parts, levelled: frame.levelled };
 	}
 
-	// The marker waiting for its name, added; with photos, those go on it as they're sent.
-	addMarker(name: string, note = '', photos: File[] = []) {
+	// The marker being named, added; with photos, those go on it as they're sent.
+	addMarker(photos: File[] = []) {
 		if (!this.pending) return;
+		const { p, name } = this.pending;
 		const id = this.#nextId++;
 		this.markers.push({
 			id,
 			name: name.trim() || `${photos.length ? 'Photo' : 'Marker'} ${id}`,
-			note: note.trim(),
-			p: this.pending,
+			note: '',
+			p,
 			photos: []
 		});
 		this.pending = null;

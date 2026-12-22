@@ -7,8 +7,6 @@
 
 	type PtT = { x: number; y: number } | null;
 
-	let name = $state('');
-
 	const mid = (a: PtT, b: PtT) => a && b && { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 	const path = (pts: PtT[]) =>
 		pts.every(Boolean) ? pts.map((p, i) => `${i ? 'L' : 'M'}${p!.x},${p!.y}`).join(' ') : '';
@@ -61,19 +59,15 @@
 			first: m.photos.length ? tools.photoUrl(m.photos[0]) : ''
 		}))
 	);
-	let pending = $derived(tools.pending ? project(tools.pending) : null);
+	let pending = $derived(tools.pending ? project(tools.pending.p) : null);
 
 	function addMarker(e: SubmitEvent) {
 		e.preventDefault();
-		tools.addMarker(name);
-		name = '';
+		tools.addMarker();
 	}
 
-	// Photos chosen for the marker waiting for its name: it's added with them.
 	function addWithPhotos(files: File[]) {
-		if (!files.length) return;
-		tools.addMarker(name, '', files);
-		name = '';
+		if (files.length) tools.addMarker(files);
 	}
 </script>
 
@@ -132,7 +126,7 @@
 	{/if}
 {/each}
 
-{#if pending}
+{#if tools.pending && pending}
 	<form
 		class="name-it"
 		style:left="{pending.x + 12}px"
@@ -141,7 +135,7 @@
 	>
 		<!-- svelte-ignore a11y_autofocus -->
 		<input
-			bind:value={name}
+			bind:value={tools.pending.name}
 			placeholder="Marker name"
 			aria-label="Marker name"
 			maxlength="60"
