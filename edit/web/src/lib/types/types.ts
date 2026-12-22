@@ -1,4 +1,5 @@
-// What edit.sh's server sends (server.py's Job.status() and the files it serves).
+// The app's shared types: what edit.sh's server sends (server.py's Job.status() and the files it
+// serves), the online library's documents, and a few of the pages' own.
 import type { CloudInfoT, InfoT } from '#lib/info.ts';
 import type { CameraT } from '#lib/viewer/viewer.ts';
 
@@ -214,7 +215,8 @@ export type ScanDetailT = ScanT & {
 export type LocalFileT = { name: string; size: number; modified: number };
 
 // A local scan's Info (part of its details): info.json, its photo, the files added to it, and
-// whether they can be written (not in a read-only folder, nor for a loose file, `info_problem`).
+// whether they can be written (not in a read-only folder, `info_problem`). A loose cloud file keeps
+// its Info beside it.
 export type InfoStateT = {
 	info: InfoT | null;
 	info_photo: LocalFileT | null;
@@ -234,9 +236,8 @@ export type PublishFileT = {
 	size: number;
 	contentType: string;
 	points?: number;
-	// The prepared copy's MD5 in base64 (as Storage's md5Hash). Online, the copy's the file was
-	// uploaded from: the picture is uploaded as WebP, so its md5 is the PNG's. Missing on scans
-	// published before it was kept.
+	// The prepared file's MD5, base64 as Storage's md5Hash. The picture goes online as WebP but
+	// keeps the PNG's MD5. Missing on scans published before MD5s were kept.
 	md5?: string;
 };
 
