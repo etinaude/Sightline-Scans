@@ -12,7 +12,7 @@ import pytest
 import cloudio
 import library
 import server
-from serving import api, decoded, running, wait
+from serving import api, decoded, request, running, wait
 from synthetic import Cave, strays, write_pcd
 from test_library import snapshot
 from walls import write_ply
@@ -192,6 +192,22 @@ def test_edit_a_merge_and_a_session(site, root):
     report = json.load(open(root / 'trip4' / 'report.json'))
     assert report['trims'] == [] and report['edited_from'] == 'Migovec/trip4'
     assert report['merged_folder'] is None and report['merge'] is None
+
+
+def test_one_file_is_saved_with_the_points_it_has(site, root, tmp_path):
+    """Its view is thinned as a merge's is, so the view's count isn't the saved scan's."""
+    xyz = np.random.default_rng(0).uniform(0, 1, (20_000, 3)) * [1, 1, 0.001]
+    write_pcd(str(tmp_path / 'one.pcd'), xyz)
+    job = call(site, 'jobs', 'POST')[1]['id']
+    with open(tmp_path / 'one.pcd', 'rb') as f:
+        assert request(site, f'/api/jobs/{job}/files/f1', 'PUT', f.read(),
+                       {'X-Token': site.token, 'X-Label': 'one.pcd'})[0] == 200
+    assert call(site, f'jobs/{job}/run', 'POST', {'order': ['f1']})[0] == 200
+    finished(site, job)
+    assert call(site, f'jobs/{job}/view.json')[1]['total'] < 20_000
+    assert call(site, f'jobs/{job}/save', 'POST', {'name': 'one'})[0] == 200
+    finished(site, job)
+    assert json.load(open(root / 'one' / 'report.json'))['points'] == 20_000
 
 
 def test_a_saved_edit_takes_the_scans_markers_as_they_are_then(site, root):

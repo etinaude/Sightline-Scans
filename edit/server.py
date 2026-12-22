@@ -402,15 +402,10 @@ class App:
             if os.path.exists(dest):
                 raise HttpError(409, f'{dest} already exists; choose another name')
             walls = stage['walls'][-1] if stage['walls'] else None
-            try:
-                with open(os.path.join(stage['view'], 'view.json')) as f:
-                    points = json.load(f)['total']
-            except (OSError, ValueError, KeyError):
-                points = None
             result = job.result or {}
             prior = job.prior
             report = {
-                'name': name, 'saved': time.strftime('%Y-%m-%d %H:%M:%S'), 'points': points,
+                'name': name, 'saved': time.strftime('%Y-%m-%d %H:%M:%S'),
                 'scans': result.get('labels'),
                 'merged_folder': result.get('out_dir') or prior.get('merged_folder'),
                 'merge': result.get('report'),
