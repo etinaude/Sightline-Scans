@@ -151,6 +151,18 @@ def test_a_report_of_another_shape_spoils_only_its_own_scan(tmp_path):
             assert api(app, f'library/{found[name]["id"]}')[0] == 200
 
 
+def test_a_scan_is_no_longer_saving_once_its_saved(tmp_path):
+    """Opened by its address, not from the Scans page, which lists it again."""
+    folder = tmp_path / 'root' / 'trip'
+    folder.mkdir(parents=True)
+    cloudio.write_pcd(str(folder / 'trip.pcd'), *blob(50))
+    lib = library.Library(str(tmp_path / 'root'), str(tmp_path / 'cache'))
+    sid = library.make_id('trip')
+    assert lib.get(sid).kind == 'saving'
+    (folder / 'report.json').write_text(json.dumps({'name': 'trip', 'saved': '2026-12-08'}))
+    assert lib.get(sid).kind == 'final'
+
+
 def test_ids_are_resolved_only_from_the_listing(site):
     listing(site)
     for rel in ('../elsewhere', 'link_out', 'empty', '/etc', 'big_room/../..'):

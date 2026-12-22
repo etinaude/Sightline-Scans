@@ -333,10 +333,11 @@ class Library:
         return found
 
     def get(self, scan_id):
-        """The scan with this id, from the server's own listing (listed again if it's new)."""
+        """The scan with this id, from the server's own listing (listed again if it's new, or was
+        still being saved)."""
         with self.lock:
             scan = self.scans.get(scan_id)
-        if scan is None:
+        if scan is None or scan.kind == 'saving':
             self.refresh()
             with self.lock:
                 scan = self.scans.get(scan_id)
