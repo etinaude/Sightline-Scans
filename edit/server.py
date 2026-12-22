@@ -63,9 +63,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
-        '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
-        '.woff2': 'font/woff2', '.laz': 'application/vnd.laszip', '.gz': 'application/gzip',
-        '.zst': 'application/zstd', '.yaml': 'application/yaml'}
+        '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+        **publish.TYPES}
 NOT_BUILT = ("The interface isn't built. Start it with ./run.sh edit, which builds it (with "
              "Bun) the first time.")
 DOWNLOADS = {'merged.pcd': 'application/octet-stream', 'merged.ply': 'application/octet-stream',
@@ -670,7 +669,7 @@ class App:
         publish.py's format)."""
         folder = self._publish_folder(scan, spacing)
         path = os.path.join(folder, name)
-        if name not in PUBLISH_FILES or not os.path.isfile(path):
+        if not os.path.isfile(path):  # the name is one of PUBLISH_FILES: _publish checks it
             return None
         if self._manifest(folder) is None:
             return None
