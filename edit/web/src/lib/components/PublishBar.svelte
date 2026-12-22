@@ -7,7 +7,7 @@
 	// (the spacing is chosen there); or, when it's published and only its Info has changed since,
 	// putting the Info online without uploading its points again.
 	import { message } from '#lib/api.ts';
-	import { onlineBehind, updateOnline } from '#lib/info.svelte.ts';
+	import { drafts, onlineBehind, updateOnline } from '#lib/info.svelte.ts';
 	import type { CloudScanT, ScanDetailT } from '#lib/types/types.ts';
 
 	let { detail, published }: { detail: ScanDetailT; published?: CloudScanT } = $props();
@@ -22,6 +22,9 @@
 		busy = true;
 		error = null;
 		try {
+			// A change made just now, such as hiding the location, goes too.
+			await drafts.flush(detail.id);
+			if (drafts.dirty(detail.id)) throw new Error('the Info isn’t saved (its tab says why).');
 			await updateOnline(published, detail.id, detail);
 		} catch (err) {
 			error = `Not updated online: ${message(err)}`;
