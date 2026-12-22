@@ -94,7 +94,7 @@ def test_written_clouds_keep_their_times(tmp_path):
     times[10:20] = np.nan  # a merged scan without a path
     for name, writer in (('t.pcd', cloudio.write_pcd), ('t.ply', cloudio.write_ply)):
         cloud = str(tmp_path / name)
-        writer(cloud, xyz, np.zeros(50, np.float32), np.zeros(50, np.uint8), times)
+        writer(cloud, xyz, None, None, times)
         assert cloudio.read_cloud(cloud).times is None  # no path file yet
         track.write(cloud, track.Path(np.array([0.0]), np.zeros((1, 3)), np.zeros(1, np.int32)))
         back = cloudio.read_cloud(cloud).times
@@ -248,8 +248,7 @@ def test_a_cut_to_where_the_path_has_no_rows_leaves_none(tmp_path):
     """Not the path of the parts cut away."""
     d = str(tmp_path)
     xyz = CAVE.sample(0, 3)
-    none = np.zeros(len(xyz), np.uint8)
-    cloudio.write_pcd(f'{d}/map.pcd', xyz, none, none, np.linspace(0, 100, len(xyz)))
+    cloudio.write_pcd(f'{d}/map.pcd', xyz, None, None, np.linspace(0, 100, len(xyz)))
     track.write(f'{d}/map.pcd', track.Path(np.array([0.0, 100.0]), xyz[[0, -1]],
                                            np.zeros(2, np.int32)))
     viewdata.write(f'{d}/view0', xyz, None, None, ['map.pcd'])

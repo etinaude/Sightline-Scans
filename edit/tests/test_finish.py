@@ -215,7 +215,7 @@ def test_an_area_leaves_what_the_intensity_bar_hid(tmp_path):
     intensity = rng.uniform(0, 100, 20_000).astype(np.float32)
     shown = np.arange(0, 20_000, 10)
     intensity[shown] /= 2
-    cloudio.write_pcd(f'{d}/map.pcd', xyz, intensity, np.zeros(20_000, np.uint8))
+    cloudio.write_pcd(f'{d}/map.pcd', xyz, intensity, None)
     header = viewdata.write(f'{d}/view', xyz[shown], intensity[shown], None, ['map.pcd'],
                             centre=[0, 0, 0])
     n = header['shown']
