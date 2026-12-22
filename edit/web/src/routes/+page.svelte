@@ -77,7 +77,7 @@
 	// In the editor a published scan opens as the scan on this computer it came from, when that's
 	// here: there it can be edited, and published again.
 	function opens(s: CloudScanT) {
-		const local = EDITOR && s.source ? library.inFolder(s.source.folder) : undefined;
+		const local = library.sourceOf(s);
 		return local ? `/local/${local.id}` : `/scans/${cloud.slugOf(s)}`;
 	}
 
