@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '@fontsource-variable/geist';
 	import '@fontsource-variable/geist-mono';
-	import './app.scss';
+	import '#lib/styles/app.scss';
 	import type { Snippet } from 'svelte';
 	import Account from '#lib/components/Account.svelte';
 	import { EDITOR } from '#lib/mode.ts';
