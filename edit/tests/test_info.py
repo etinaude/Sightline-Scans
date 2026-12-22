@@ -232,16 +232,17 @@ def test_a_loose_cloud_keeps_its_info_beside_it(site, root, tmp_path):
 
 
 def test_markers_are_checked():
-    assert scaninfo.validate_markers(None) == []
+    assert scaninfo.validate_markers([]) == []
     assert scaninfo.validate_markers([{'name': ' Sump ', 'p': [1, 2, 3]}]) == [
         {'name': 'Sump', 'note': '', 'p': [1.0, 2.0, 3.0]}]
     assert scaninfo.validate_markers([{'name': '', 'p': [0, 0, 0]}])[0]['name'] == 'Marker'
     assert scaninfo.validate_markers(
         [{'p': [0, 0, 0], 'photos': ['a1.webp', 'b2.jpg', 'a1.webp']}])[0]['photos'] == [
         'a1.webp', 'b2.jpg']
-    for bad in ([{'p': [1, 2]}], [{'name': 'x'}], 'x', [{'p': [1, 2, float('inf')]}], [3],
-                [{'p': [0, 0, 0], 'photos': ['../x.webp']}], [{'p': [0, 0, 0], 'photos': 'a.webp'}],
-                [{'p': [0, 0, 0], 'photos': ['a.png']}],
+    # None: a body without markers mustn't read as "take them all off".
+    for bad in (None, {}, [{'p': [1, 2]}], [{'name': 'x'}], 'x', [{'p': [1, 2, float('inf')]}],
+                [3], [{'p': [0, 0, 0], 'photos': ['../x.webp']}],
+                [{'p': [0, 0, 0], 'photos': 'a.webp'}], [{'p': [0, 0, 0], 'photos': ['a.png']}],
                 [{'p': [0, 0, 0], 'photos': [f'{i}.webp' for i in range(51)]}]):
         try:
             scaninfo.validate_markers(bad)
@@ -284,7 +285,8 @@ def test_markers_are_kept_in_the_scans_folder(site, root):
     status, body = send(site, f'library/{scan}/markers', 'PUT',
                         {'markers': [{'p': [0, 0, 0], 'photos': ['gone12345678.webp']}]})
     assert status == 409 and 'photo' in body['error']
-    assert send(site, f'library/{scan}/markers', 'PUT', {'markers': 'x'})[0] == 400
+    for body in ({'markers': 'x'}, {}):  # {}: not "take them all off", with their photos
+        assert send(site, f'library/{scan}/markers', 'PUT', body)[0] == 400
     assert send(site, f'library/{scan}/photos', 'POST', raw=b'<svg/>')[0] == 415
     for bad in ('nope.webp', '..%2Fx.webp', 'a.png', 'map.pcd'):
         assert send(site, f'library/{scan}/photos/{bad}')[0] == 404

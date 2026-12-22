@@ -528,8 +528,6 @@ def remove_file(where, name):
 def validate_markers(value):
     """The markers the page sends ([{name, note, p: [x, y, z], photos: [name]}]), checked. photos
     is left out of a marker that has none."""
-    if not value:
-        return []
     if not isinstance(value, list) or len(value) > MAX_MARKERS:
         raise InfoError(400, 'Bad markers')
     out = []
