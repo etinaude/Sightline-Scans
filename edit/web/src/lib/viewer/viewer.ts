@@ -828,7 +828,11 @@ export class Viewer {
 		dir: THREE.Vector3,
 		height: number
 	) {
-		if (this.flying) this.fly.unlock();
+		if (this.flying) {
+			this.fly.unlock();
+			// Now: the unlock event comes later, and orbiting ahead then would undo this.
+			this.flyStopped();
+		}
 		this.targetAnim = null;
 		this.hold = null;
 		this.projection = projection;
@@ -869,12 +873,7 @@ export class Viewer {
 		this.orbit.maxPolarAngle = maxPolar;
 		this.persp.visible = camera === this.persp;
 		this.ortho.visible = camera === this.ortho;
-		const ortho = camera === this.ortho ? 1 : 0;
-		this.u.uOrtho.value = ortho;
-		const edl = this.edlMaterial.uniforms;
-		edl.uOrtho.value = ortho;
-		edl.cameraNear.value = camera.near;
-		edl.cameraFar.value = camera.far;
+		this.u.uOrtho.value = camera === this.ortho ? 1 : 0;
 	}
 
 	// Metres from the top of the view to the bottom, at the orbit centre.
@@ -1103,6 +1102,7 @@ export class Viewer {
 	}
 
 	private flyStopped() {
+		if (!this.flying) return;
 		this.flying = false;
 		this.keys.clear();
 		this.orbitAhead();
@@ -1362,6 +1362,11 @@ export class Viewer {
 			r.setRenderTarget(this.rt);
 			r.render(this.scene, this.camera);
 			r.setRenderTarget(null);
+			// Read now: a new map changes the near and far planes without the camera changing.
+			const edl = this.edlMaterial.uniforms;
+			edl.uOrtho.value = this.u.uOrtho.value;
+			edl.cameraNear.value = this.camera.near;
+			edl.cameraFar.value = this.camera.far;
 			r.render(this.quadScene, this.quadCamera);
 		}
 		if (this.route && this.routeShown) {
