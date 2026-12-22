@@ -56,7 +56,6 @@
 	const THUMB = { width: 640, height: 400 }; // the largest picture kept (the cards are 16:10)
 
 	let form = $state({ labels: [] as string[] });
-	let formFor = ''; // the scan the form was filled from
 	let busy = $state<string | null>(null); // what's being saved
 	let error = $state<{ tab: TabIdT; text: string } | null>(null); // shown in the tab it's from
 	let saved = $state(false);
@@ -69,13 +68,8 @@
 		if (EDITOR && tab === 'publish' && !library.loaded) library.refresh();
 	});
 
-	$effect.pre(() => {
-		if (scan.id !== formFor) {
-			formFor = scan.id;
-			reset();
-		}
-	});
-
+	// Filled once: another scan is another ScanEdit (the page drops this one first).
+	reset();
 	function reset() {
 		form = { labels: [...scan.labels] };
 		error = null;
@@ -174,9 +168,7 @@
 		await run('raw', () => replace('raw', file, `raw${ext}`, RAW_TYPES[ext]));
 	}
 
-	// The picture at most THUMB's size, cropped to the cards' shape when `crop`. It's stored as WebP
-	// (PNG where the browser can't make WebP), several times smaller than PNG, so a long list of
-	// scans loads quickly.
+	// The picture at most THUMB's size, cropped to the cards' 16:10 when `crop`.
 	async function picture(img: CanvasImageSource, w: number, h: number, crop: boolean) {
 		let [sx, sy, sw, sh] = [0, 0, w, h];
 		if (crop) {
@@ -248,6 +240,11 @@
 	}
 </script>
 
+{#snippet uploading(progress: number, message: string)}
+	<Progress {progress} {message} />
+	<div class="buttons"><button onclick={() => uploadTask?.cancel()}>Cancel</button></div>
+{/snippet}
+
 {#if tab === 'edit'}
 	{#if form.labels.length > 1}
 		<section>
@@ -275,8 +272,7 @@
 	<section>
 		<h2>Picture</h2>
 		{#if upload?.part === 'thumb'}
-			<Progress progress={upload.progress} message="Uploading the picture…" />
-			<div class="buttons"><button onclick={() => uploadTask?.cancel()}>Cancel</button></div>
+			{@render uploading(upload.progress, 'Uploading the picture…')}
 		{:else}
 			<div class="buttons">
 				<button
@@ -319,8 +315,7 @@
 			{/each}
 		</ul>
 		{#if upload?.part === 'raw'}
-			<Progress progress={upload.progress} message="Uploading the full copy…" />
-			<div class="buttons"><button onclick={() => uploadTask?.cancel()}>Cancel</button></div>
+			{@render uploading(upload.progress, 'Uploading the full copy…')}
 		{:else}
 			<div class="buttons">
 				<label class="button pick" class:disabled={busy !== null}>
