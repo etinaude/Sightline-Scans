@@ -11,6 +11,7 @@ import pytest
 
 import builds
 import cloudio
+import jobs
 import library
 import server
 from serving import api, decoded, request, running, wait
@@ -284,18 +285,18 @@ def test_a_saved_edit_takes_the_scans_markers_as_they_are_then(site, root):
 def test_suggested_names_fit_the_save_rules(site, root):
     lib = site.library
     loose = lib.get(scan_id('demo/my scan (1).pcd'))
-    assert site.suggest_name(loose) == 'my_scan__1_'
+    assert jobs.suggest_name(root, loose) == 'my_scan__1_'
     long = library.Scan(str(root), str(root / 'big_room'), 'final')
     long.report = {'name': 'x' * 80}
     (root / ('x' * 78 + '_2')).mkdir()
-    for name in (site.suggest_name(loose), site.suggest_name(long)):
-        assert server.NAME.match(name)
-    assert site.suggest_name(long) == 'x' * 78 + '_3'
+    for name in (jobs.suggest_name(root, loose), jobs.suggest_name(root, long)):
+        assert jobs.NAME.match(name)
+    assert jobs.suggest_name(root, long) == 'x' * 78 + '_3'
     odd = library.Scan(str(root), str(root / 'big_room'), 'final')
     odd.report = {'name': '..§§'}
-    assert site.suggest_name(odd) == 'scan_2'
+    assert jobs.suggest_name(root, odd) == 'scan_2'
     for bad in ('', '.hidden', '../up', 'a/b', 'x' * 81, 'big_room_2\n'):
-        assert not server.NAME.match(bad), bad
+        assert not jobs.NAME.match(bad), bad
 
 
 def test_pruning_keeps_the_view_an_edit_shows(site, root, monkeypatch):

@@ -179,7 +179,7 @@ def test_ghost_level_is_a_whole_number(site):
     job.found = {'what': 'ghosts', 'dir': 'unused'}
     for bad in (True, 2.5, 0, 256, '3', [1]):
         with pytest.raises(server.HttpError) as e:
-            app.drop(job, bad)
+            job.drop(bad)
         assert e.value.code == 400, bad
 
 
@@ -234,7 +234,7 @@ def test_a_step_that_cant_start_is_not_left_running(tmp_path):
     job = app.new_job()
     try:
         with job.lock, pytest.raises(FileNotFoundError):
-            app._launch(job, 'walls', [str(tmp_path / 'gone')], 'unused', None)
+            job._launch('walls', [str(tmp_path / 'gone')], 'unused', None)
         assert job.status()['state'] == 'idle'
     finally:
         app.close()
@@ -249,7 +249,7 @@ def test_a_result_that_cant_be_used_fails_the_step(tmp_path):
         raise server.HttpError(409, 'This scan has no point cloud to show')
     try:
         with job.lock:
-            app._launch(job, 'save', [sys.executable, '-c', 'print(\'{"done": {}}\')'], 'unused',
+            job._launch('save', [sys.executable, '-c', 'print(\'{"done": {}}\')'], 'unused',
                         unusable)
         state = wait(job.status, ('running',), 10, what='save')
         assert state['state'] == 'failed' and 'no point cloud' in state['error']
@@ -262,15 +262,15 @@ def test_a_step_that_doesnt_finish_leaves_nothing(tmp_path, ended):
     """A clean-up cut short may have written gigabytes of the map."""
     app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
     job = app.new_job()
-    out = job.next_dir('stage')
+    out = job._new_path('stage')
     step = f'import os, time; os.mkdir({out!r}); ' + (
         'time.sleep(60)' if ended == 'cancelled' else 'exit(1)')
     try:
         with job.lock:
-            app._launch(job, 'cut', [sys.executable, '-c', step], out, None)
+            job._launch('cut', [sys.executable, '-c', step], out, None)
         if ended == 'cancelled':
             wait(lambda: {'state': os.path.isdir(out)}, (False,), 10, 0.05)
-            app.cancel(job)
+            job.cancel()
         assert wait(job.status, ('running',), 10)['state'] == ended
         wait(lambda: {'state': os.path.isdir(out)}, (True,), 10, 0.05)
     finally:

@@ -155,7 +155,7 @@ def test_an_edited_save_keeps_the_recordings(tmp_path):
     try:
         scan = next(s for s in app.library.refresh() if s.rel == 'trip1')
         app.library.view_file = lambda s, name: str(tmp_path / 'views' / 'x' / name)
-        job, _ = app.edit(scan)
-        assert job.prior['recordings'] == [str(START)]
+        job = app.edit(scan)
+        assert job.recordings == [str(START)]
     finally:
         app.close()

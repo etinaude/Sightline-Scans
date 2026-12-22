@@ -291,7 +291,7 @@ class Builds:
         shown = set()
         for job in list(self.jobs.values()):
             with job.lock:
-                shown.update(stage['view'] for stage in job.stages)
+                shown.update(stage.view for stage in job.stages)
         return shown
 
 

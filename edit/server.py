@@ -32,7 +32,6 @@ header must be this server's own address, so other web pages can't drive it.
 """
 
 import contextlib
-import itertools
 import json
 import math
 import os
@@ -49,16 +48,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import cloudio
-import finish
 import info as scaninfo
 import library
 import publish
 import recordings
 import steps
-import track
 from builds import Builds
 from info import HttpError
-from steps import Step, command
+from jobs import Job, suggest_name
 from walls import DETAILS as WALL_DETAILS
 
 WEB = os.path.join(steps.HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
@@ -72,70 +69,9 @@ BINARY = 'application/octet-stream'
 DOWNLOADS = {'merged.pcd': BINARY, 'merged.ply': BINARY, 'report.json': 'application/json'}
 ID = re.compile(r'^[A-Za-z0-9_-]{1,40}\Z')
 PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is about 20 MB
-NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
 PUBLISH_FILES = ('raw.laz', 'small.laz', 'view.json', 'view.bin.gz', 'mesh.json', 'mesh.bin.gz',
                  'thumb.png', 'manifest.json')
 FOREVER = 'private, max-age=31536000, immutable'  # for a file whose address changes when it does
-
-
-class Job(Step):
-    """One set of dropped files, the latest merge of them, and the finishing steps since."""
-
-    def __init__(self, root):
-        super().__init__('idle')
-        self.id = secrets.token_hex(6)
-        self.dir = os.path.join(root, self.id)
-        os.makedirs(os.path.join(self.dir, 'inputs'))
-        self.files = {}         # file id -> {'label', 'path', 'size'}
-        self.result = None      # the merge's 'done' event: out_dir, report, labels, warnings
-        self.view = None        # folder holding view.json and view.bin of the current stage
-        # The merged map, then what each clean-up left of it: {'kind': 'merge', 'strays',
-        # 'ghosts', 'area' or 'cut', 'points': file, 'view': folder, 'info': the step's counts,
-        # 'walls': [{'dir', 'info'} (dir holding mesh.json and mesh.bin, and walls.ply unless
-        # 'ply' names the mesh)]}.
-        self.stages = []
-        self.found = None       # what find last found in the current stage: {'what', 'dir'}
-        self.saved = None       # the latest save's 'done' event: dir, files
-        # Opened from the library (App.edit): {'id', 'name', 'kind'} of the scan, and what its
-        # report says was done before ('trims', 'edits', 'merged_folder', 'folder'), for the next
-        # save's.
-        self.source = None
-        self.prior = {}
-        self.run = 0
-        self.seq = 0
-
-    def status(self, since=0):
-        with self.lock:
-            return {
-                'id': self.id, 'state': self.state, 'task': self.task,
-                'progress': self.progress, 'log': self.log[since:], 'log_total': len(self.log),
-                'error': self.error, 'result': self.result, 'view': self.view is not None,
-                'run': self.run, 'saved': self.saved, 'source': self.source,
-                'stages': [{'kind': s['kind'], 'info': s['info'],
-                            'walls': [w['info'] for w in s['walls']]} for s in self.stages],
-                'files': [{'id': k, 'label': f['label'], 'size': f['size']}
-                          for k, f in self.files.items()],
-            }
-
-    def next_dir(self, kind):
-        self.seq += 1
-        return os.path.join(self.dir, f'{kind}{self.seq}')
-
-    def discard(self, folder):
-        """Delete a step's folder: GBs, with a copy of the map. One outside the job's (the view of
-        a library scan opened to edit, or a scan being saved) isn't its to delete."""
-        if os.path.dirname(folder) == self.dir:
-            shutil.rmtree(folder, ignore_errors=True)
-
-    def check_idle(self):
-        """The caller holds self.lock."""
-        if self.state == 'running':
-            raise HttpError(409, f'Wait for the {self.task} to finish, or cancel it')
-
-    def stage(self):
-        if not self.stages:
-            raise HttpError(409, 'Merge or view some files first')
-        return self.stages[-1]
 
 
 class App:
@@ -173,290 +109,28 @@ class App:
             self.out_dirs.add(path)
         return path
 
-    def start(self, job, order, voxel, min_overlap, resolution):
-        with job.lock:
-            job.check_idle()
-            if not order:
-                raise HttpError(400, 'Drop some scan files first')
-            missing = [f for f in order if f not in job.files]
-            if missing:
-                raise HttpError(400, 'Some files are still uploading or were removed')
-            files = [job.files[f] for f in order]
-            job.run += 1
-            view_dir = os.path.join(job.dir, f'view{job.run}')
-            cmd = command('main.py', '--json', f'--view-cache={view_dir}', f'--voxel={voxel}',
-                          f'--min-overlap={min_overlap}', f'--resolution={resolution}')
-            if len(files) > 1:
-                cmd.append('--out=' + self.next_out_dir().replace('%', '%%'))
-            cmd += [f"--label={f['label']}" for f in files]
-            cmd += ['--'] + [f['path'] for f in files]
-            job.result = job.view = job.saved = None
-            job.stages, job.found = [], None
-            for made in os.listdir(job.dir):
-                if made != 'inputs':
-                    job.discard(os.path.join(job.dir, made))
-            job.source, job.prior = None, {}  # a new merge, not the library scan any more
-            first = files[0]['path']
-
-            def merged(done):
-                job.result = done
-                if not os.path.exists(os.path.join(view_dir, 'view.bin')):
-                    return
-                job.view = view_dir
-                if done.get('out_dir'):
-                    points = os.path.join(done['out_dir'], 'merged.pcd')
-                else:  # one file, shown as it is: a link of its own, as the page may remove it
-                    points = os.path.join(view_dir, os.path.basename(first))
-                    for src, dst in ((first, points),
-                                     (track.file_for(first), track.file_for(points))):
-                        if os.path.isfile(src):
-                            scaninfo.link_or_copy(src, dst)
-                job.stages = [{'kind': 'merge', 'points': points, 'view': view_dir,
-                               'info': None, 'walls': []}]
-            self._launch(job, 'merge', cmd, view_dir, merged)
-
-    def _launch(self, job, task, cmd, out, on_done):
-        """Run cmd (JSON events on stdout) as job's task, writing the folder out; on_done(event)
-        when it succeeds. The caller holds job.lock."""
-        proc = job.begin(task, cmd)
-
-        def follow():
-            if not job.follow(proc, on_done):
-                job.discard(out)
-        threading.Thread(target=follow, daemon=True).start()
-
-    def _finish_cmd(self, step, *args):
-        return command('finish.py', step, '--json', *args)
-
-    def find(self, job, what):
-        """Look for strays or ghosts in the current stage, for the page to show and drop()."""
-        with job.lock:
-            job.check_idle()
-            stage = job.stage()
-            out = job.next_dir('found')
-            job.found = None
-
-            def made(_):
-                job.found = {'what': what, 'dir': out}
-            self._launch(job, 'find', self._finish_cmd(
-                'find', f'--what={what}', f"--view={stage['view']}", '--', stage['points'], out),
-                out, made)
-
-    def drop(self, job, level):
-        """Remove what find() found, as far as level (finish.py's)."""
-        with job.lock:
-            job.check_idle()
-            if job.found is None:
-                raise HttpError(409, 'Look for them again: the map has changed since')
-            strays = job.found['what'] == 'strays'
-            ok = (level in finish.STRENGTHS if strays  # ghosts: finish.py takes a whole number
-                  else type(level) is int and 1 <= level <= 255)
-            if not ok:
-                raise HttpError(400, 'Bad level')
-            self._clean(job, 'drop', job.found['what'], f"--found={job.found['dir']}",
-                        f'--level={level}')
-
-    def area(self, job, outlines):
-        """Remove what outlines drawn on the view take in (_outlines)."""
-        with job.lock:
-            job.check_idle()
-            view = job.stage()['view']
-            path = job.next_dir('outlines') + '.json'
-            with open(path, 'w') as f:
-                json.dump(outlines, f)
-            self._clean(job, 'area', 'area', f'--outlines={path}', f'--view={view}')
-
-    def cut(self, job, start, end):
-        """Keep the part of the map from share start to share end of its timeline (None: from
-        its beginning, to its end)."""
-        with job.lock:
-            job.check_idle()
-            self._clean(job, 'cut', 'cut', *([f'--from={start}'] if start is not None else []),
-                        *([f'--to={end}'] if end is not None else []))
-
-    def _clean(self, job, step, kind, *args):
-        """Run a step that leaves a new stage of the map. The caller holds job.lock."""
-        stage = job.stage()
-        out = job.next_dir('stage')
-        cmd = self._finish_cmd(step, *args, f"--base-view={job.stages[0]['view']}", '--',
-                               stage['points'], out)
-
-        def made(info):
-            job.stages.append({'kind': kind, 'points': os.path.join(out, 'points.pcd'),
-                               'view': out, 'info': info, 'walls': []})
-            job.view = out
-            job.found = None
-        self._launch(job, step, cmd, out, made)
-
-    def walls(self, job, detail):
-        with job.lock:
-            job.check_idle()
-            stage = job.stage()
-            out = job.next_dir('walls')
-            cmd = self._finish_cmd('walls', f'--detail={detail}',
-                                   f"--base-view={job.stages[0]['view']}", '--', stage['points'],
-                                   out)
-
-            def made(info):
-                stage['walls'].append({'dir': out, 'info': info})
-            self._launch(job, 'walls', cmd, out, made)
-
-    def undo(self, job):
-        """Take back the latest clean-up or walls."""
-        with job.lock:
-            job.check_idle()
-            stage = job.stage()
-            if stage['walls']:
-                job.discard(stage['walls'].pop()['dir'])
-            elif len(job.stages) > 1:
-                job.discard(job.stages.pop()['view'])
-                job.view = job.stages[-1]['view']
-                job.found = None
-            else:
-                raise HttpError(409, 'Nothing to undo')
-
-    def save(self, job, name, level=None, cave='', notes=''):
-        if not NAME.match(name or ''):
-            raise HttpError(400, 'Name the scan with letters, digits, - _ or . (starting with a '
-                                 'letter or digit)')
-        dest = os.path.join(self.out_root, name)
-        with job.lock:
-            job.check_idle()
-            stage = job.stage()
-            if os.path.exists(dest):
-                raise HttpError(409, f'{dest} already exists; choose another name')
-            walls = stage['walls'][-1] if stage['walls'] else None
-            result = job.result or {}
-            prior = job.prior
-            report = {
-                'name': name, 'saved': time.strftime('%Y-%m-%d %H:%M:%S'),
-                'scans': result.get('labels'),
-                'merged_folder': result.get('out_dir') or prior.get('merged_folder'),
-                'merge': result.get('report'),
-                # A library scan's own first, then this job's: strays removed, and the rest.
-                'trims': list(prior.get('trims') or [])
-                + [s['info'] for s in job.stages if s['kind'] == 'strays'],
-                'edits': list(prior.get('edits') or [])
-                + [{'kind': s['kind'], **s['info']} for s in job.stages
-                   if s['kind'] in ('ghosts', 'area', 'cut')],
-                'walls': walls['info'] if walls else None,
-                'cave': cave or None, 'notes': notes or None,
-            }
-            if prior.get('folder'):
-                report['edited_from'] = prior['folder']  # the library scan, relative to out_root
-            if prior.get('recordings'):
-                report['recordings'] = prior['recordings']  # so a renamed folder doesn't lose them
-            report_path = job.next_dir('report') + '.json'
-            with open(report_path, 'w') as f:
-                json.dump(report, f)
-            args = [f'--name={name}', f'--report={report_path}']
-            if level:
-                args += ['--up=' + ','.join(f'{v:.9f}' for v in level['up']),
-                         f"--up-from={level['from']}"]
-            # A library scan's markers, as they are now, with those of their photos still there.
-            where = prior.get('place')
-            markers = []
-            if where:
-                markers = scaninfo.photos_there(where, scaninfo.read_markers(where))[0]
-            if markers:
-                markers_path = job.next_dir('markers') + '.json'
-                with open(markers_path, 'w') as f:
-                    json.dump(markers, f)
-                args.append(f'--markers={markers_path}')
-                if any(m['photos'] for m in markers):
-                    args.append(f'--photos={where.path(scaninfo.PHOTO_DIR)}')
-            if walls:
-                # A library scan's walls are its own <name>_walls.ply; made walls, walls.ply.
-                args.append('--walls=' + (walls.get('ply')
-                                          or os.path.join(walls['dir'], 'walls.ply')))
-            cmd = self._finish_cmd('save', *args, '--', stage['points'], dest)
-
-            def saved(done):
-                job.saved = done
-                # The cave's info goes with it (the Info tab's, as it is now).
-                try:
-                    if where:
-                        scaninfo.copy(where, scaninfo.Place(done['dir']))
-                except OSError as e:
-                    job.log.append(f"Couldn't copy the info: {e}")
-                # Its thumbnail and view files, so it opens at once from the Scans page.
-                scan = next((s for s in self.library.refresh() if s.rel == name), None)
-                if scan and scan.key:
-                    self.builds.prepare(scan, background=True)
-            self._launch(job, 'save', cmd, dest, saved)
-
-    def cancel(self, job):
-        with job.lock:
-            if job.state == 'running':
-                job.stop()
-                job.log.append('Cancelled')
-
     def edit(self, scan):
-        """A job whose one stage is the library scan as it stands, shown from its prepared view
-        files, to trim, make walls, level and save as a new scan like a merge. Writes
-        nothing in out_root (only the save does, in a new folder). (job, a free name to save as)."""
-        if not scan.cloud or scan.kind == 'saving':
-            raise HttpError(409, 'This scan has no point cloud to edit' if not scan.cloud
-                            else "This scan is still being saved; open it when it's done")
+        """A job that starts from a library scan, shown from its prepared view files."""
+        if not scan.cloud:
+            raise HttpError(409, 'This scan has no point cloud to edit')
+        if scan.kind == 'saving':
+            raise HttpError(409, "This scan is still being saved; open it when it's done")
         build = self.builds.view(scan)
         view = self.library.view_file(scan, 'view.json')
         if view is None:
             raise HttpError(409, 'Its view is still being prepared; edit it when it opens'
                             if build and build.under_way
                             else "Its view isn't prepared yet: prepare it, then edit it")
-        folder = os.path.dirname(view)
-        final = scan.kind == 'final'
-        report = scan.report or {}
-        walls = []
-        if final and scan.walls and all(os.path.isfile(os.path.join(folder, n))
-                                        for n in ('mesh.json', 'mesh.bin')):
-            # Its walls as they are: the mesh files the view build made, and its own PLY to save.
-            info = report.get('walls')
-            if not isinstance(info, dict):  # an older report: the counts from the mesh files
-                try:
-                    with open(os.path.join(folder, 'mesh.json'), encoding='utf-8') as f:
-                        mesh = json.load(f)
-                    info = {'vertices': mesh['vertices'], 'triangles': mesh['triangles']}
-                except (OSError, ValueError, KeyError, TypeError):
-                    info = {}
-            walls.append({'dir': folder, 'info': info, 'ply': scan.walls})
-        trims = report.get('trims') if final else None
-        edits = report.get('edits') if final else None
         job = self.new_job()
-        with job.lock:
-            job.state, job.task, job.progress, job.view = 'done', 'merge', 1.0, folder
-            job.result = {'out_dir': scan.dir if scan.kind == 'merge' else None,
-                          'report': report.get('merge') if final else (
-                              scan.report if scan.kind == 'merge' else None),
-                          'labels': scan.labels(), 'warnings': []}
-            job.stages = [{'kind': 'merge', 'points': scan.cloud, 'view': folder,
-                           'info': None, 'walls': walls}]
-            job.source = {'id': scan.id, 'name': scan.name(), 'kind': scan.kind}
-            job.prior = {'trims': list(trims) if isinstance(trims, list) else [],
-                         'edits': list(edits) if isinstance(edits, list) else [],
-                         'merged_folder': report.get('merged_folder') if final else None,
-                         'folder': scan.rel,
-                         'recordings': recordings.made_from(self.out_root, scan.dir,
-                                                            scan.report),
-                         # Its Info and markers, which a save takes as they are then.
-                         'place': scan.place}
-        return job, self.suggest_name(scan)
+        job.open_scan(scan, os.path.dirname(view),
+                      recordings.made_from(self.out_root, scan.dir, scan.report))
+        return job
 
-    def suggest_name(self, scan):
-        """A name to save an edit of scan as, free in out_root: its own name (made fit for NAME)
-        unless it's a final scan, then <name>_2, <name>_3..."""
-        base = re.sub(r'[^A-Za-z0-9_.-]', '_', scan.name())
-        base = re.sub(r'^[^A-Za-z0-9]+', '', base)[:80] or 'scan'
-
-        def free(name):
-            return not os.path.lexists(os.path.join(self.out_root, name))
-        if scan.kind != 'final' and free(base):
-            return base
-        for i in itertools.count(2):
-            suffix = f'_{i}'
-            name = base[:80 - len(suffix)] + suffix
-            if free(name):
-                return name
+    def prepare_saved(self, name):
+        """The view files of a scan just saved, so it opens at once from the Scans page."""
+        scan = next((s for s in self.library.refresh() if s.rel == name), None)
+        if scan and scan.key:
+            self.builds.prepare(scan, background=True)
 
     def close(self):
         self.builds.close()
@@ -565,13 +239,6 @@ def _attachment(name):
 def _text(value, most):
     """A free-text field from the page: a string, trimmed and capped."""
     return value.strip()[:most] if isinstance(value, str) else ''
-
-
-def _safe_name(label):
-    """A file name for an upload: the label's last part, with only safe characters, and short
-    enough for any disk."""
-    name = re.sub(r'[^A-Za-z0-9._-]', '_', label.replace('\\', '/').rsplit('/', 1)[-1])
-    return name.lstrip('.')[-200:] or 'scan'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -704,45 +371,46 @@ class Handler(BaseHTTPRequestHandler):
             order = opts.get('order') or []
             if not isinstance(order, list) or not all(isinstance(f, str) for f in order):
                 raise HttpError(400, 'Bad file order')
-            app.start(job, order, voxel, min_overlap, resolution)
+            job.merge(order, voxel, min_overlap, resolution, app.next_out_dir)
             return self._send(200, {'ok': True})
         if rest == ['cancel'] and self.command == 'POST':
-            app.cancel(job)
+            job.cancel()
             return self._send(200, {'ok': True})
         if rest == ['find'] and self.command == 'POST':
             what = self._json_body().get('what')
             if what not in ('strays', 'ghosts'):
                 raise HttpError(400, 'Look for strays or ghosts')
-            app.find(job, what)
+            job.find(what)
             return self._send(200, {'ok': True})
         if rest == ['drop'] and self.command == 'POST':
-            app.drop(job, self._json_body().get('level'))
+            job.drop(self._json_body().get('level'))
             return self._send(200, {'ok': True})
         if rest == ['area'] and self.command == 'POST':
-            app.area(job, _outlines(self._json_body().get('outlines')))
+            job.area(_outlines(self._json_body().get('outlines')))
             return self._send(200, {'ok': True})
         if rest == ['cut'] and self.command == 'POST':
             body = self._json_body()
             start, end = _share(body.get('from')), _share(body.get('to'))
             if (start is None and end is None) or (end if end is not None else 1) <= (start or 0):
                 raise HttpError(400, 'Cut the start or the end, leaving some of the scan')
-            app.cut(job, start, end)
+            job.cut(start, end)
             return self._send(200, {'ok': True})
         if rest == ['walls'] and self.command == 'POST':
             detail = self._json_body().get('detail', 'normal')
             if detail not in WALL_DETAILS:
                 raise HttpError(400, f"Detail must be {', '.join(WALL_DETAILS)}")
-            app.walls(job, detail)
+            job.walls(detail)
             return self._send(200, {'ok': True})
         if rest == ['undo'] and self.command == 'POST':
-            app.undo(job)
+            job.undo()
             return self._send(200, {'ok': True})
         if rest == ['save'] and self.command == 'POST':
             body = self._json_body()
             name = body.get('name')
-            app.save(job, name if isinstance(name, str) else '', _level(body.get('level')),
-                     _text(body.get('cave'), scaninfo.TEXTS['cave']),
-                     _text(body.get('notes'), scaninfo.TEXTS['notes']))
+            job.save(app.out_root, name if isinstance(name, str) else '',
+                     _level(body.get('level')), _text(body.get('cave'), scaninfo.TEXTS['cave']),
+                     _text(body.get('notes'), scaninfo.TEXTS['notes']),
+                     lambda: app.prepare_saved(name))
             return self._send(200, {'ok': True})
         if rest in (['view.json'], ['view.bin']) and get:
             with job.lock:
@@ -758,8 +426,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_file(os.path.join(found['dir'], 'found.bin'))
         if rest in (['mesh.json'], ['mesh.bin']) and get:
             with job.lock:
-                walls = job.stage()['walls']
-                folder = walls[-1]['dir'] if walls else None
+                walls = job.stage().walls
+                folder = walls[-1].dir if walls else None
             if folder is None:
                 raise HttpError(404, 'No walls made')
             return self._send_file(os.path.join(folder, rest[0]))
@@ -819,8 +487,8 @@ class Handler(BaseHTTPRequestHandler):
             app.builds.cancel_view(scan)
             return self._send(200, {'ok': True})
         if rest == ['edit'] and self.command == 'POST':
-            job, suggested = app.edit(scan)
-            return self._send(200, {'id': job.id, 'suggested': suggested})
+            job = app.edit(scan)
+            return self._send(200, {'id': job.id, 'suggested': suggest_name(app.out_root, scan)})
         if len(rest) == 1 and rest[0] in library.VIEW_FILES and get:
             path = lib.view_file(scan, rest[0])
             if path is None:
@@ -985,30 +653,8 @@ class Handler(BaseHTTPRequestHandler):
     def _upload(self, job, fid):
         length = self._length()
         label = unquote(self.headers.get('X-Label', '')).strip() or 'scan'
-        name = _safe_name(label)
-        label = label[:300]
-        ext = os.path.splitext(name)[1].lower()
-        if ext not in cloudio.EXTENSIONS:
-            raise HttpError(415, f"{label}: can't read {ext or 'files without an extension'}; "
-                                 f"use {', '.join(e[1:].upper() for e in cloudio.EXTENSIONS)}")
-        with job.lock:
-            job.check_idle()
-            old = job.files.pop(fid, None)
-        folder = os.path.join(job.dir, 'inputs', fid)
-        if old:
-            shutil.rmtree(folder, ignore_errors=True)
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, name)
-        try:
-            with open(path, 'wb') as f:
-                if scaninfo.receive(self.rfile.read, length, f):
-                    raise HttpError(400, f'{label}: upload interrupted')
-        except Exception:
-            shutil.rmtree(folder, ignore_errors=True)  # else a full disk would stay full
-            raise
-        with job.lock:
-            job.files[fid] = {'label': label, 'path': path, 'size': length}
-        return self._send(200, {'id': fid, 'label': label, 'size': length})
+        added = job.add_file(fid, label, length, self.rfile.read)
+        return self._send(200, {'id': fid, 'label': added['label'], 'size': added['size']})
 
     def _add_photo(self, scan):
         """A photo for one of the scan's markers (made small by the page), kept in its folder
@@ -1028,26 +674,14 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, scan.marker_details())
 
     def _upload_path(self, job, fid):
-        """A cloud's path file (track.py), sent after the cloud: it goes beside it, as the
-        cloud's name with .path.csv."""
         length = self._length()
         if length > PATH_MAX:
             raise HttpError(413, 'That path file is too big')
-        with job.lock:
-            job.check_idle()
-            cloud = (job.files.get(fid) or {}).get('path')
-        if not cloud:
-            raise HttpError(409, 'Upload the scan before its path')
-        data = self._read(length, 'Path')
-        with open(track.file_for(cloud), 'wb') as f:
-            f.write(data)
+        job.add_path(fid, self._read(length, 'Path'))
         return self._send(200, {'ok': True})
 
     def _remove(self, job, fid):
-        with job.lock:
-            job.check_idle()
-            job.files.pop(fid, None)
-        shutil.rmtree(os.path.join(job.dir, 'inputs', fid), ignore_errors=True)
+        job.remove_file(fid)
         return self._send(200, {'ok': True})
 
 
