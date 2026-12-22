@@ -30,7 +30,7 @@
 	.alert {
 		background: $error-t;
 		border: 1px solid $error;
-		border-radius: 8px;
+		border-radius: $radius;
 		padding: 12px;
 		margin: 4px 0 12px;
 

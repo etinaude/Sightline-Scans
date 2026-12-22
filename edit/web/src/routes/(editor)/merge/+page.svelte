@@ -108,7 +108,7 @@
 			<FileList />
 			<details>
 				<summary>Settings</summary>
-				<label title="How much of each map must overlap the others">
+				<label class="row" title="How much of each map must overlap the others">
 					Minimum overlap
 					<span>
 						<input
@@ -121,7 +121,10 @@
 						%
 					</span>
 				</label>
-				<label title="Detail used to line the maps up; auto picks 5–25 cm from the maps">
+				<label
+					class="row"
+					title="Detail used to line the maps up; auto picks 5–25 cm from the maps"
+				>
 					Registration voxel
 					<span>
 						<input
@@ -134,7 +137,7 @@
 						m
 					</span>
 				</label>
-				<label title="Points closer than this are thinned out; 0 keeps them all">
+				<label class="row" title="Points closer than this are thinned out; 0 keeps them all">
 					Output point spacing
 					<span>
 						<input type="number" min="0" step="0.005" bind:value={session.settings.resolution} />
@@ -209,13 +212,6 @@
 		summary {
 			cursor: pointer;
 			color: $muted;
-		}
-
-		label {
-			display: flex;
-			justify-content: space-between;
-			align-items: center;
-			margin-top: 10px;
 		}
 	}
 </style>

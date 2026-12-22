@@ -163,7 +163,7 @@
 
 		&.plus {
 			background: transparent;
-			border: 1.5px dashed #4a5464;
+			border: 1.5px dashed $add-line;
 
 			.thumb {
 				background: transparent;
@@ -231,7 +231,7 @@
 		margin: 0;
 		padding: 3px 9px 3px 7px;
 		border-radius: 13px;
-		background: rgba(13, 16, 20, 0.82);
+		background: $scrim;
 		color: $text;
 		font-size: 12px;
 
@@ -317,15 +317,11 @@
 		}
 	}
 
-	.badges {
+	p.badges {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px;
-		margin-top: 8px !important;
-
-		&:empty {
-			display: none;
-		}
+		margin-top: 8px;
 	}
 
 	.badge {
@@ -342,12 +338,12 @@
 		}
 	}
 
-	.tags {
+	p.tags {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 5px;
-		margin-top: 8px !important;
+		margin-top: 8px;
 
 		// Above the card's link, but only they: between them, it's still the link.
 		:global(button) {

@@ -81,7 +81,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 18px;
-		margin-top: 4px !important;
+		margin-top: 4px;
 
 		@include phone {
 			justify-content: center;

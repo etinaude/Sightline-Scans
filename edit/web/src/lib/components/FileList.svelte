@@ -93,7 +93,7 @@
 					: ''}
 			</span>
 			<button
-				class="remove"
+				class="small"
 				title="Remove"
 				aria-label="Remove {f.label}"
 				disabled={session.busy}
@@ -118,7 +118,7 @@
 	@use 'variables' as *;
 
 	.dropzone {
-		border: 2px dashed #46505e;
+		border: 2px dashed $add-line;
 		border-radius: 10px;
 		padding: 18px 12px;
 		text-align: center;
@@ -183,19 +183,6 @@
 	.size {
 		color: $muted;
 		font-size: 12px;
-	}
-
-	.remove {
-		padding: 0 7px;
-		background: transparent;
-		border: 0;
-		color: $muted;
-		font-size: 16px;
-
-		&:hover:not(:disabled) {
-			color: $text;
-			background: transparent;
-		}
 	}
 
 	.upbar {
