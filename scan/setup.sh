@@ -3,7 +3,7 @@
 #   - Livox-SDK2, installed to ~/livox/sdk rather than /usr/local
 #   - livox_ros_driver2, built for ROS 2 Jazzy in the colcon workspace ~/livox/ws
 #   - a NetworkManager profile that gives the lidar port 192.168.1.50/24
-# Safe to re-run. Steps that need root (the firewall rule) are printed instead.
+# Safe to re-run. install.sh runs it, and says what else to do.
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/livox.sh"  # not -u safe, so source before enabling it
@@ -77,13 +77,3 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 echo "Driver library links against $(ldd "$driver_lib" | grep -o '/[^ ]*liblivox_lidar_sdk_shared.so')"
-
-if systemctl is-active --quiet ufw; then
-  cat <<EOF
-
-ufw is active. If the lidar is found but no points arrive, allow its traffic (needs your password):
-  sudo ufw allow in on $LIVOX_IFACE from 192.168.1.0/24 comment 'Livox Mid-360S'
-EOF
-fi
-echo
-echo "Done. Next: ./run.sh scan"
