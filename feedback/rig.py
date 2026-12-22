@@ -106,10 +106,18 @@ def dir_size(path):
     return total
 
 
+def machine(function, *args):
+    """Runs one of scripts/machine.sh's functions, which the shell scripts use too."""
+    return subprocess.run(['bash', '-c', 'source "$1"; "${@:2}"', '-', MACHINE, function, *args],
+                          capture_output=True, text=True)
+
+
 def lidar_port():
-    """The Ethernet port the lidar is on, found as scan.sh finds it (scripts/machine.sh)."""
-    return subprocess.run(['bash', '-c', 'source "$1"; machine_lidar_iface', '-', str(MACHINE)],
-                          capture_output=True, text=True).stdout.strip()
+    return machine('machine_lidar_iface').stdout.strip()
+
+
+def on_sd_card(path):
+    return machine('machine_on_sd_card', path).returncode == 0
 
 
 def stay_awake():
@@ -130,13 +138,6 @@ def link_up(iface):
         return 1 if Path(f'/sys/class/net/{iface}/carrier').read_text().strip() == '1' else 0
     except OSError:  # no such port, or it's down (carrier can't be read on a down port)
         return 0 if Path(f'/sys/class/net/{iface}').exists() else -1
-
-
-def on_sd_card(path):
-    """Whether path is on an SD card or eMMC (the system's, on a single-board computer)."""
-    found = subprocess.run(['findmnt', '-no', 'SOURCE', '-T', str(path)],
-                           capture_output=True, text=True).stdout.strip()
-    return found.startswith('/dev/mmcblk')
 
 
 def temperature():
@@ -404,6 +405,7 @@ class Rig:
         self.last_rate = 0.0  # its average
         self.measured_at = -1.0
         self.free = self.total = 0
+        self.ssd_missing = False  # recordings would go to the system's card
         self.lidar = -1
         self.temp = None
         self.syncing = None
@@ -441,13 +443,11 @@ class Rig:
     def start(self, now):
         self.measure(now)
         self.msg, self.stop_reason = '', ''
+        if self.ssd_missing:
+            self.state, self.msg = 'error', 'SSD not mounted'
+            return
         if self.free < MIN_FREE:
             self.state, self.msg = 'error', 'SSD full'
-            return
-        if not self.allow_sd and on_sd_card(self.maps):
-            # The SSD didn't mount (late, a loose cable): this would fill the system's card, and the
-            # SSD mounted over the folder later would hide it.
-            self.state, self.msg = 'error', 'SSD not mounted'
             return
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         session = self.maps / f'livox_{stamp}'
@@ -541,6 +541,10 @@ class Rig:
             self.free, self.total = usage.free, usage.total
         except OSError:
             self.free = self.total = 0
+        if self.recorder is None and not self.allow_sd:
+            # The SSD didn't mount (late, a loose cable): a recording would fill the system's card,
+            # and the SSD mounted over the folder later would hide it.
+            self.ssd_missing = on_sd_card(self.maps)
         self.lidar = link_up(self.iface)
         if self.lidar != 1 and self.find_port and now - self.port_found_at >= FIND_PORT:
             self.port_found_at = now  # plugged into another port, a USB adapter say
@@ -568,6 +572,8 @@ class Rig:
                 return 'LiDAR unplugged'
             if now - self.grew_at > STALL:
                 return 'No LiDAR data'
+        if self.ssd_missing:
+            return 'SSD not mounted'
         if self.free < LOW_FREE:
             return 'SSD almost full'
         if self.temp is not None and self.temp >= HOT:

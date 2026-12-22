@@ -54,6 +54,16 @@ machine_lidar_iface() {
   echo "${port:-eno2}"
 }
 
+# Whether folder $1 is on an SD card or eMMC, as a single-board computer's system usually is.
+machine_on_sd_card() {
+  case $(findmnt -rno FSTYPE,SOURCE -T "$1") in
+    *" /dev/mmcblk"*) return 0 ;;
+    # Layered over a partition mounted out of sight, as FriendlyElec's images do; sysfs lists it.
+    "overlay "*) compgen -G '/sys/fs/*/mmcblk*' >/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+
 # "BUTTON SERIAL": the record button's GPIO line and the display's UART on boards whose header
 # the README maps out; "none none" on others, to be set by hand.
 machine_rig_pins() {

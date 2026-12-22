@@ -33,9 +33,9 @@ check() {
       todo+=("$RIG_SERIAL doesn't exist: turn that UART on, or set RIG_SERIAL in $CAVE_CONFIG.")
     fi
   fi
-  case $(findmnt -no SOURCE -T "$RIG_MAPS" 2>/dev/null) in
-    /dev/mmcblk*) todo+=("Recordings would go to the SD card or eMMC: mount the SSD at $RIG_MAPS.") ;;
-  esac
+  if [ "${RIG_ALLOW_SD:-}" != 1 ] && machine_on_sd_card "$RIG_MAPS"; then
+    todo+=("$RIG_MAPS is on the SD card or eMMC, so the rig won't record: mount the SSD there.")
+  fi
   systemctl is-active --quiet cave-rig || todo+=("The cave-rig service isn't running: journalctl -u cave-rig")
   for line in "${todo[@]}"; do
     echo "To do: $line"

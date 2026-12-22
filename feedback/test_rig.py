@@ -4,6 +4,7 @@ import io
 import json
 import os
 import signal
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -189,9 +190,12 @@ class RigTest(unittest.TestCase):
         self.assertEqual((r.state, r.msg), ('error', 'SSD full'))
         self.assertIsNone(r.recorder)
 
-    def test_refuses_the_sd_card(self):
+    def test_refuses_the_sd_card_and_says_so_before_the_press(self):
         r = self.make()
-        with mock.patch.object(rig, 'on_sd_card', lambda path: True):
+        with (mock.patch.object(rig, 'on_sd_card', lambda path: True),
+              mock.patch.object(rig, 'MIN_FREE', 1e18)):  # the card's space isn't the point
+            r.update(time.monotonic())
+            self.assertEqual(r.status(time.monotonic())['warn'], 'SSD not mounted')
             r.press(time.monotonic())
         self.assertEqual((r.state, r.msg), ('error', 'SSD not mounted'))
         self.assertIsNone(r.recorder)
@@ -221,6 +225,18 @@ class RigTest(unittest.TestCase):
                              .replace('\n', ''))
         self.assertEqual(set(r.status(0)), set(example))
         self.assertGreater(r.status(0)['left'], 0)
+
+
+class MachineTest(unittest.TestCase):
+    def test_on_sd_card(self):
+        for mounted, card_in_sysfs, expected in (
+                ('ext4 /dev/mmcblk0p2', False, True), ('ext4 /dev/nvme0n1p1', True, False),
+                ('btrfs /dev/mmcblk0p2[/@home]', False, True), ('ext4 /dev/sda1', True, False),
+                ('overlay overlay', True, True), ('overlay overlay', False, False)):
+            script = (f'source "{rig.MACHINE}"; findmnt() {{ echo "{mounted}"; }}; '
+                      f'compgen() {{ {str(card_in_sysfs).lower()}; }}; machine_on_sd_card /maps')
+            with self.subTest(mounted=mounted, card_in_sysfs=card_in_sysfs):
+                self.assertEqual(subprocess.run(['bash', '-c', script]).returncode == 0, expected)
 
 
 class ReasonsTest(unittest.TestCase):
