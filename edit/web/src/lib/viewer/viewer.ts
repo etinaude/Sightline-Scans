@@ -12,9 +12,9 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
 import { Frame, vec, type LevelT, type Vec3T } from './coords';
 import { simplify, type OutlineT } from './area';
-import { readMesh, readView } from './bins';
 import { Edl } from './edl';
 import { Gizmo } from './gizmo';
+import { MapPoints, disposeObject, makeWalls, type PointsT, type WallsT } from './points';
 import { segmentsTo } from './route';
 import {
 	MAX_POINT,
@@ -22,9 +22,7 @@ import {
 	disposeShared,
 	pickPointsMaterial,
 	pickWallsMaterial,
-	pointsMaterial,
-	sharedUniforms,
-	wallsMaterial
+	sharedUniforms
 } from './shaders';
 
 export type ProjectionT = '3d' | 'plan' | 'elevation';
@@ -39,9 +37,6 @@ export type CameraT = { position: Vec3T; target: Vec3T; projection: ProjectionT;
 // vertical slab (normal: horizontal, in map coordinates).
 export type SectionT = { centre: Vec3T; normal: Vec3T; thickness: number };
 export type CutsT = { above: number | null; below: number | null; section: SectionT | null };
-
-type PointsT = THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-type MeshT = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
 
 export type ViewerEventsT = {
 	onFly?: (flying: boolean) => void;
@@ -76,7 +71,6 @@ const CLICK_MS = 400;
 const HOLD_MS = 300; // a finger held still this long moves the camera forward (phones)
 const HOLD_PX = 10; // how far it may wander before it's a drag that turns the view instead
 const START = new THREE.Vector3(0.55, 0.6, 0.6).normalize(); // the reset view's direction
-const FRESH = 0.03; // playing the scan: the share of its points shown brighter, as just recorded
 const TRAIL = 0xb8fff2; // the scanner's path: a light accent (the README animation's)
 const TRAIL_WIDTH = 2.5; // CSS px where it's in sight; behind walls, thinner and faint
 const RIG_SIZE = 14; // CSS px: the scanner, while playing
@@ -165,14 +159,12 @@ export class Viewer {
 	private readonly size = new THREE.Vector2(); // drawing buffer
 	private shift = 0; // CSS px the picture is moved by, to centre it beside the panel
 
-	private points: PointsT | null = null;
-	private data: { pos: Float32Array; intensity: Uint8Array; source: Uint8Array } | null = null;
-	private mesh: MeshT | null = null; // the walls
+	private points: MapPoints | null = null;
+	private walls: WallsT | null = null;
 	private route: RouteLineT | null = null; // the scanner's path
 	private routeShown = false;
 	private rigShown = false; // the scanner's dot, while playing
 	private ride: RideT | null = null;
-	private revealed: number | null = null; // playing the scan: how many points are shown
 
 	private cuts: CutsT = { above: null, below: null, section: null };
 	private showing: ShowT = 'walls'; // with walls made: points, walls or both
@@ -333,7 +325,7 @@ export class Viewer {
 		this.fly.dispose();
 		this.clearMesh();
 		this.setRoute(null);
-		if (this.points) disposeObject(this.points);
+		if (this.points) disposeObject(this.points.object);
 		this.pickTarget?.dispose();
 		this.pickPoints.dispose();
 		this.pickWalls.dispose();
@@ -395,21 +387,11 @@ export class Viewer {
 	}
 
 	show(header: ViewHeaderT, buf: ArrayBuffer, options: ShowOptionsT) {
-		const { pos, intensity, source, fit } = readView(header, buf);
 		const keepView = options.keepView && this.points !== null;
-		if (this.points) disposeObject(this.points);
-		const geometry = new THREE.BufferGeometry();
-		geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-		geometry.setAttribute('intensity', new THREE.BufferAttribute(intensity, 1, true));
-		geometry.setAttribute('source', new THREE.BufferAttribute(source, 1));
-		if (fit) geometry.setAttribute('fit', new THREE.BufferAttribute(fit, 1, true));
-		geometry.computeBoundingSphere();
-		this.points = new THREE.Points(geometry, pointsMaterial(this.u, this.planes));
-		this.map.add(this.points);
-		this.data = { pos, intensity, source };
-		this.u.uFresh.value = 0; // every point, as a new map is shown
-		this.u.uMarking.value = false;
-		this.revealed = null;
+		const points = new MapPoints(header, buf, this.u, this.planes);
+		if (this.points) disposeObject(this.points.object);
+		this.points = points;
+		this.map.add(this.points.object);
 
 		const ext = header.max.map((v, i) => v - header.min[i]);
 		this.radius = Math.max(0.5, Math.hypot(...ext) / 2);
@@ -437,24 +419,13 @@ export class Viewer {
 		this.applyCuts();
 	}
 
-	// The colour ramp spans the 2nd to 98th percentile of height (from up to 200k points).
 	private fitHeights() {
-		if (!this.data || !this.frame) return;
-		const { pos } = this.data;
-		const n = pos.length / 3;
-		const up = this.frame.up;
-		const step = Math.max(1, Math.floor(n / 200000));
-		const hs: number[] = [];
-		for (let i = 0; i < n; i += step) {
-			hs.push(pos[i * 3] * up.x + pos[i * 3 + 1] * up.y + pos[i * 3 + 2] * up.z);
-		}
-		hs.sort((a, b) => a - b);
-		const lo = hs[Math.floor(hs.length * 0.02)] ?? 0;
-		const hi = hs[Math.floor(hs.length * 0.98)] ?? 1;
-		this.u.uRange.value.set(lo, hi);
+		if (!this.points || !this.frame) return;
+		const { lowest, low, high, highest } = this.points.heights(this.frame.up);
+		this.u.uRange.value.set(low, high);
 		const ch = this.frame.centreHeight;
-		this.heights = [lo + ch, hi + ch];
-		this.extent = [(hs[0] ?? 0) + ch, (hs[hs.length - 1] ?? 1) + ch];
+		this.heights = [low + ch, high + ch];
+		this.extent = [lowest + ch, highest + ch];
 		this.dirty = true;
 	}
 
@@ -470,19 +441,13 @@ export class Viewer {
 
 	// The points about to be deleted, drawn red: a 1 for each, in order; null for none.
 	setMarks(marks: Uint8Array | null) {
-		if (!this.points) return;
-		const geometry = this.points.geometry;
-		const now = geometry.getAttribute('marked');
-		if (!marks) geometry.deleteAttribute('marked');
-		else if (now?.array === marks) now.needsUpdate = true;
-		else geometry.setAttribute('marked', new THREE.BufferAttribute(marks, 1));
-		this.u.uMarking.value = marks !== null;
+		this.points?.mark(marks);
 		this.dirty = true;
 	}
 
 	// The points as they're drawn, for choosing some of them (area.ts).
 	get shownPoints() {
-		return this.data;
+		return this.points?.data ?? null;
 	}
 
 	// Left-drags draw outlines instead of turning the view, which right-drags then do.
@@ -506,7 +471,7 @@ export class Viewer {
 				(p) => [...f.dirToMap(p.normal), p.constant] as [number, number, number, number]
 			),
 			shades: this.u.uKeep.value.toArray() as [number, number],
-			shown: this.revealed
+			shown: this.points?.shown ?? null
 		};
 		if (op === 'invert') return { op, ...seen };
 		const corners = simplify(line, 1);
@@ -522,25 +487,14 @@ export class Viewer {
 
 	setMesh(header: MeshHeaderT, buf: ArrayBuffer) {
 		this.clearMesh();
-		const { pos, index, intensity, source } = readMesh(header, buf);
-		const geometry = new THREE.BufferGeometry();
-		geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-		geometry.setIndex(new THREE.BufferAttribute(index, 1));
-		geometry.setAttribute('intensity', new THREE.BufferAttribute(intensity, 1, true));
-		geometry.setAttribute('source', new THREE.BufferAttribute(source, 1));
-		// The walls weren't compared between scans: grey when colouring by fit.
-		const v = header.vertices;
-		geometry.setAttribute('fit', new THREE.BufferAttribute(new Uint8Array(v).fill(255), 1, true));
-		geometry.computeVertexNormals();
-		geometry.computeBoundingSphere();
-		this.mesh = new THREE.Mesh(geometry, wallsMaterial(this.u, this.planes));
-		this.map.add(this.mesh);
+		this.walls = makeWalls(header, buf, this.u, this.planes);
+		this.map.add(this.walls);
 		this.applyShow();
 	}
 
 	clearMesh() {
-		if (this.mesh) disposeObject(this.mesh);
-		this.mesh = null;
+		if (this.walls) disposeObject(this.walls);
+		this.walls = null;
 		this.applyShow();
 	}
 
@@ -550,28 +504,20 @@ export class Viewer {
 	}
 
 	private applyShow() {
-		const what = this.mesh ? this.showing : 'points';
-		if (this.points) this.points.visible = what !== 'walls';
-		if (this.mesh) this.mesh.visible = what !== 'points';
+		const what = this.walls ? this.showing : 'points';
+		if (this.points) this.points.object.visible = what !== 'walls';
+		if (this.walls) this.walls.visible = what !== 'points';
 		this.dirty = true;
 	}
 
-	// Playing the scan as it was made: only the first `count` of the points, which are in the
-	// order they were recorded (SLAM saves them so, and every step since keeps it), the newest of
-	// them brighter; null shows them all.
+	// Playing the scan as it was made: only the first `count` of the points; null shows them all.
 	setReveal(count: number | null) {
-		if (!this.points) return;
-		const n = this.points.geometry.getAttribute('position').count;
-		const shown = count === null ? n : Math.round(Math.min(n, Math.max(0, count)));
-		this.points.geometry.setDrawRange(0, count === null ? Infinity : shown);
-		this.revealed = count === null ? null : shown;
-		this.u.uReveal.value = shown;
-		this.u.uFresh.value = count === null || shown >= n ? 0 : Math.max(1, n * FRESH);
+		this.points?.reveal(count);
 		this.dirty = true;
 	}
 
 	get pointCount() {
-		return this.points?.geometry.getAttribute('position').count ?? 0;
+		return this.points?.count ?? 0;
 	}
 
 	// The scanner's path (route.ts's pieces, relative to the view's centre), or null for none.
@@ -662,14 +608,7 @@ export class Viewer {
 
 	// Intensity (0-1), scan and fit byte of point i, for the readout.
 	pointInfo(i: number) {
-		const d = this.data;
-		if (!d || i < 0 || i >= d.intensity.length) return null;
-		const fit = this.points?.geometry.getAttribute('fit') as THREE.BufferAttribute | undefined;
-		return {
-			intensity: d.intensity[i] / 255,
-			source: d.source[i],
-			fit: fit ? (fit.array as Uint8Array)[i] : null
-		};
+		return this.points?.info(i) ?? null;
 	}
 
 	// The intensities (0-1) shown; null ends keep everything that way.
@@ -910,10 +849,11 @@ export class Viewer {
 		camera.updateProjectionMatrix();
 		const background = this.scene.background;
 		this.scene.background = null;
-		const pointsMaterial = this.points!.material;
-		const meshMaterial = this.mesh?.material;
-		this.points!.material = this.pickPoints;
-		if (this.mesh) this.mesh.material = this.pickWalls;
+		const points = this.points!.object;
+		const pointsMaterial = points.material;
+		const wallsMaterial = this.walls?.material;
+		points.material = this.pickPoints;
+		if (this.walls) this.walls.material = this.pickWalls;
 		const clear = this.renderer.getClearAlpha();
 		this.renderer.setClearAlpha(0);
 		this.renderer.setRenderTarget(target);
@@ -921,8 +861,8 @@ export class Viewer {
 		this.renderer.render(this.scene, camera);
 		this.renderer.setRenderTarget(null);
 		this.renderer.setClearAlpha(clear);
-		this.points!.material = pointsMaterial;
-		if (this.mesh && meshMaterial) this.mesh.material = meshMaterial;
+		points.material = pointsMaterial;
+		if (this.walls && wallsMaterial) this.walls.material = wallsMaterial;
 		this.scene.background = background;
 		this.offset(camera);
 
@@ -952,26 +892,27 @@ export class Viewer {
 		const ndc = new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1);
 		this.raycaster.setFromCamera(ndc, this.camera);
 		this.raycaster.params.Points.threshold = Math.max(this.u.uSize.value, 0.02);
-		const targets = [this.points, this.mesh].filter(
-			(o): o is PointsT | MeshT => o !== null && o.visible
+		const points = this.points!.object;
+		const targets = [points, this.walls].filter(
+			(o): o is PointsT | WallsT => o !== null && o.visible
 		);
 		const hit = this.raycaster
 			.intersectObjects(targets, false)
 			.find(
 				(h) =>
 					this.planes.every((p) => p.distanceToPoint(h.point) >= 0) &&
-					(h.object !== this.points || this.kept(h.index ?? -1))
+					(h.object !== points || this.kept(h.index ?? -1))
 			);
 		if (!hit) return null;
 		return {
 			map: this.frame!.toMap(hit.point),
-			index: hit.object === this.points ? (hit.index ?? null) : null
+			index: hit.object === points ? (hit.index ?? null) : null
 		};
 	}
 
 	// Not hidden by the intensity filter (as the shaders' filteredOut).
 	private kept(i: number) {
-		const v = (this.data?.intensity[i] ?? 0) / 255;
+		const v = (this.points?.data.intensity[i] ?? 0) / 255;
 		const [lo, hi] = this.u.uKeep.value.toArray();
 		return v >= lo && v <= hi;
 	}
@@ -1324,10 +1265,4 @@ export class Viewer {
 // An angle as the same turn between -pi and pi.
 function wrapAngle(a: number) {
 	return a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-}
-
-function disposeObject(object: PointsT | MeshT) {
-	object.removeFromParent();
-	object.geometry.dispose();
-	object.material.dispose();
 }
