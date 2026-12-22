@@ -15,9 +15,11 @@
 
 	let job = $derived(session.job);
 	let stages = $derived(job.stages ?? []);
-	let busy = $derived(job.state === 'running');
+	let busy = $derived(session.busy);
 	// A clean-up's progress is in its bar, over the view, while that's up.
-	let stepRunning = $derived(busy && !isMerge(job) && !(cleanup.kind && cleaning(job.task)));
+	let stepRunning = $derived(
+		job.state === 'running' && !isMerge(job) && !(cleanup.kind && cleaning(job.task))
+	);
 	let walls = $derived(stage.walls.at(-1));
 	let stale = $derived(!walls && stages.slice(0, -1).some((s) => s.walls.length));
 
