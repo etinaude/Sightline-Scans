@@ -61,12 +61,16 @@
 		pull = phone.sheetOpen ? Math.max(0, dy) : Math.min(0, dy);
 	}
 
+	function letGo() {
+		grabbed = null;
+		pull = null;
+	}
+
 	// A tap toggles it; a flick either way opens or folds it.
 	function release() {
 		if (!grabbed) return;
 		const dy = pull ?? 0;
-		grabbed = null;
-		pull = null;
+		letGo();
 		if (Math.abs(dy) < 8) phone.sheetOpen = !phone.sheetOpen;
 		else if (Math.abs(dy) > 40) phone.sheetOpen = dy < 0;
 	}
@@ -98,7 +102,7 @@
 				onpointerdown={grab}
 				onpointermove={drag}
 				onpointerup={release}
-				onpointercancel={release}
+				onpointercancel={letGo}
 				onkeydown={(e) => {
 					if (e.key !== 'Enter' && e.key !== ' ') return;
 					e.preventDefault();
