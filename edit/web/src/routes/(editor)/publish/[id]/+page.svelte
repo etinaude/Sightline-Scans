@@ -107,6 +107,21 @@
 	let preparing = $derived(publisher.scanId === id && publisher.stage === 'preparing');
 	let uploading = $derived(publisher.stage === 'uploading');
 	let done = $derived(publisher.scanId === id && publisher.stage === 'done');
+	// The panel says why there'll be no copy to show, as things are.
+	let stopped = $derived(
+		Boolean(error || previewError) ||
+			(detail !== null &&
+				!m &&
+				(publisher.stage === 'failed' || (publisher.stage === 'idle' && publisher.scanId === id)))
+	);
+	// What the map shows until the copy is in.
+	let placeholder = $derived.by(() => {
+		if (error) return error.title;
+		if (stopped) return 'No copy to show';
+		if (preparing) return 'Making the copies…';
+		if (detail && uploading && !m) return 'Waiting for another scan’s upload…';
+		return 'Opening…';
+	});
 	let tabs = $derived<TabT[]>([
 		{ id: 'view', label: 'View', href: `/local/${id}` },
 		{ id: 'info', label: 'Info', href: `/local/${id}#tab=info` },
@@ -494,8 +509,8 @@
 {/snippet}
 
 <MapPage
-	placeholder={error ? error.title : preparing ? 'Making the copies…' : 'Opening…'}
-	loading={!error}
+	{placeholder}
+	loading={!stopped}
 	{tabs}
 	tab="publish"
 	{heading}

@@ -95,16 +95,22 @@
 		});
 	}
 
-	function typedSpacing(final: boolean) {
-		const cm = toSpacing(parseFloat(typed.replace(',', '.')));
-		if (cm === null) {
-			if (final) typed = boxText(shown); // back to what it is
-			return;
-		}
-		if (final) {
+	const inBox = () => toSpacing(parseFloat(typed.replace(',', '.')));
+
+	// Enter, or leaving the box, asks for what's in it, unless it's what's used already (the box
+	// was only passed through) or no number.
+	function askTyped() {
+		const cm = inBox();
+		if (cm === null || cm === spacing) backToUsed();
+		else {
 			choose(cm);
-			typed = String(cm);
-		} else slid = cm; // the estimate follows the typing; Enter or leaving the box asks
+			typed = boxText(cm);
+		}
+	}
+
+	function backToUsed() {
+		slid = null;
+		typed = boxText(spacing);
 	}
 </script>
 
@@ -132,17 +138,14 @@
 				disabled={uploading}
 				bind:value={typed}
 				onfocus={() => (typing = true)}
-				oninput={() => typedSpacing(false)}
+				oninput={() => (slid = inBox() ?? slid)}
 				onkeydown={(e) => {
-					if (e.key === 'Enter') typedSpacing(true);
-					if (e.key === 'Escape') {
-						slid = null;
-						typed = boxText(spacing);
-					}
+					if (e.key === 'Enter') askTyped();
+					if (e.key === 'Escape') backToUsed();
 				}}
 				onblur={() => {
 					typing = false;
-					typedSpacing(true);
+					askTyped();
 				}}
 			/>
 			cm
@@ -168,8 +171,12 @@
 			<p class="note">Only {m.smallPoints.toLocaleString()} points: may look coarse online.</p>
 		{/if}
 		{#if previewError}<Alert title="Couldn't show it" text={previewError} small />{/if}
-	{:else if ours && publisher.stage === 'failed'}
-		<Alert title="Couldn't make the copies" text={publisher.error ?? ''} small />
+	{:else if ours && (publisher.stage === 'failed' || publisher.stage === 'idle')}
+		{#if publisher.stage === 'failed'}
+			<Alert title="Couldn't make the copies" text={publisher.error ?? ''} small />
+		{:else}
+			<p class="hint">Cancelled: there's nothing to publish until its copies are made.</p>
+		{/if}
 		<div class="buttons">
 			<button onclick={() => publisher.prepare(scanId, publisher.spacing)}>Try again</button>
 		</div>
