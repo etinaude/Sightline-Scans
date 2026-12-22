@@ -371,7 +371,7 @@ export class Viewer {
 	// Pixels on the left covered by the panel: the picture is centred in the rest.
 	setLeftInset(px: number) {
 		this.leftInset = px;
-		this.resize();
+		this.fitCameras();
 	}
 
 	setGizmo(on: boolean) {
@@ -386,16 +386,6 @@ export class Viewer {
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(w, h, false);
 		if (this.ride) this.u.uMaxSize.value = RIDE_POINT * this.renderer.getPixelRatio();
-		const aspect = w / h;
-		this.persp.aspect = aspect;
-		const half = this.orthoHeight / 2;
-		this.ortho.left = -half * aspect;
-		this.ortho.right = half * aspect;
-		this.ortho.top = half;
-		this.ortho.bottom = -half;
-		const panel = this.leftInset;
-		this.shift = panel > 0 && w > panel * 2 ? -panel / 2 : 0;
-		for (const camera of [this.persp, this.ortho]) this.offset(camera);
 		for (const line of this.route?.lines ?? []) line.material.resolution.set(w, h);
 		if (this.route)
 			this.route.rig.material.uniforms.uSize.value = RIG_SIZE * this.renderer.getPixelRatio();
@@ -410,6 +400,22 @@ export class Viewer {
 		this.edlMaterial.uniforms.tColor.value = this.rt.texture;
 		this.edlMaterial.uniforms.tDepth.value = this.rt.depthTexture;
 		this.edlMaterial.uniforms.uSize.value.copy(this.size);
+		this.fitCameras();
+	}
+
+	// The cameras to the window's shape, with the picture in the middle of what the panel leaves.
+	private fitCameras() {
+		const w = window.innerWidth;
+		const aspect = w / window.innerHeight;
+		this.persp.aspect = aspect;
+		const half = this.orthoHeight / 2;
+		this.ortho.left = -half * aspect;
+		this.ortho.right = half * aspect;
+		this.ortho.top = half;
+		this.ortho.bottom = -half;
+		const panel = this.leftInset;
+		this.shift = panel > 0 && w > panel * 2 ? -panel / 2 : 0;
+		for (const camera of [this.persp, this.ortho]) this.offset(camera);
 		this.dirty = true;
 	}
 
@@ -846,7 +852,7 @@ export class Viewer {
 		this.orbit.target.copy(target);
 		this.camera.lookAt(target);
 		this.orbit.update();
-		this.resize();
+		this.fitCameras();
 	}
 
 	private use(
@@ -1164,8 +1170,9 @@ export class Viewer {
 		this.projection = '3d';
 		this.persp.up.set(0, 1, 0);
 		this.persp.fov = RIDE_FOV;
+		this.u.uMaxSize.value = RIDE_POINT * this.renderer.getPixelRatio();
 		this.use(this.persp, 0, Math.PI);
-		this.resize();
+		this.fitCameras();
 		this.events.onFollow?.(true);
 	}
 
@@ -1179,7 +1186,7 @@ export class Viewer {
 		if (goBack) this.place(ride.back.projection, ride.back.target, ride.back.dir, ride.back.height);
 		else {
 			this.orbitAhead();
-			this.resize();
+			this.fitCameras();
 		}
 		this.events.onFollow?.(false);
 	}
