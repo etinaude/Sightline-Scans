@@ -134,11 +134,11 @@ type RouteLineT = {
 export class Viewer {
 	heights: [number, number] = [0, 1]; // what the colour ramp spans, above the start
 	extent: [number, number] = [0, 1]; // the lowest and highest point, above the start
-	flying = false;
 	projection: ProjectionT = '3d';
 	frame: Frame | null = null;
-	toolActive = false; // a tool takes the clicks: double-click doesn't recentre then
 
+	private flying = false;
+	private toolActive = false;
 	private readonly renderer: THREE.WebGLRenderer;
 	private readonly scene = new THREE.Scene();
 	private readonly map = new THREE.Group(); // points and walls, in map coordinates
@@ -376,7 +376,7 @@ export class Viewer {
 		this.dirty = true;
 	}
 
-	resize() {
+	private resize() {
 		const w = window.innerWidth;
 		const h = window.innerHeight;
 		this.renderer.setSize(w, h, false);
@@ -680,7 +680,7 @@ export class Viewer {
 		this.dirty = true;
 	}
 
-	setPointSize(metres: number) {
+	private setPointSize(metres: number) {
 		this.u.uSize.value = metres;
 		this.dirty = true;
 	}
@@ -928,7 +928,7 @@ export class Viewer {
 	}
 
 	// The point (or wall) drawn nearest the cursor at (clientX, clientY), honouring the cuts.
-	pick(clientX: number, clientY: number): PickT | null {
+	private pick(clientX: number, clientY: number): PickT | null {
 		if (!this.points || !this.frame) return null;
 		const r = this.canvas.getBoundingClientRect();
 		return this.pickTarget
@@ -1035,6 +1035,11 @@ export class Viewer {
 			return;
 		}
 		this.events.onClick?.(this.pick(e.clientX, e.clientY));
+	}
+
+	// A tool takes the clicks: no recentring on a double-click, and no moving on a finger held.
+	setToolActive(on: boolean) {
+		this.toolActive = on;
 	}
 
 	setHoldToMove(on: boolean) {

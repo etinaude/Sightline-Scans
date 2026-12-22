@@ -41,7 +41,7 @@ export const VIRIDIS = [
 	[4.776384997670288, -13.74514537774601, -65.35303263337234],
 	[-5.435455855934631, 4.645852612178535, 26.3124352495832]
 ];
-export const viridis = (t: number): RgbT =>
+const viridis = (t: number): RgbT =>
 	[0, 1, 2].map((k) =>
 		Math.round(
 			255 *

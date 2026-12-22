@@ -12,7 +12,7 @@ export type RouteT = {
 	end: number;
 };
 
-export type RouteAtT = {
+type RouteAtT = {
 	time: number; // seconds
 	count: number; // points scanned by then
 	point: [number, number, number]; // where the scanner was, relative to the view's centre

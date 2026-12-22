@@ -14,10 +14,10 @@ const Z_UP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0),
 const Z = new THREE.Vector3(0, 0, 1);
 
 export const vec = (p: Vec3T) => new THREE.Vector3(p[0], p[1], p[2]);
-export const arr = (v: THREE.Vector3): Vec3T => [v.x, v.y, v.z];
+const arr = (v: THREE.Vector3): Vec3T => [v.x, v.y, v.z];
 
 // The smallest rotation taking `up` to +z: it keeps the map's heading as near as it can.
-export function levelRotation(up: Vec3T | null) {
+function levelRotation(up: Vec3T | null) {
 	const q = new THREE.Quaternion();
 	if (up) q.setFromUnitVectors(vec(up).normalize(), Z);
 	return q;

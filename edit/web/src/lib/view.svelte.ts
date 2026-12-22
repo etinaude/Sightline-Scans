@@ -437,7 +437,7 @@ class View {
 	}
 
 	setToolActive(on: boolean) {
-		if (this.viewer) this.viewer.toolActive = on;
+		this.viewer?.setToolActive(on);
 	}
 
 	#hovered(hit: PickT | null) {
