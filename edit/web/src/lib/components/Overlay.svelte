@@ -190,7 +190,7 @@
 		stroke-linejoin: round;
 
 		&.halo {
-			stroke: rgba(13, 16, 20, 0.8);
+			stroke: rgba($bg, 0.8);
 			stroke-width: 5;
 		}
 	}
@@ -201,7 +201,7 @@
 
 	circle {
 		fill: #fff;
-		stroke: rgba(13, 16, 20, 0.85);
+		stroke: rgba($bg, 0.85);
 		stroke-width: 2;
 
 		&.snap {
@@ -224,7 +224,7 @@
 		font-size: 13px;
 		font-weight: 600;
 		paint-order: stroke;
-		stroke: rgba(13, 16, 20, 0.85);
+		stroke: rgba($bg, 0.85);
 		stroke-width: 4px;
 		stroke-linejoin: round;
 
@@ -277,7 +277,7 @@
 		border-radius: 50%;
 		color: $accent-text;
 		background: $warn;
-		border: 2px solid rgba(13, 16, 20, 0.85);
+		border: 2px solid rgba($bg, 0.85);
 
 		&:hover:not(:disabled) {
 			background: #f6d27e;
@@ -298,7 +298,7 @@
 		width: 180px;
 		height: 120px;
 		object-fit: cover;
-		border: 2px solid rgba(13, 16, 20, 0.85);
+		border: 2px solid rgba($bg, 0.85);
 		border-radius: $radius;
 		background: $item;
 		pointer-events: none;

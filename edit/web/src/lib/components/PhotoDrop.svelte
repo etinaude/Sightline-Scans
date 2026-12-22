@@ -123,6 +123,6 @@
 		right: 8px;
 		padding: 3px 10px;
 		font-size: 12px;
-		background: rgba(13, 16, 20, 0.88);
+		background: $scrim;
 	}
 </style>

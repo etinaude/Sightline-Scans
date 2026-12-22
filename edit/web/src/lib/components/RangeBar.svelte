@@ -294,11 +294,7 @@
 		position: absolute;
 		left: -1px;
 		right: -1px;
-		background: repeating-linear-gradient(
-			-45deg,
-			rgba(13, 16, 20, 0.92) 0 2px,
-			rgba(13, 16, 20, 0.7) 2px 4px
-		);
+		background: repeating-linear-gradient(-45deg, rgba($bg, 0.92) 0 2px, rgba($bg, 0.7) 2px 4px);
 		border-radius: 4px;
 		pointer-events: none;
 	}

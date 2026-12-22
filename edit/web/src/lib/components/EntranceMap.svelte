@@ -256,7 +256,7 @@
 			border-radius: 0;
 			padding: 4px 10px;
 			font-size: 12px;
-			background: rgba(13, 16, 20, 0.88);
+			background: $scrim;
 			color: $muted;
 
 			&[aria-pressed='true'] {
@@ -271,7 +271,7 @@
 		bottom: 10px;
 		padding: 4px 10px;
 		font-size: 12px;
-		background: rgba(13, 16, 20, 0.88);
+		background: $scrim;
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 	}
 
@@ -282,7 +282,7 @@
 		margin: 0;
 		padding: 6px 12px;
 		border-radius: 999px;
-		background: rgba(13, 16, 20, 0.88);
+		background: $scrim;
 		color: $text;
 		font-size: 12.5px;
 		white-space: nowrap;
@@ -297,7 +297,7 @@
 		margin: 0;
 		padding: 6px 10px;
 		border-radius: $radius;
-		background: rgba(13, 16, 20, 0.88);
+		background: $scrim;
 		color: $text;
 		font-size: 12.5px;
 		text-align: center;

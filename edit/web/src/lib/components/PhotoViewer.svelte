@@ -156,7 +156,7 @@
 		padding: 0;
 		font-size: 34px;
 		line-height: 1;
-		background: rgba(13, 16, 20, 0.6);
+		background: rgba($bg, 0.6);
 		border-color: transparent;
 
 		// Swiping steps through them on a phone.
@@ -233,7 +233,7 @@
 			padding: 0;
 			border-radius: 50%;
 			font-size: 22px;
-			background: rgba(13, 16, 20, 0.7);
+			background: rgba($bg, 0.7);
 		}
 	}
 </style>
