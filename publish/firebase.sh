@@ -18,17 +18,18 @@
 #
 # The emulators run as project demo-cave-mapping, which can't reach the real project, with the
 # owner owner@example.test. They need Java 21 and the Firebase CLI (npm install -g firebase-tools).
-# To use the editor on them, start it with MAP_MERGE_EMULATORS=1 edit/edit.sh.
+# To use the editor on them, start it with MAP_MERGE_EMULATORS=1 ./run.sh edit.
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+source "$here/../scripts/log.sh"
+source "$here/../scripts/bun.sh"
 web="$(cd "$here/../edit/web" && pwd)"
 gen="$here/.generated"
 prod=cave-mapping
 demo=demo-cave-mapping
 test_email=owner@example.test
 
-die() { echo "$*" >&2; exit 1; }
-usage() { sed -n '2,/^set -eo/p' "$0" | sed '$d' | sed -E 's/^# ?//'; }
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
 
 # The value of KEY in a .env file. The file is read, not sourced, so nothing in it runs.
 env_value() {
@@ -64,23 +65,6 @@ need_firebase() {
   command -v firebase >/dev/null || die "The Firebase CLI isn't installed: npm install -g firebase-tools"
 }
 
-find_bun() {
-  local bun; bun=$(command -v bun || echo "$HOME/.bun/bin/bun")
-  [ -x "$bun" ] || die "The web app is built with Bun, which isn't installed. Install it (no root):
-  curl -fsSL https://bun.sh/install | bash"
-  printf '%s' "$bun"
-}
-
-# Install web/'s packages if bun.lock or package.json changed (the same stamp as edit.sh's).
-web_deps() {
-  local bun="$1" lock
-  lock=$(cat "$web/bun.lock" "$web/package.json" | sha1sum | cut -d' ' -f1)
-  if [ "$(cat "$web/node_modules/.lock-sha" 2>/dev/null)" != "$lock" ]; then
-    (cd "$web" && "$bun" install --frozen-lockfile)
-    echo "$lock" > "$web/node_modules/.lock-sha"
-  fi
-}
-
 cmd_rules() {
   local email="${1:-}"
   [ -n "$email" ] || email=$(owner_email)
@@ -92,7 +76,7 @@ cmd_test() {
   local bun args=""
   need_firebase
   bun=$(find_bun)
-  web_deps "$bun"
+  web_deps "$bun" "$web"
   render "$test_email"
   [ $# -gt 0 ] && args=" $(printf '%q ' "$@")"
   cd "$here"
@@ -106,12 +90,12 @@ cmd_emulators() {
   local bun
   need_firebase
   bun=$(find_bun)
-  web_deps "$bun"
+  web_deps "$bun" "$web"
   render "$test_email"
   cat <<EOF
 
   The website on the emulators:  http://localhost:5050    (Emulator UI: http://localhost:4000)
-  The editor on them:            MAP_MERGE_EMULATORS=1 edit/edit.sh   (in another terminal)
+  The editor on them:            MAP_MERGE_EMULATORS=1 ./run.sh edit   (in another terminal)
   Project $demo: nothing here can reach the real $prod.
   To sign in as the owner, run __testSignIn('$test_email') in the browser's console (on the
   website, press the avatar first). Ctrl-C stops it all; the emulators' data isn't kept.
@@ -142,7 +126,7 @@ Deploying the rules would create it in nam5 (US), for good. Create it first wher
 
 cmd_cors() {
   local bucket email update
-  [ -f "$web/.env" ] || die "No $web/.env (the Firebase web config): copy web/.env.example to web/.env and fill it in"
+  [ -f "$web/.env" ] || die "No $web/.env (the Firebase web config): copy $web/.env.example to it and fill it in"
   bucket=$(env_value "$web/.env" VITE_FIREBASE_STORAGE_BUCKET)
   bucket="${bucket#gs://}"
   [ -n "$bucket" ] || die "$web/.env has no VITE_FIREBASE_STORAGE_BUCKET: fill it in from the Firebase console"
