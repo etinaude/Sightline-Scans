@@ -43,9 +43,12 @@ const setting = (v: number | null | undefined, fallback: number) =>
 const MERGE = ''; // the merge page's job, among scans' ids
 
 // A job left for another, to come back to: what the server doesn't know of it.
-type AsideT = Pick<Session, 'files' | 'finalName' | 'carriedWalls' | 'cave' | 'notes'> & {
+type AsideT = Pick<
+	Session,
+	'files' | 'finalName' | 'carriedWalls' | 'savedAs' | 'cave' | 'notes'
+> & {
 	id: string;
-	unsaved: boolean; // has steps not saved
+	unsaved: boolean; // or being made
 };
 
 class Session {
@@ -73,6 +76,7 @@ class Session {
 	error = $state.raw<AlertT | null>(null);
 	finishError = $state.raw<AlertT | null>(null);
 	carriedWalls = $state(0); // walls a library scan came with: not a step of this edit to undo
+	savedAs = $state<string | null>(null); // the steps as last saved, if that was in this tab
 	// A page shows this job's map, so what its steps make is loaded into the view. Off (on the
 	// Publish page, say), a step that ends leaves the view alone; coming back loads it.
 	onScreen = false;
@@ -106,6 +110,17 @@ class Session {
 	get changed() {
 		const stages = this.job.stages ?? [];
 		return stages.length > 1 || (stages.at(-1)?.walls.length ?? 0) !== this.carriedWalls;
+	}
+
+	// The steps as they stand, to tell whether they've changed.
+	get #steps() {
+		const stages = this.job.stages ?? [];
+		return `${stages.length}:${stages.at(-1)?.walls.length ?? 0}`;
+	}
+
+	// Has steps the last save hasn't.
+	get unsaved() {
+		return this.changed && !(this.job.saved && (this.savedAs ?? this.#steps) === this.#steps);
 	}
 
 	// What Undo would take back: not the walls a scan from the library came with.
@@ -368,6 +383,7 @@ class Session {
 			await this.#load(() => this.#showMesh(() => this.onScreen));
 			view.setShow('walls');
 		} else if (s.task === 'save') {
+			this.savedAs = this.#steps;
 			this.finalName = defaultName();
 		}
 	}
@@ -424,6 +440,7 @@ class Session {
 		}
 		if (!this.onScreen || this.jobId) return; // the page was left, or files dropped, meanwhile
 		this.#aside.delete(MERGE);
+		this.savedAs = aside?.savedAs ?? null;
 		this.#useJob(id);
 		this.job = s;
 		this.files =
@@ -490,6 +507,7 @@ class Session {
 			this.jobId = id;
 			this.finalName = aside.finalName;
 			this.carriedWalls = aside.carriedWalls;
+			this.savedAs = aside.savedAs;
 			this.cave = aside.cave;
 			this.notes = aside.notes;
 		}
@@ -507,10 +525,10 @@ class Session {
 
 	// An edit with nothing to save isn't kept: its scan opens as it is.
 	#putAside() {
-		const { jobId: id, files, finalName, carriedWalls, cave, notes } = this;
-		const unsaved = this.#unsaved;
-		if (id && (unsaved || this.#of === MERGE))
-			this.#aside.set(this.#of, { id, files, finalName, carriedWalls, cave, notes, unsaved });
+		const { jobId: id, files, finalName, carriedWalls, savedAs, cave, notes } = this;
+		const unsaved = this.#losing;
+		const aside = { files, finalName, carriedWalls, savedAs, cave, notes, unsaved };
+		if (id && (unsaved || this.#of === MERGE)) this.#aside.set(this.#of, { id, ...aside });
 		this.#reset();
 	}
 
@@ -521,6 +539,7 @@ class Session {
 		this.job = { state: 'idle' };
 		this.files = [];
 		this.carriedWalls = 0;
+		this.savedAs = null;
 		this.finalName = '';
 		this.log = '';
 		this.#logCount = 0;
@@ -531,12 +550,12 @@ class Session {
 	// Whether a reload would lose steps not saved: an edit's, or those of a merge left for one (the
 	// merge page's own comes back from the address).
 	get losesOnReload() {
-		if (this.#of !== MERGE && this.#unsaved) return true;
+		if (this.#of !== MERGE && this.#losing) return true;
 		return [...this.#aside.values()].some((a) => a.unsaved);
 	}
 
-	get #unsaved() {
-		return !this.job.saved && (this.job.state === 'running' || this.changed);
+	get #losing() {
+		return this.unsaved || (this.job.state === 'running' && this.job.task !== 'save');
 	}
 
 	// Resolves once the step has ended: whether it's done.

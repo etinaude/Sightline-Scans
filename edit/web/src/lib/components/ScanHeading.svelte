@@ -15,7 +15,7 @@
 		detail
 			? [
 					drafts.dirty(detail.id) && 'the Info',
-					session.source?.id === detail.id && !session.job.saved && session.changed && 'the edit'
+					session.source?.id === detail.id && session.unsaved && 'the edit'
 				].filter(Boolean)
 			: []
 	);

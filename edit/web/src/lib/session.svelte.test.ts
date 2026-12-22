@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { session } from './session.svelte.ts';
-import type { FileItemT, JobT, ScanDetailT } from './types/types.ts';
+import type { FileItemT, JobT, ScanDetailT, TaskT } from './types/types.ts';
 
 // Two scans of each test's own, as the session keeps the edits begun: scan1 and scan2, then
 // scan3 and scan4…
@@ -118,4 +118,22 @@ test('no step starts while what Undo left is loading', async () => {
 	expect(asked).toContain(`GET jobs/${edit(scan)}/view.json`);
 	expect(asked).not.toContain(`POST jobs/${edit(scan)}/walls`);
 	expect(session.busy).toBe(false);
+});
+
+test('a step done after a save is not saved', async () => {
+	await session.edit(scan, here);
+	const job = jobs[edit(scan)];
+	const step = async (task: TaskT, more: Partial<JobT>) => {
+		Object.assign(job, { task, ...more });
+		jobs[`${edit(scan)}/${task}`] = job;
+		await session.runStep(task, {});
+	};
+	const strays = { kind: 'strays' as const, info: null, walls: [] };
+	await step('drop', { stages: [...merged.stages!, strays] });
+	expect(session.unsaved).toBe(true);
+	await step('save', { saved: { dir: '/maps/final_1', files: [] } as unknown as JobT['saved'] });
+	expect(session.unsaved).toBe(false);
+	await step('drop', { stages: [...merged.stages!, strays, strays] });
+	expect(session.unsaved).toBe(true);
+	expect(session.losesOnReload).toBe(true);
 });
