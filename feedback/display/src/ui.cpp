@@ -40,12 +40,11 @@ uint32_t dim(uint32_t rgb, float k) {
   return ch(16) | ch(8) | ch(0);
 }
 
-void text(LGFX_Sprite& c, const char* s, int y, const lgfx::IFont* f, uint32_t col,
-          int x = CX) {
+void text(LGFX_Sprite& c, const char* s, int y, const lgfx::IFont* f, uint32_t col) {
   c.setFont(f);
   c.setTextColor(col);
   c.setTextDatum(textdatum_t::middle_center);
-  c.drawString(s, x, y);
+  c.drawString(s, CX, y);
 }
 
 // The state's name, letter-spaced, with an optional dot before it.

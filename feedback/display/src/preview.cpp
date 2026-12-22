@@ -11,7 +11,7 @@ namespace {
 
 struct Shot {
   const char* caption;
-  const char* json;  // nullptr: nothing heard yet
+  const char* json;  // nullptr: nothing new heard
   bool live;
   uint32_t ageMs, nowMs;
 };
@@ -73,18 +73,14 @@ int main() {
   }
   sheet.fillScreen(PAGE);
 
-  Status last;
+  Status s;  // a shot without a line of its own keeps the one before's, as the display does
   for (int i = 0; i < N; ++i) {
     const Shot& shot = SHOTS[i];
-    Status s = last;
-    Link link;
-    if (shot.json) {
-      if (!parseStatus(shot.json, s)) {
-        fprintf(stderr, "can't parse: %s\n", shot.json);
-        return 1;
-      }
-      last = s;
+    if (shot.json && !parseStatus(shot.json, s)) {
+      fprintf(stderr, "can't parse: %s\n", shot.json);
+      return 1;
     }
+    Link link;
     link.heard = i > 0;
     link.live = shot.live;
     link.ageMs = shot.ageMs;

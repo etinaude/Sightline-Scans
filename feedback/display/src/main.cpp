@@ -21,11 +21,8 @@ uint32_t heardAt = 0;
 constexpr uint32_t LIVE_MS = 4000;  // rig.py sends every second
 constexpr uint32_t FRAME_MS = 40;
 
-#if ARDUINO_USB_CDC_ON_BOOT
-HardwareSerial& uart = Serial0;  // Serial is the C3's own USB
-#else
-HardwareSerial& uart = Serial;  // UART0, shared with the board's USB-serial chip
-#endif
+// platformio.ini makes Serial the C3's own USB, and Serial0 UART0.
+HardwareSerial& uart = Serial0;
 
 uint32_t parsed = 0, rejected = 0, frameMs = 0;
 
@@ -70,10 +67,7 @@ struct LineReader {
   }
 };
 
-LineReader fromUart;
-#if ARDUINO_USB_CDC_ON_BOOT
-LineReader fromUsb;
-#endif
+LineReader fromUart, fromUsb;
 
 }  // namespace
 
@@ -82,11 +76,9 @@ void setup() {
   // a few lines, where the default 256 bytes overflows and loses one.
   uart.setRxBufferSize(1024);
   uart.begin(LINK_BAUD, SERIAL_8N1, LINK_RX_PIN, LINK_TX_PIN);
-#if ARDUINO_USB_CDC_ON_BOOT
   Serial.setRxBufferSize(1024);
   Serial.begin(115200);
   fromUsb.replies = &Serial;
-#endif
   lcd.init();
   lcd.setRotation(PANEL_ROTATION);
   lcd.setBrightness(BRIGHTNESS);
@@ -99,9 +91,7 @@ void setup() {
 
 void loop() {
   fromUart.feed(uart);
-#if ARDUINO_USB_CDC_ON_BOOT
   fromUsb.feed(Serial);
-#endif
   static uint32_t drawnAt = 0;
   uint32_t now = millis();
   if (now - drawnAt < FRAME_MS) return;

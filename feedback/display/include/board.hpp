@@ -1,10 +1,10 @@
 // The display board: ESP32-2424S012, an ESP32-C3 with a 1.28" 240x240 GC9A01 round screen
-// (pins as in rzeldent/platformio-espressif32-sunton). For another board, change this file.
+// (pins as in rzeldent/platformio-espressif32-sunton). For another board, change this file and
+// platformio.ini.
 #pragma once
 #include <LovyanGFX.hpp>
 
-// The rig's status arrives on UART0, the ESP32's main serial port (the one its USB port speaks
-// on a board with a USB-serial chip). Wire the SBC's TX to LINK_RX_PIN, and GND to GND.
+// The rig's status arrives on UART0. Wire the SBC's TX to LINK_RX_PIN, and GND to GND.
 constexpr uint32_t LINK_BAUD = 115200;
 constexpr int8_t LINK_RX_PIN = 20;  // U0RXD on the C3
 constexpr int8_t LINK_TX_PIN = 21;  // U0TXD: not needed, nothing is sent back
