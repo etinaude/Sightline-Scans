@@ -33,13 +33,14 @@
 	let cut = $derived(cuts.above !== null || cuts.below !== null);
 
 	const fmt = (h: number) => (byIntensity ? `${Math.round(h * 100)}%` : `${h.toFixed(1)} m`);
-	const snap = (h: number) => Math.round(h / scale.step) * scale.step;
+	// The ends as they are: rounded, a handle dragged back to one would still cut a little.
+	const snap = (h: number) => (h <= lo || h >= hi ? h : Math.round(h / scale.step) * scale.step);
 	// Percent down the bar for height h.
 	const pct = (h: number) => ((hi - h) / (hi - lo)) * 100;
 	const clamp = (h: number) => Math.min(hi, Math.max(lo, h));
 
 	function heightAt(clientY: number) {
-		const r = track!.getBoundingClientRect();
+		const r = track.getBoundingClientRect();
 		return clamp(hi - ((clientY - r.top) / r.height) * (hi - lo));
 	}
 
