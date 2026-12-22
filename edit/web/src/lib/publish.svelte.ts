@@ -152,6 +152,7 @@ class Publisher {
 	#task: { cancel(): boolean } | null = null;
 	#compressing: string | null = null; // the recording being compressed, to cancel
 	#cancelled = false;
+	#editedSince = false; // something changed since the publish began
 	// Where the last publish went: an online scan it updated (existing), or a new one's id.
 	#target: { docId: string; folder: string; existing: boolean } | null = null;
 	// By part, an Info photo's key online (INFO_PHOTOS), `file:${name}:${size}`, a marker's
@@ -200,11 +201,11 @@ class Publisher {
 	}
 
 	async cancelPrepare() {
-		this.#run++;
+		const run = ++this.#run;
 		await api(`library/${this.scanId}/publish/cancel?spacing=${this.spacing}`, {
 			method: 'POST'
 		}).catch(() => {});
-		this.stage = 'idle';
+		if (run === this.#run) this.stage = 'idle'; // else others were asked for meanwhile
 	}
 
 	// What of a scan published before can stay online: its copies that are the same as these
@@ -238,7 +239,7 @@ class Publisher {
 		const { scanId, spacing } = this;
 		this.stage = 'uploading';
 		this.error = null;
-		this.#cancelled = false;
+		this.#cancelled = this.#editedSince = false;
 		try {
 			const { db, fs } = await firebase();
 			const { storage, st } = await fileStore();
@@ -443,7 +444,7 @@ class Publisher {
 			// run's files, and forget what that run had sent.
 			this.published = docId;
 			this.slug = data.slug;
-			this.stage = 'done';
+			this.stage = this.#editedSince ? 'ready' : 'done';
 			cloud.refresh();
 		} catch (err) {
 			this.#task = null;
@@ -457,8 +458,9 @@ class Publisher {
 		}
 	}
 
-	// The form changed after publishing: it can be published again, as an update.
+	// Something that goes online changed: once published, it can be published again, as an update.
 	edited() {
+		this.#editedSince = true;
 		if (this.stage === 'done') this.stage = 'ready';
 	}
 

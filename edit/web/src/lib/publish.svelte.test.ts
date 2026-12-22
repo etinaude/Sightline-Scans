@@ -244,3 +244,18 @@ test('what was sent for a scan that is not published after all is deleted', asyn
 	await Bun.sleep(0);
 	expect(online.files.size).toBe(0);
 });
+
+test('something changed while it uploads can be published once it ends', async () => {
+	online.uploading = async () => publisher.edited(); // a marker placed, say
+	await publisher.publish(detail, form, false);
+	expect(publisher).toMatchObject({ stage: 'ready', published: [...online.docs.keys()][0] });
+});
+
+test('a cancel that is slow to answer leaves the copies asked for since alone', async () => {
+	const cancelling = publisher.cancelPrepare();
+	const preparing = publisher.prepare('local1', 6);
+	await cancelling;
+	expect(publisher.stage).toBe('preparing');
+	await preparing;
+	expect(publisher.stage).toBe('ready');
+});
