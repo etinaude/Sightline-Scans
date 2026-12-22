@@ -450,9 +450,6 @@ class Publisher {
 				...(form.startView && { startView: stored(form.startView) })
 			};
 			await fs.setDoc(fs.doc(db, 'scans', docId), data);
-			this.published = docId;
-			this.slug = data.slug;
-			this.stage = 'done';
 			const used = [
 				...Object.values(files),
 				...attachments,
@@ -465,6 +462,11 @@ class Publisher {
 			this.#target = null;
 			this.#uploaded.clear();
 			this.#photoOf.clear();
+			// Only now: publishing again before the clean-up ended would have it delete the new
+			// run's files, and forget what that run had sent.
+			this.published = docId;
+			this.slug = data.slug;
+			this.stage = 'done';
 			cloud.refresh();
 		} catch (err) {
 			this.#task = null;
