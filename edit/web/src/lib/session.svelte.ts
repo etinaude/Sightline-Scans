@@ -539,22 +539,24 @@ class Session {
 		return !this.job.saved && (this.job.state === 'running' || this.changed);
 	}
 
-	// Resolves once the step has ended, however it did: job says how.
-	async runStep(step: TaskT, body: object) {
-		if (this.busy) return;
+	// Resolves once the step has ended: whether it's done.
+	async runStep(step: TaskT, body: object): Promise<boolean> {
+		const id = this.jobId;
+		if (this.busy) return false;
 		this.finishError = null;
 		this.error = null;
 		try {
-			await api(`jobs/${this.jobId}/${step}`, { method: 'POST', json: body });
+			await api(`jobs/${id}/${step}`, { method: 'POST', json: body });
 		} catch (err) {
 			this.setFinishError(FAILED[step] || "Couldn't start", message(err));
-			return;
+			return false;
 		}
 		this.#logCount = 0;
 		this.finishMsg = 'Starting…';
 		this.finishBar = 0;
 		this.job = { ...this.job, state: 'running', task: step };
 		await this.#poll();
+		return this.jobId === id && this.job.state === 'done';
 	}
 
 	async undo() {

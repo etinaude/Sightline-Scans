@@ -85,10 +85,10 @@ class Cleanup {
 		this.#begin(what);
 		const run = this.#run;
 		this.looking = true;
-		await session.runStep('find', { what });
+		const done = await session.runStep('find', { what });
 		if (run !== this.#run) return;
 		this.looking = false;
-		if (session.job.task !== 'find' || session.job.state !== 'done') return this.clear();
+		if (!done) return this.clear();
 		try {
 			const found = new Uint8Array(await apiBuffer(`jobs/${session.jobId}/found.bin`));
 			if (run !== this.#run) return;
