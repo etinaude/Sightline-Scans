@@ -15,6 +15,9 @@ const LOOK_HOLD = 1.5; // seconds a dragged view stays turned while playing...
 const LOOK_BACK = 0.35; // ...before easing back ahead
 const PLAYING = 0.2; // the scanner moved this many seconds ago or less: it's playing
 
+// A finger or the mouse, as its events tell of it.
+type PointerT = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>;
+
 // Angles in radians: yaw about the vertical (0 along +z), pitch up from level.
 export class Ride {
 	private readonly pos = new THREE.Vector3(); // the camera, catching up with the scanner
@@ -25,7 +28,7 @@ export class Ride {
 	private wantPitch: number;
 	private lookYaw = 0; // turned by dragging
 	private lookPitch = 0;
-	private drag: { x: number; y: number } | null = null;
+	private drag: PointerT | null = null; // where the one dragging was last
 	private held = 0; // seconds until a dragged view eases back
 	private still = Infinity; // seconds since the scanner moved
 
@@ -52,22 +55,23 @@ export class Ride {
 		this.scanner = point;
 	}
 
-	// Dragging turns the view, as if pulling the picture round.
-	dragFrom(x: number, y: number) {
-		this.drag = { x, y };
+	// Dragging turns the view, as if pulling the picture round. Of two fingers the last one put down
+	// does: with both, the view would jump between them.
+	press(p: PointerT) {
+		this.drag = p;
 	}
 
-	dragTo(x: number, y: number) {
-		if (!this.drag) return;
-		this.lookYaw += (x - this.drag.x) * LOOK_PER_PX;
-		this.lookPitch += (y - this.drag.y) * LOOK_PER_PX;
+	dragTo(p: PointerT) {
+		if (this.drag?.pointerId !== p.pointerId) return;
+		this.lookYaw += (p.clientX - this.drag.clientX) * LOOK_PER_PX;
+		this.lookPitch += (p.clientY - this.drag.clientY) * LOOK_PER_PX;
 		// No further than straight up or down, so a drag back turns it at once.
 		this.lookPitch = clamp(this.lookPitch, -MAX_PITCH - this.pitch, MAX_PITCH - this.pitch);
-		this.drag = { x, y };
+		this.drag = p;
 	}
 
-	dragEnd() {
-		if (!this.drag) return;
+	release(p: PointerT) {
+		if (this.drag?.pointerId !== p.pointerId) return;
 		this.drag = null;
 		this.held = LOOK_HOLD;
 	}

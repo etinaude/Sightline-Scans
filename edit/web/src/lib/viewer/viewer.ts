@@ -182,7 +182,7 @@ export class Viewer {
 			if (p.button === 0 && !this.flying)
 				this.down = { x: p.clientX, y: p.clientY, t: p.timeStamp };
 			if (this.ride) {
-				this.ride.dragFrom(p.clientX, p.clientY);
+				this.ride.press(p);
 				canvas.setPointerCapture(p.pointerId);
 			}
 			if (p.pointerType === 'touch') this.touchDown(p);
@@ -190,17 +190,17 @@ export class Viewer {
 		this.listen(canvas, 'pointerup', (e) => {
 			this.touchUp(e as PointerEvent);
 			this.pointerUp(e as PointerEvent);
-			this.ride?.dragEnd();
+			this.ride?.release(e as PointerEvent);
 		});
 		this.listen(canvas, 'pointercancel', (e) => {
 			this.touchUp(e as PointerEvent);
-			this.ride?.dragEnd();
+			this.ride?.release(e as PointerEvent);
 		});
 		this.listen(canvas, 'pointermove', (e) => {
 			const p = e as PointerEvent;
 			this.pointer = { x: p.clientX, y: p.clientY };
 			this.hoverStale = true;
-			this.ride?.dragTo(p.clientX, p.clientY);
+			this.ride?.dragTo(p);
 			const h = this.hold;
 			if (h && !h.going && h.id === p.pointerId)
 				if (Math.hypot(p.clientX - h.x, p.clientY - h.y) > HOLD_PX) this.hold = null;

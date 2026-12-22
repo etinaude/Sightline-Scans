@@ -5,6 +5,7 @@ import { Ride } from './ride';
 
 const AHEAD = new Vector3(0, 0, 1);
 const LEFT = new Vector3(1, 0, 0); // of ahead, with y up
+const pointer = (clientX = 0, clientY = 0, pointerId = 1) => ({ clientX, clientY, pointerId });
 const at = (z: number) => new Vector3(0, 0, z);
 
 // A ride on a camera that looked ahead, moved on a frame (16 ms) at a time.
@@ -77,9 +78,9 @@ describe('Ride', () => {
 	test('stays turned by a drag while paused, and eases back ahead while it plays', () => {
 		const { ride, run, walk, degrees } = setUp();
 		ride.follow(at(0), AHEAD);
-		ride.dragFrom(0, 0);
-		ride.dragTo(100, 0); // the picture pulled right: looking left
-		ride.dragEnd();
+		ride.press(pointer(0, 0));
+		ride.dragTo(pointer(100, 0)); // the picture pulled right: looking left
+		ride.release(pointer());
 		run(5);
 		expect(degrees(AHEAD)).toBeCloseTo((0.4 * 180) / Math.PI);
 		expect(degrees(LEFT)).toBeLessThan(90);
@@ -90,12 +91,12 @@ describe('Ride', () => {
 	test('holds a dragged view a moment before easing back', () => {
 		const { ride, walk, degrees } = setUp();
 		walk(0, 0.1);
-		ride.dragFrom(0, 0);
-		ride.dragTo(100, 0);
+		ride.press(pointer(0, 0));
+		ride.dragTo(pointer(100, 0));
 		walk(0.1, 3); // the finger still down
 		const turned = degrees(AHEAD);
 		expect(turned).toBeGreaterThan(20);
-		ride.dragEnd();
+		ride.release(pointer());
 		walk(3.1, 1.4);
 		expect(degrees(AHEAD)).toBeCloseTo(turned);
 		walk(4.5, 2);
@@ -105,13 +106,26 @@ describe('Ride', () => {
 	test('a drag past straight down turns back at once', () => {
 		const { ride, run, looking } = setUp();
 		ride.follow(at(0), AHEAD);
-		ride.dragFrom(0, 0);
-		ride.dragTo(0, -10000);
+		ride.press(pointer(0, 0));
+		ride.dragTo(pointer(0, -10000));
 		run(0.016);
 		const lowest = looking().y;
 		expect(lowest).toBeLessThan(-0.95);
-		ride.dragTo(0, -9900);
+		ride.dragTo(pointer(0, -9900));
 		run(0.016);
 		expect(looking().y).toBeGreaterThan(lowest + 0.05);
+	});
+
+	test('follows one finger of two, the last put down', () => {
+		const { ride, run, degrees } = setUp();
+		ride.follow(at(0), AHEAD);
+		ride.press(pointer(0, 0, 1));
+		ride.press(pointer(300, 0, 2));
+		ride.dragTo(pointer(1, 0, 1));
+		ride.dragTo(pointer(301, 0, 2));
+		ride.release(pointer(1, 0, 1));
+		ride.dragTo(pointer(400, 0, 2));
+		run(0.016);
+		expect(degrees(AHEAD)).toBeCloseTo((0.4 * 180) / Math.PI);
 	});
 });
