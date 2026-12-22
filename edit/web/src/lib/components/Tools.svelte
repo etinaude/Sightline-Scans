@@ -74,9 +74,7 @@
 				</span>
 			</label>
 			<div class="buttons">
-				<button onclick={() => view.setCuts({ ...view.cuts, section: null })}>
-					Remove the section
-				</button>
+				<button onclick={() => view.clearSection()}>Remove the section</button>
 			</div>
 		</div>
 	{/if}

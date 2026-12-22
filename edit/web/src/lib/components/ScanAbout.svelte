@@ -2,6 +2,7 @@
 	// What's known about a saved scan, online or on this computer: the Info tab's Details, last in
 	// the tab, so it also carries who made the scanner and where its code is.
 	import FitTable from '#lib/components/FitTable.svelte';
+	import { wallsText } from '#lib/format.ts';
 	import { AUTHOR, REPO } from '#lib/site.ts';
 	import type { ReportT, ViewHeaderT, WallsInfoT } from '#lib/types/types.ts';
 	import { pointsAndSize } from '#lib/view.svelte.ts';
@@ -42,11 +43,7 @@
 			</li>
 		{/if}
 		{#if deleted}<li>Cleaned up: {deleted.toLocaleString()} points deleted</li>{/if}
-		{#if walls}
-			<li>
-				Walls: {walls.triangles.toLocaleString()} triangles, {Math.round(walls.spacing_m * 100)} cm detail
-			</li>
-		{/if}
+		{#if walls}<li>{wallsText(walls)}</li>{/if}
 		<li>{levelled ? 'Levelled' : 'Not levelled'}</li>
 	</ul>
 	<!-- The whole address shown, so it can be found from a screenshot or a printout too. -->

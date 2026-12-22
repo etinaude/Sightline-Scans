@@ -90,9 +90,7 @@
 
 	function pulled(e: KeyboardEvent, end: 0 | 1) {
 		const to = keyed(e, cleanup.range[end]);
-		if (to === null) return;
-		e.stopPropagation();
-		cleanup.trim(end, to);
+		if (to !== null) cleanup.trim(end, to);
 	}
 </script>
 

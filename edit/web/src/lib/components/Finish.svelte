@@ -4,6 +4,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import { cleaning } from '#lib/components/CleanupBar.svelte';
 	import Progress from '#lib/components/Progress.svelte';
+	import { wallsText } from '#lib/format.ts';
 	import { tip } from '#lib/keys.ts';
 	import { savedId } from '#lib/library.svelte.ts';
 	import { isMerge, session } from '#lib/session.svelte.ts';
@@ -106,9 +107,7 @@
 			</select>
 		</div>
 		{#if walls}
-			<p class="status">
-				Walls: {walls.triangles.toLocaleString()} triangles, {Math.round(walls.spacing_m * 100)} cm detail.
-			</p>
+			<p class="status">{wallsText(walls)}.</p>
 		{:else if stale}
 			<p class="status stale">The walls were made before this; make them again to match.</p>
 		{/if}

@@ -50,6 +50,11 @@
 	const id = untrack(() => detail.id);
 	let d = $derived(drafts.all[id]);
 	let saved = $derived(drafts.saves[id]);
+	let status = $derived.by(() => {
+		if (saved?.busy || saved?.failed) return saved.text;
+		if (drafts.dirty(id)) return 'Saving…'; // in a moment
+		return saved ? 'Saved' : 'Changes save by themselves';
+	});
 	let disabled = $derived(!detail.info_writable);
 	let savedPhoto = $derived(
 		detail.info_photo ? tokenUrl(`library/${id}/info/photo?v=${detail.info_photo.modified}`) : null
@@ -187,15 +192,7 @@
 		</section>
 	{/if}
 
-	<p class="status" class:failed={saved?.failed} role="status">
-		{saved?.busy || saved?.failed
-			? saved.text
-			: drafts.dirty(id)
-				? 'Saving…'
-				: saved
-					? 'Saved'
-					: 'Changes save by themselves'}
-	</p>
+	<p class="status" class:failed={saved?.failed} role="status">{status}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 	<section>

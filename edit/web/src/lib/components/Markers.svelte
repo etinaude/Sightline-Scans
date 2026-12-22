@@ -2,6 +2,7 @@
 	// Named spots on the map (a squeeze, a sump, a survey station), each with the photos taken
 	// there. Editable only on the Publish page, as they go online with what's shown there.
 	import { takeFiles } from '#lib/files.ts';
+	import { plural } from '#lib/format.ts';
 	import { tip } from '#lib/keys.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { CAMERA, tools, type MarkerT } from '#lib/tools.svelte.ts';
@@ -26,7 +27,7 @@
 				{tools.tool === 'marker' ? 'Adding (Esc stops)' : 'Add a marker'}
 			</button>
 		</div>
-		{#if tools.canAddPhotos && tools.markers.length}
+		{#if tools.markers.length}
 			<p class="hint">The camera on a marker adds photos taken there.</p>
 		{/if}
 	{/if}
@@ -54,20 +55,18 @@
 									e.currentTarget.value = m.name; // an empty name isn't taken
 								}}
 							/>
-							{#if tools.canAddPhotos}
-								<label class="pick" title="Add photos taken here">
-									<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-										<path d={CAMERA} />
-									</svg>
-									<input
-										type="file"
-										accept="image/*"
-										multiple
-										aria-label="Add photos to {m.name}"
-										onchange={(e) => tools.addPhotos(m.id, takeFiles(e.currentTarget))}
-									/>
-								</label>
-							{/if}
+							<label class="pick" title="Add photos taken here">
+								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+									<path d={CAMERA} />
+								</svg>
+								<input
+									type="file"
+									accept="image/*"
+									multiple
+									aria-label="Add photos to {m.name}"
+									onchange={(e) => tools.addPhotos(m.id, takeFiles(e.currentTarget))}
+								/>
+							</label>
 							<button
 								class="small"
 								title="Delete"
@@ -112,7 +111,7 @@
 	{/if}
 	{#if tools.adding}
 		<p class="hint" role="status">
-			Adding {tools.adding === 1 ? 'a photo' : `${tools.adding} photos`}…
+			Adding {plural(tools.adding, 'photo', 'a photo')}…
 		</p>
 	{/if}
 	{#if tools.photoError}<p class="error" role="alert">{tools.photoError}</p>{/if}

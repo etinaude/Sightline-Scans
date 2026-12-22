@@ -90,7 +90,7 @@
 			</div>
 			<div class="actions">
 				<button onclick={goThere}>Go there</button>
-				{#if tools.canAddPhotos}
+				{#if tools.canMark}
 					<button onclick={() => tools.removePhoto(marker.id, name)}>Take it off</button>
 				{/if}
 				<button

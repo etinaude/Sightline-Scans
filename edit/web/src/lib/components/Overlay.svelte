@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Lines, points and labels over the 3D view, re-projected from map coordinates on every frame.
 	import { takeFiles } from '#lib/files.ts';
+	import { plural } from '#lib/format.ts';
 	import { CAMERA, letter, tools } from '#lib/tools.svelte.ts';
 	import { view } from '#lib/view.svelte.ts';
 	import { formatLength, vec, type Vec3T } from '#lib/viewer/coords.ts';
@@ -116,7 +117,7 @@
 			class="pin"
 			style:left="{m.at.x}px"
 			style:top="{m.at.y}px"
-			title="{m.name}: {m.photos === 1 ? 'a photo' : `${m.photos} photos`}"
+			title="{m.name}: {plural(m.photos, 'photo', 'a photo')}"
 			aria-label="Photos at {m.name}"
 			onclick={() => tools.showPhotos(m.id)}
 		>
@@ -144,18 +145,16 @@
 				if (e.key === 'Escape') tools.escape();
 			}}
 		/>
-		{#if tools.canAddPhotos}
-			<label class="pick" title="Add it with photos taken here">
-				{@render camera(16)}
-				<input
-					type="file"
-					accept="image/*"
-					multiple
-					aria-label="Add it with photos"
-					onchange={(e) => addWithPhotos(takeFiles(e.currentTarget))}
-				/>
-			</label>
-		{/if}
+		<label class="pick" title="Add it with photos taken here">
+			{@render camera(16)}
+			<input
+				type="file"
+				accept="image/*"
+				multiple
+				aria-label="Add it with photos"
+				onchange={(e) => addWithPhotos(takeFiles(e.currentTarget))}
+			/>
+		</label>
 		<button class="primary" type="submit">Add</button>
 	</form>
 {/if}

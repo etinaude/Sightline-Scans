@@ -77,7 +77,7 @@
 		if (c.section) {
 			out.push({
 				text: `Cross-section, ${formatLength(c.section.thickness)} thick`,
-				clear: () => view.setCuts({ ...c, section: null })
+				clear: () => view.clearSection()
 			});
 		}
 		return out;

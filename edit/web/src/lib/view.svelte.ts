@@ -427,6 +427,10 @@ class View {
 		if (s) this.setCuts({ ...this.cuts, section: { ...s, thickness } });
 	}
 
+	clearSection() {
+		this.setCuts({ ...this.cuts, section: null });
+	}
+
 	faceSection() {
 		if (this.cuts.section) this.viewer?.faceSection(this.cuts.section);
 		this.#rested();

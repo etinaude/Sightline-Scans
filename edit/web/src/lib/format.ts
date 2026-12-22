@@ -21,6 +21,10 @@ export const pointsText = (n: number) => `${countText(n)} points`;
 export const plural = (n: number, word: string, one = `1 ${word}`) =>
 	n === 1 ? one : `${n} ${word}s`;
 
+// "Walls: 1,200 triangles, 5 cm detail".
+export const wallsText = (w: { triangles: number; spacing_m: number }) =>
+	`Walls: ${w.triangles.toLocaleString()} triangles, ${Math.round(w.spacing_m * 100)} cm detail`;
+
 const two = (n: number) => String(n).padStart(2, '0');
 
 // "2026-12-05 14:03", in this computer's time zone.

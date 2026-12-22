@@ -302,10 +302,6 @@ class Tools {
 		this.#keep();
 	}
 
-	get canAddPhotos() {
-		return this.canMark && Boolean(this.store?.add);
-	}
-
 	photoUrl(name: string) {
 		return this.store?.url(name) ?? '';
 	}
