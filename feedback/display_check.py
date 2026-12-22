@@ -15,8 +15,9 @@ import select
 import sys
 import termios
 import time
-import tty
 from pathlib import Path
+
+from rig import open_serial
 
 BASE = {'v': 1, 'hold': 0, 'rate': 0, 'free': 812345, 'total': 953869,
         'left': 3240, 'lidar': 1, 'temp': 47.5, 'n': 2, 'msg': '', 'warn': ''}
@@ -48,11 +49,7 @@ def find_port():
 
 class Display:
     def __init__(self, port):
-        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        attrs = termios.tcgetattr(self.fd)
-        tty.cfmakeraw(attrs)
-        attrs[2] |= termios.CLOCAL | termios.CREAD
-        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        self.fd = open_serial(port)
         termios.tcflush(self.fd, termios.TCIOFLUSH)
         self.pending = b''
         self.asked = 0

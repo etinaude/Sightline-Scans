@@ -62,6 +62,10 @@ HOLD_TO_STOP = 2.0        # s the button must be held to stop a recording
 HINT = 3.0                # s a short press while recording shows how to stop
 MEASURE_EVERY = 1.0       # s between looks at the disk, the lidar port and the temperature
 FIND_PORT = 5.0           # s between looks for the lidar on another port, while it has no link
+RATE_WINDOW = 5.0         # s of samples the recording rate is measured over
+TRUST_RATE = 1e5          # B/s: a slower measured rate (a stall) isn't used to estimate time left
+REOPEN = 10.0             # s between tries to open the display's serial port
+BAUD = 115200             # the display's: board.hpp's LINK_BAUD
 
 # What scan.sh, or the driver or nmcli under it, says when it fails, shortened to fit the display.
 REASONS = (
@@ -96,7 +100,7 @@ def dir_size(path):
             try:
                 total += os.stat(os.path.join(root, name)).st_size
             except OSError:
-                pass  # rotated away between listing and stat
+                pass  # deleted between listing and stat
     return total
 
 
@@ -197,45 +201,56 @@ def gpio_reader(spec):
     """
     import gpiod  # python3-libgpiod: version 1 on Ubuntu 24.04, 2 on newer systems
 
-    chip, offset = None, None
+    chip, offset, rockchip = parse_gpio(spec)
+    if hasattr(gpiod, 'request_lines'):
+        return _gpio_reader_v2(gpiod, spec, chip, offset, rockchip)
+    return _gpio_reader_v1(gpiod, spec, chip, offset, rockchip)
+
+
+def parse_gpio(spec):
+    """(chip, offset, rockchip): the chip's path and the line's offset if spec is CHIP:OFFSET,
+    else None, None; and the chip label and offset a Rockchip name stands for, else None."""
+    chip = offset = rockchip = None
     if ':' in spec:
         chip, offset = spec.rsplit(':', 1)
         chip, offset = (f'/dev/gpiochip{chip}' if chip.isdigit() else chip), int(offset)
         if not chip.startswith('/'):
             chip = f'/dev/{chip}'
-    rockchip = re.fullmatch(r'GPIO(\d)_([A-D])([0-7])', spec, re.I)
-    if rockchip:
-        rockchip_chip = f'gpio{rockchip[1]}'
-        rockchip_offset = 'ABCD'.index(rockchip[2].upper()) * 8 + int(rockchip[3])
+    name = re.fullmatch(r'GPIO(\d)_([A-D])([0-7])', spec, re.I)
+    if name:
+        rockchip = f'gpio{name[1]}', 'ABCD'.index(name[2].upper()) * 8 + int(name[3])
+    return chip, offset, rockchip
 
-    if hasattr(gpiod, 'request_lines'):  # libgpiod 2
-        from gpiod.line import Bias, Direction, Value
-        chips = sorted(glob('/dev/gpiochip*'), key=lambda p: int(re.sub(r'\D', '', p) or 0))
-        for path in chips if chip is None else ():
-            try:
-                with gpiod.Chip(path) as c:
-                    try:
-                        chip, offset = path, c.line_offset_from_id(spec)
-                        break
-                    except (OSError, ValueError):  # not on this chip
-                        pass
-                    if rockchip and c.get_info().label == rockchip_chip:
-                        chip, offset = path, rockchip_offset
-            except OSError as e:
-                log(f'Skipping {path}: {e}')
-        if chip is None or offset is None:
-            raise LookupError(f'no GPIO line {spec} (gpioinfo lists them)')
-        request = gpiod.request_lines(chip, consumer='cave-rig', config={
-            offset: gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP)})
-        return lambda: request.get_value(offset) == Value.INACTIVE
 
-    # libgpiod 1
+def _gpio_reader_v2(gpiod, spec, chip, offset, rockchip):
+    from gpiod.line import Bias, Direction, Value
+    chips = sorted(glob('/dev/gpiochip*'), key=lambda p: int(re.sub(r'\D', '', p) or 0))
+    for path in chips if chip is None else ():
+        try:
+            with gpiod.Chip(path) as c:
+                try:
+                    chip, offset = path, c.line_offset_from_id(spec)
+                    break
+                except (OSError, ValueError):  # not on this chip
+                    pass
+                if rockchip and c.get_info().label == rockchip[0]:
+                    chip, offset = path, rockchip[1]
+        except OSError as e:
+            log(f'Skipping {path}: {e}')
+    if chip is None or offset is None:
+        raise LookupError(f'no GPIO line {spec} (gpioinfo lists them)')
+    request = gpiod.request_lines(chip, consumer='cave-rig', config={
+        offset: gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP)})
+    return lambda: request.get_value(offset) == Value.INACTIVE
+
+
+def _gpio_reader_v1(gpiod, spec, chip, offset, rockchip):
     if chip is not None:
         line = gpiod.Chip(chip, gpiod.Chip.OPEN_BY_PATH).get_line(offset)
     else:
         line = gpiod.find_line(spec)
         if line is None and rockchip:
-            line = gpiod.Chip(rockchip_chip, gpiod.Chip.OPEN_BY_LABEL).get_line(rockchip_offset)
+            line = gpiod.Chip(rockchip[0], gpiod.Chip.OPEN_BY_LABEL).get_line(rockchip[1])
         if line is None:
             raise LookupError(f'no GPIO line {spec} (gpioinfo lists them)')
     line.request(consumer='cave-rig', type=gpiod.LINE_REQ_DIR_IN,
@@ -255,22 +270,25 @@ def make_button(spec):
         return NoButton()
 
 
+def open_serial(port, baud=None):
+    """A raw, non-blocking file descriptor on a serial port, at baud if given (USB ignores it)."""
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    attrs = termios.tcgetattr(fd)
+    tty.cfmakeraw(attrs)
+    attrs[2] |= termios.CLOCAL | termios.CREAD
+    if baud:
+        attrs[4] = attrs[5] = getattr(termios, f'B{baud}')
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    return fd
+
+
 class Link:
     """Writes lines to the display's serial port, reopening it if it goes away."""
 
-    def __init__(self, port, baud):
-        self.port, self.baud = port, baud
+    def __init__(self, port):
+        self.port = port
         self.fd = None
         self.retry = 0.0
-
-    def _open(self):
-        fd = os.open(self.port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        attrs = termios.tcgetattr(fd)
-        tty.cfmakeraw(attrs)
-        attrs[2] |= termios.CLOCAL | termios.CREAD
-        attrs[4] = attrs[5] = getattr(termios, f'B{self.baud}')
-        termios.tcsetattr(fd, termios.TCSANOW, attrs)
-        return fd
 
     def send(self, message):
         line = json.dumps(message, separators=(',', ':')) + '\n'
@@ -285,11 +303,11 @@ class Link:
             if now < self.retry:
                 return
             try:
-                self.fd = self._open()
-                log(f'Display: {self.port} at {self.baud} baud')
+                self.fd = open_serial(self.port, BAUD)
+                log(f'Display: {self.port} at {BAUD} baud')
             except OSError as e:
-                log(f'Display: can\'t open {self.port}: {e}. Retrying every 10 s.')
-                self.retry = now + 10
+                log(f'Display: can\'t open {self.port}: {e}. Retrying every {REOPEN:g} s.')
+                self.retry = now + REOPEN
                 return
         try:
             os.write(self.fd, line.encode())
@@ -529,7 +547,7 @@ class Rig:
                 self.grew_at = now
             self.size = size
             self.samples.append((now, size))
-            while len(self.samples) > 2 and now - self.samples[0][0] > 5:
+            while len(self.samples) > 2 and now - self.samples[0][0] > RATE_WINDOW:
                 self.samples.popleft()
             (t0, s0), (t1, s1) = self.samples[0], self.samples[-1]
             self.rate = (s1 - s0) / (t1 - t0) if t1 > t0 else 0.0
@@ -558,7 +576,8 @@ class Rig:
             t = (self.end_at or now) - self.rec_at
         else:
             t, size = self.last_t, self.last_size
-        per_s = (rate if self.state == 'rec' and rate > 1e5 else self.last_rate) or NOMINAL_RATE
+        trusted = rate if self.state == 'rec' and rate > TRUST_RATE else self.last_rate
+        per_s = trusted or NOMINAL_RATE
         return {
             'v': 1,
             'state': self.state,
@@ -586,7 +605,6 @@ def main(argv=None):
                    help='GPIO line name or CHIP:OFFSET; key = Enter; none (default %(default)s)')
     p.add_argument('--serial', default=env('RIG_SERIAL', '/dev/ttyS8'),
                    help='the display\'s serial port; - prints the lines (default %(default)s)')
-    p.add_argument('--baud', type=int, default=int(env('RIG_BAUD', '115200')))
     p.add_argument('--maps', default=env('RIG_MAPS', str(Path.home() / 'cave_maps')),
                    help='where sessions go (default %(default)s)')
     p.add_argument('--lidar-ip', default=env('RIG_LIDAR_IP', ''),
@@ -598,7 +616,7 @@ def main(argv=None):
               command=lambda session: scan_command(session, args.lidar_ip))
     button = make_button(args.button)
     stay_awake()
-    link = Link(args.serial, args.baud)
+    link = Link(args.serial)
     log(f'Rig: recording to {rig.maps}, button {args.button}, display {args.serial}, '
         f'lidar on {rig.iface}')
 
@@ -607,17 +625,17 @@ def main(argv=None):
         signal.signal(sig, lambda *_: quit_.set())
 
     next_send = 0.0
-    quitting_at = None
+    quitting = False
     while True:
         now = time.monotonic()
-        if quit_.is_set() and quitting_at is None:
-            quitting_at = now
+        if quit_.is_set() and not quitting:
+            quitting = True
             rig.stop(now)  # systemd waits (TimeoutStopSec) while it saves
             next_send = 0
-        if quitting_at is not None and rig.recorder is None and rig.syncing is None:
+        if quitting and rig.recorder is None and rig.syncing is None:
             break
         event = button.poll(now)
-        if event and quitting_at is None and rig.button(event, now):
+        if event and not quitting and rig.button(event, now):
             log(f'Button: now {rig.state}')
             next_send = 0
         if rig.update(now):

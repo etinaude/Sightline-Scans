@@ -107,6 +107,7 @@ class RigTest(unittest.TestCase):
         r.press(time.monotonic())  # retry
         self.assertEqual(r.state, 'starting')
         self.assertEqual(r.status(time.monotonic())['msg'], '')
+        self.run_until(r, 'error')
 
     def test_recorder_dying_is_an_error(self):
         r = self.make(DIE='6')
@@ -226,6 +227,16 @@ class ReasonsTest(unittest.TestCase):
         self.assertEqual(rig.reason(['nothing known'], 'fallback'), 'fallback')
 
 
+class GpioTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(rig.parse_gpio('gpiochip4:5'), ('/dev/gpiochip4', 5, None))
+        self.assertEqual(rig.parse_gpio('4:5'), ('/dev/gpiochip4', 5, None))
+        self.assertEqual(rig.parse_gpio('/dev/gpiochip2:17'), ('/dev/gpiochip2', 17, None))
+        self.assertEqual(rig.parse_gpio('GPIO4_A5'), (None, None, ('gpio4', 5)))
+        self.assertEqual(rig.parse_gpio('gpio1_d7'), (None, None, ('gpio1', 31)))
+        self.assertEqual(rig.parse_gpio('PIN_7'), (None, None, None))
+
+
 class ButtonTest(unittest.TestCase):
     def test_one_press_per_steady_push(self):
         levels = iter([0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1])
@@ -249,7 +260,7 @@ class LinkTest(unittest.TestCase):
     def test_lines_are_compact_json(self):
         out = io.StringIO()
         with redirect_stdout(out):
-            rig.Link('-', 115200).send({'v': 1, 'state': 'idle'})
+            rig.Link('-').send({'v': 1, 'state': 'idle'})
         self.assertEqual(out.getvalue(), '{"v":1,"state":"idle"}\n')
 
 
