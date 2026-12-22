@@ -13,6 +13,7 @@ import { Edl } from './edl';
 import { Gizmo } from './gizmo';
 import { Picker } from './pick';
 import { MapPoints, disposeObject, makeWalls, type WallsT } from './points';
+import { Ride } from './ride';
 import type { SegmentsT } from './route';
 import { MAX_POINT, MODES, disposeShared, sharedUniforms } from './shaders';
 import { Trail } from './trail';
@@ -66,33 +67,16 @@ const HOLD_MS = 300; // a finger held still this long moves the camera forward (
 const HOLD_PX = 10; // how far it may wander before it's a drag that turns the view instead
 const START = new THREE.Vector3(0.55, 0.6, 0.6).normalize(); // the reset view's direction
 const FOV = 60; // degrees, top to bottom
-// Riding along the scanner's path: the camera at the scanner, looking the way it went.
-const RIDE_FOV = 75; // wider, as from inside
+const RIDE_FOV = 75; // riding along the scanner's path: wider, as from inside
 const RIDE_POINT = 5; // CSS px at most: points beside the camera would fill the view
-const RIDE_EASE = 0.1; // seconds the camera takes to catch up with the scanner...
-const RIDE_TURN = 0.4; // ...and to turn the way it went
-const RIDE_JUMP = 2; // metres: further than this (a click on the timeline) it goes at once
-const RIDE_CLIMB = 0.5; // how much of a slope it tips up or down with
-const MAX_PITCH = 1.4; // radians up or down
-const LOOK_PER_PX = 0.004; // radians the view turns per CSS px dragged
-const LOOK_HOLD = 1.5; // seconds a dragged view stays turned while playing...
-const LOOK_BACK = 0.35; // ...before easing back ahead
-const MOVING_MS = 200; // the scanner moved this recently: it's playing
 
-// Riding along: angles about the vertical (yaw, 0 along +z) and up from level (pitch).
-type RideT = {
-	pos: THREE.Vector3; // the camera, catching up with the scanner (world)
-	want: THREE.Vector3 | null; // the scanner
-	yaw: number;
-	pitch: number;
-	wantYaw: number;
-	wantPitch: number;
-	lookYaw: number; // turned by dragging
-	lookPitch: number;
-	drag: { x: number; y: number } | null;
-	held: number; // seconds until a dragged view eases back
-	movedAt: number; // when the scanner last moved (ms)
-	back: { projection: ProjectionT; target: THREE.Vector3; dir: THREE.Vector3; height: number };
+// Looking at target from direction dir, showing `height` metres top to bottom (the scene's own
+// coordinates).
+type PoseT = {
+	projection: ProjectionT;
+	target: THREE.Vector3;
+	dir: THREE.Vector3;
+	height: number;
 };
 
 export class Viewer {
@@ -125,7 +109,8 @@ export class Viewer {
 
 	private points: MapPoints | null = null;
 	private walls: WallsT | null = null;
-	private ride: RideT | null = null;
+	private ride: Ride | null = null;
+	private beforeRide: PoseT | null = null; // to go back to once it ends
 
 	private cuts: CutsT = { above: null, below: null, section: null };
 	private showing: ShowT = 'walls'; // with walls made: points, walls or both
@@ -197,7 +182,7 @@ export class Viewer {
 			if (p.button === 0 && !this.flying)
 				this.down = { x: p.clientX, y: p.clientY, t: p.timeStamp };
 			if (this.ride) {
-				this.ride.drag = { x: p.clientX, y: p.clientY };
+				this.ride.dragFrom(p.clientX, p.clientY);
 				canvas.setPointerCapture(p.pointerId);
 			}
 			if (p.pointerType === 'touch') this.touchDown(p);
@@ -205,17 +190,17 @@ export class Viewer {
 		this.listen(canvas, 'pointerup', (e) => {
 			this.touchUp(e as PointerEvent);
 			this.pointerUp(e as PointerEvent);
-			this.lookedAround();
+			this.ride?.dragEnd();
 		});
 		this.listen(canvas, 'pointercancel', (e) => {
 			this.touchUp(e as PointerEvent);
-			this.lookedAround();
+			this.ride?.dragEnd();
 		});
 		this.listen(canvas, 'pointermove', (e) => {
 			const p = e as PointerEvent;
 			this.pointer = { x: p.clientX, y: p.clientY };
 			this.hoverStale = true;
-			this.lookAround(p);
+			this.ride?.dragTo(p.clientX, p.clientY);
 			const h = this.hold;
 			if (h && !h.going && h.id === p.pointerId)
 				if (Math.hypot(p.clientX - h.x, p.clientY - h.y) > HOLD_PX) this.hold = null;
@@ -381,7 +366,7 @@ export class Viewer {
 		const target = this.frame.toMap(this.orbit.target);
 		const height = this.visibleHeight();
 		this.setFrame(new Frame(this.frame.centre.toArray() as Vec3T, level?.up ?? null), true);
-		this.place('3d', this.frame.toWorld(target), START, height);
+		this.place({ projection: '3d', target: this.frame.toWorld(target), dir: START, height });
 	}
 
 	// The points about to be deleted, drawn red: a 1 for each, in order; null for none.
@@ -556,9 +541,12 @@ export class Viewer {
 	faceSection(s: SectionT) {
 		if (!this.frame) return;
 		this.stopFollowing();
-		const n = this.frame.dirToWorld(s.normal);
-		const height = Math.max(4, Math.min(this.visibleHeight(), 30));
-		this.place('elevation', this.frame.toWorld(s.centre), n.negate(), height);
+		this.place({
+			projection: 'elevation',
+			target: this.frame.toWorld(s.centre),
+			dir: this.frame.dirToWorld(s.normal).negate(),
+			height: Math.max(4, Math.min(this.visibleHeight(), 30))
+		});
 	}
 
 	setProjection(projection: ProjectionT) {
@@ -570,7 +558,7 @@ export class Viewer {
 			const ahead = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).setY(0);
 			dir.copy(ahead.normalize().multiplyScalar(-Math.cos(0.87))).setY(Math.sin(0.87));
 		}
-		this.place(projection, target, dir, this.visibleHeight());
+		this.place({ projection, target, dir, height: this.visibleHeight() });
 	}
 
 	resetView() {
@@ -580,7 +568,7 @@ export class Viewer {
 		const half = Math.atan(this.tanHalfFov() * Math.min(1, aspect));
 		const d = (this.radius / Math.sin(half)) * 0.85;
 		const height = 2 * d * this.tanHalfFov();
-		this.place('3d', new THREE.Vector3(), START, height);
+		this.place({ projection: '3d', target: new THREE.Vector3(), dir: START, height });
 	}
 
 	getCamera(): CameraT | null {
@@ -610,16 +598,10 @@ export class Viewer {
 		const target = this.frame.toWorld(c.target);
 		const dir = this.frame.toWorld(c.position).sub(target);
 		if (dir.lengthSq() < 1e-12) return;
-		this.place(c.projection, target, dir, c.height);
+		this.place({ projection: c.projection, target, dir, height: c.height });
 	}
 
-	// Look at target from direction dir, showing `height` metres top to bottom.
-	private place(
-		projection: ProjectionT,
-		target: THREE.Vector3,
-		dir: THREE.Vector3,
-		height: number
-	) {
+	private place({ projection, target, dir, height }: PoseT) {
 		if (this.flying) {
 			this.fly.unlock();
 			// Now: the unlock event comes later, and orbiting ahead then would undo this.
@@ -706,9 +688,12 @@ export class Viewer {
 
 	private lookAlong(dir: THREE.Vector3) {
 		this.stopFollowing();
-		const height = this.visibleHeight();
-		if (Math.abs(dir.y) > 0.9) this.place('plan', this.orbit.target.clone(), dir, height);
-		else this.place('elevation', this.orbit.target.clone(), dir, height);
+		this.place({
+			projection: Math.abs(dir.y) > 0.9 ? 'plan' : 'elevation',
+			target: this.orbit.target.clone(),
+			dir,
+			height: this.visibleHeight()
+		});
 	}
 
 	// What's drawn nearest the cursor at (x, y): the canvas fills the window, so clientX and clientY.
@@ -841,30 +826,13 @@ export class Viewer {
 	startFollowing() {
 		if (!this.points || this.ride || this.flying) return;
 		this.targetAnim = null;
-		const back = {
+		this.beforeRide = {
 			projection: this.projection,
 			target: this.orbit.target.clone(),
 			dir: this.camera.position.clone().sub(this.orbit.target),
 			height: this.visibleHeight()
 		};
-		const dir = new THREE.Vector3();
-		this.camera.getWorldDirection(dir);
-		const yaw = Math.atan2(dir.x, dir.z);
-		const pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
-		this.ride = {
-			pos: this.camera.position.clone(),
-			want: null,
-			yaw,
-			pitch,
-			wantYaw: yaw,
-			wantPitch: pitch,
-			lookYaw: 0,
-			lookPitch: 0,
-			drag: null,
-			held: 0,
-			movedAt: 0,
-			back
-		};
+		this.ride = new Ride(this.camera.getWorldDirection(new THREE.Vector3()));
 		this.orbit.enabled = false;
 		this.projection = '3d';
 		this.persp.up.set(0, 1, 0);
@@ -877,12 +845,11 @@ export class Viewer {
 
 	// goBack: to the view before riding along; else orbit from where it is.
 	stopFollowing(goBack = true) {
-		const ride = this.ride;
-		if (!ride) return;
+		if (!this.ride) return;
 		this.ride = null;
 		this.persp.fov = FOV;
 		this.u.uMaxSize.value = MAX_POINT;
-		if (goBack) this.place(ride.back.projection, ride.back.target, ride.back.dir, ride.back.height);
+		if (goBack && this.beforeRide) this.place(this.beforeRide);
 		else {
 			this.orbitAhead();
 			this.fitCameras();
@@ -893,45 +860,11 @@ export class Viewer {
 	// Riding along: the scanner is at `point`, going the way of `heading` (relative to the view's
 	// centre, as the path's rows; null: as it was going).
 	follow(point: Vec3T, heading: Vec3T | null) {
-		const ride = this.ride;
-		if (!ride) return;
-		const p = this.map.localToWorld(vec(point));
-		if (heading) {
-			const d = vec(heading).applyQuaternion(this.map.quaternion);
-			const level = Math.hypot(d.x, d.z);
-			// Straight up or down there's no telling which way it faced: as it was.
-			if (level > 1e-3) ride.wantYaw = Math.atan2(d.x, d.z);
-			ride.wantPitch = Math.atan2(d.y * RIDE_CLIMB, level);
-		}
-		if (!ride.want || ride.pos.distanceTo(p) > RIDE_JUMP) {
-			ride.pos.copy(p);
-			ride.yaw = ride.wantYaw;
-			ride.pitch = ride.wantPitch;
-		}
-		if (ride.want && !ride.want.equals(p)) ride.movedAt = performance.now();
-		ride.want = p;
-		this.dirty = true;
-	}
-
-	// Dragging while riding along turns the view, as if pulling the picture round.
-	private lookAround(e: PointerEvent) {
-		const ride = this.ride;
-		if (!ride?.drag) return;
-		ride.lookYaw += (e.clientX - ride.drag.x) * LOOK_PER_PX;
-		ride.lookPitch += (e.clientY - ride.drag.y) * LOOK_PER_PX;
-		// No further than straight up or down, so a drag back turns it at once.
-		ride.lookPitch = THREE.MathUtils.clamp(
-			ride.lookPitch,
-			-MAX_PITCH - ride.pitch,
-			MAX_PITCH - ride.pitch
+		this.ride?.follow(
+			this.map.localToWorld(vec(point)),
+			heading && vec(heading).applyQuaternion(this.map.quaternion)
 		);
-		ride.drag = { x: e.clientX, y: e.clientY };
-	}
-
-	private lookedAround() {
-		if (!this.ride?.drag) return;
-		this.ride.drag = null;
-		this.ride.held = LOOK_HOLD;
+		this.dirty = true;
 	}
 
 	private zoomRide(closer: boolean) {
@@ -939,34 +872,6 @@ export class Viewer {
 		this.persp.fov = THREE.MathUtils.clamp(fov, 25, 110);
 		this.offset(this.persp);
 		this.dirty = true;
-	}
-
-	// Ease the camera after the scanner, and turn it the way the scanner went, and, a moment after
-	// a drag while it plays, back from where the drag turned it.
-	private moveRide(ride: RideT, dt: number) {
-		if (!ride.want) return false;
-		const ease = (seconds: number) => 1 - Math.exp(-dt / seconds);
-		ride.pos.lerp(ride.want, ease(RIDE_EASE));
-		const turn = ease(RIDE_TURN);
-		ride.yaw += wrapAngle(ride.wantYaw - ride.yaw) * turn;
-		ride.pitch += (ride.wantPitch - ride.pitch) * turn;
-		if (!ride.drag && (ride.held -= dt) <= 0 && performance.now() - ride.movedAt < MOVING_MS) {
-			const back = 1 - ease(LOOK_BACK);
-			ride.lookYaw = wrapAngle(ride.lookYaw) * back;
-			ride.lookPitch *= back;
-		}
-		const yaw = ride.yaw + ride.lookYaw;
-		const pitch = THREE.MathUtils.clamp(ride.pitch + ride.lookPitch, -MAX_PITCH, MAX_PITCH);
-		const look = new THREE.Vector3(
-			Math.sin(yaw) * Math.cos(pitch),
-			Math.sin(pitch),
-			Math.cos(yaw) * Math.cos(pitch)
-		);
-		const cam = this.persp;
-		const was = { pos: cam.position.clone(), q: cam.quaternion.clone() };
-		cam.position.copy(ride.pos);
-		cam.lookAt(look.add(ride.pos));
-		return was.pos.distanceToSquared(cam.position) > 1e-10 || was.q.angleTo(cam.quaternion) > 1e-5;
 	}
 
 	private moveFly(dt: number) {
@@ -1008,7 +913,7 @@ export class Viewer {
 		if (this.flying) {
 			moved = this.moveFly(dt);
 		} else if (this.ride) {
-			moved = this.moveRide(this.ride, dt);
+			moved = this.ride.move(this.persp, dt);
 		} else {
 			moved = this.moveHeld(dt);
 			if (this.targetAnim) {
@@ -1051,9 +956,4 @@ export class Viewer {
 		if (this.points && this.gizmoShown) this.gizmo.render(r, this.camera, window.innerWidth);
 		this.events.onRender?.();
 	}
-}
-
-// An angle as the same turn between -pi and pi.
-function wrapAngle(a: number) {
-	return a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 }
