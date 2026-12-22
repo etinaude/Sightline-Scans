@@ -1,6 +1,7 @@
 """Tests for how the server hands out the built interface (web/build-editor).
 Run: scripts/test.sh -k web"""
 
+import errno
 import json
 import os
 import sys
@@ -122,6 +123,21 @@ def test_a_scans_path_file_goes_beside_it(site):
     cloud = app.job(job).files['f1']['path']
     with open(os.path.splitext(cloud)[0] + '.path.csv') as f:
         assert f.read() == 'time,x,y,z\n0.1,0,0,0\n'
+
+
+def test_an_upload_that_fails_leaves_nothing(site, monkeypatch):
+    app, _ = site
+    job = send(app, 'jobs', 'POST')[1]['id']
+    path = f'jobs/{job}/files/f1'
+    assert raw(app, 'PUT', path, {'Content-Length': 100, 'X-Label': 'map.pcd'}, b'cut short') == 400
+
+    def full(read, length, f):
+        f.write(read(length))
+        raise OSError(errno.ENOSPC, 'No space left on device')
+    monkeypatch.setattr(server.scaninfo, 'receive', full)
+    status, body = send(app, path, 'PUT', b'pcd', 'map.pcd')
+    assert status == 500 and 'No space left' in body['error']
+    assert app.job(job).files == {} and os.listdir(os.path.join(app.job(job).dir, 'inputs')) == []
 
 
 def test_files_wait_for_the_step_running(site):

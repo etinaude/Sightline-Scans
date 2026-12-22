@@ -1407,11 +1407,13 @@ class Handler(BaseHTTPRequestHandler):
             shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name)
-        with open(path, 'wb') as f:
-            left = scaninfo.receive(self.rfile.read, length, f)
-        if left:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise HttpError(400, f'{label}: upload interrupted')
+        try:
+            with open(path, 'wb') as f:
+                if scaninfo.receive(self.rfile.read, length, f):
+                    raise HttpError(400, f'{label}: upload interrupted')
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)  # else a full disk would stay full
+            raise
         with job.lock:
             job.files[fid] = {'label': label, 'path': path, 'size': length}
         return self._send(200, {'id': fid, 'label': label, 'size': length})
