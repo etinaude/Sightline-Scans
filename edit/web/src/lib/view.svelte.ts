@@ -100,7 +100,6 @@ class View {
 			this.viewer.setLeftInset(this.#leftInset);
 			this.viewer.setGizmo(this.#gizmo);
 			this.viewer.setHoldToMove(this.#holdToMove);
-			this.viewer.setHover(true); // the point under the cursor is always shown
 		} catch (err) {
 			console.error(err); // most likely no WebGL, which the page says; else this tells
 			this.unsupported = true;

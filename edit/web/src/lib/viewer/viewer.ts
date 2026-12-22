@@ -48,7 +48,7 @@ export type ViewerEventsT = {
 	onFollow?: (following: boolean) => void; // riding along the scanner's path
 	onError?: (title: string, text: string) => void;
 	onClick?: (hit: PickT | null) => void; // a click (not a drag) on the map
-	onHover?: (hit: PickT | null) => void; // while setHover(true)
+	onHover?: (hit: PickT | null) => void; // what the cursor is on now, once the camera is still
 	onRender?: () => void; // after each frame: the overlay follows
 	onRest?: () => void; // the camera stopped moving
 };
@@ -200,8 +200,7 @@ export class Viewer {
 	private readonly touches = new Set<number>(); // fingers on the screen, by pointer id
 	// A finger held down that may move the camera forward: since when, and whether it is yet.
 	private hold: { id: number; x: number; y: number; t: number; going: boolean } | null = null;
-	private hoverWanted = false;
-	private hoverStale = false;
+	private hoverStale = false; // the cursor or the camera moved since onHover was told
 
 	constructor(
 		private readonly canvas: HTMLCanvasElement,
@@ -301,7 +300,7 @@ export class Viewer {
 		});
 		this.listen(canvas, 'pointerleave', () => {
 			this.pointer = null;
-			if (this.hoverWanted) this.events.onHover?.(null);
+			this.events.onHover?.(null);
 		});
 		this.listen(
 			canvas,
@@ -916,12 +915,6 @@ export class Viewer {
 		else this.place('elevation', this.orbit.target.clone(), dir, height);
 	}
 
-	setHover(on: boolean) {
-		this.hoverWanted = on;
-		this.hoverStale = on;
-		if (!on) this.events.onHover?.(null);
-	}
-
 	// The point (or wall) drawn nearest the cursor at (clientX, clientY), honouring the cuts.
 	private pick(clientX: number, clientY: number): PickT | null {
 		if (!this.points || !this.frame) return null;
@@ -1299,7 +1292,7 @@ export class Viewer {
 			.getContext('2d')!
 			.drawImage(this.canvas, left, 0, out.width, out.height, 0, 0, out.width, out.height);
 		this.dirty = true;
-		return { canvas: out };
+		return out;
 	}
 
 	private tick(time: number) {
@@ -1332,8 +1325,7 @@ export class Viewer {
 		}
 		if (this.moving && !moved) this.events.onRest?.();
 		this.moving = moved;
-		// What's under the cursor, once the camera is still (at most once a frame).
-		if (this.hoverWanted && this.hoverStale && !moved && this.pointer) {
+		if (this.hoverStale && !moved && this.pointer) {
 			this.hoverStale = false;
 			this.events.onHover?.(this.pick(this.pointer.x, this.pointer.y));
 		}

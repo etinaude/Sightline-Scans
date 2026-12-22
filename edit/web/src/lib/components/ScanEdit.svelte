@@ -216,7 +216,7 @@
 	const pictureFromView = () =>
 		run('thumb', async (s) => {
 			if (!view.viewer) throw new Error('The scan isn’t showing yet.');
-			const { canvas } = view.viewer.capture();
+			const canvas = view.viewer.capture();
 			const pic = await picture(canvas, canvas.width, canvas.height, true);
 			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
