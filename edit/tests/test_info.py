@@ -228,7 +228,8 @@ def test_a_loose_cloud_keeps_its_info_beside_it(site, root, tmp_path):
 
     mine = send(site, f'library/{other}/info')[1]
     assert mine['info'] is None and mine['info_files'] == [] and mine['cave'] is None
-    found = {s['folder']: s for s in library.Library(str(root), str(tmp_path / 'c')).list()}
+    lib = library.Library(str(root), str(tmp_path / 'c'))
+    found = {s.rel: s.summary(lib.cache) for s in lib.refresh()}
     assert sorted(f for f in found if f.startswith('demo/')) == ['demo/my scan (1).pcd',
                                                                   'demo/other.pcd']
     assert found['demo/my scan (1).pcd']['cave'] == 'Xitu'
@@ -320,7 +321,8 @@ def test_a_loose_cloud_keeps_its_markers_beside_it(site, root, tmp_path):
                                         'my scan (1).pcd.markers.json', 'my scan (1).pcd.photos']
     assert f'my scan (1).pcd.photos/{name}' in (demo / 'my scan (1).pcd.markers.csv').read_text()
     assert send(site, f'library/{scan}/photos/{name}')[1] == ('image/webp', WEBP)
-    found = {s['folder']: s for s in library.Library(str(root), str(tmp_path / 'c')).list()}
+    lib = library.Library(str(root), str(tmp_path / 'c'))
+    found = {s.rel: s.summary(lib.cache) for s in lib.refresh()}
     assert found['demo/my scan (1).pcd']['markers'] == 1
 
 
