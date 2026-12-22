@@ -1,6 +1,6 @@
-# Sourced by scan.sh and setup.sh, before set -u: the lidar's network, and running and stopping a
-# recording, on top of the ROS environment (scripts/ros.sh). Set any LIVOX_* variable in
-# ~/.config/cave-mapping/config, or in the environment for one run, e.g.
+# Sourced, after log.sh, by scan.sh and setup.sh, before set -u: the lidar's network, and running
+# and stopping a recording, on top of the ROS environment (scripts/ros.sh). Set any LIVOX_* variable
+# in ~/.config/cave-mapping/config, or in the environment for one run, e.g.
 # LIVOX_IFACE=enx00e04c680001 for a USB adapter. Without LIVOX_IFACE (or with it empty), the
 # lidar's port is the wired one with a link (machine_lidar_iface).
 source "$(dirname "${BASH_SOURCE[0]}")/../scripts/ros.sh"

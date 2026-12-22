@@ -1,14 +1,14 @@
-# Sourced by the scripts that run ROS (scan/ and process/), before set -u: ROS's setup files aren't
-# -u safe. ROS 2 Jazzy, this computer's settings (machine.sh), the log helpers, and the Livox
-# software under ~/livox.
+# Sourced, after log.sh, by the scripts that run ROS (scan/ and process/), before set -u: ROS's setup
+# files aren't -u safe. ROS 2 Jazzy, this computer's settings (machine.sh), and the Livox software
+# under ~/livox.
 
 # ROS 2 Jazzy with the system python: the PlatformIO venv and conda env lack numpy and catkin_pkg,
 # which rosidl needs, and CMake's FindPython prefers an active venv or conda env over PATH.
 unset VIRTUAL_ENV CONDA_PREFIX
 export PATH="/usr/bin:$PATH"
+[ -f /opt/ros/jazzy/setup.bash ] || die "ROS 2 Jazzy isn't installed: run ./install.sh first."
 source /opt/ros/jazzy/setup.bash
 source "$(dirname "${BASH_SOURCE[0]}")/machine.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/log.sh"
 cave_config_load
 
 LIVOX_HOME="${LIVOX_HOME:-$HOME/livox}"  # SDK, driver workspace, downloads, the venv

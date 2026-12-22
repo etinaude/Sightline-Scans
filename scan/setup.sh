@@ -6,6 +6,7 @@
 # Safe to re-run. install.sh runs it, and says what else to do.
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+source "$here/../scripts/log.sh"
 source "$here/livox.sh"  # not -u safe, so source before enabling it
 set -u
 

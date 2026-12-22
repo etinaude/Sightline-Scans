@@ -88,10 +88,10 @@ menu() {
 }
 
 cmd_scan() {
-  needs_install
   log_step "Scan"
   log_info "$(lidar_hint)"
   if [ $# -eq 0 ]; then
+    needs_install
     log_info "The session goes in $(hl "$maps/livox_<date>_<time>")"
     log_info "Hold the rig still for the first 10 s, then walk slowly. Ctrl-C stops and saves."
     printf '%sPress Enter to start, q to go back: %s' "$C_BOLD" "$C_RESET" >&2
@@ -190,13 +190,13 @@ choose_sessions() {
 }
 
 cmd_process() {
-  needs_install
   if [ $# -eq 0 ]; then
+    needs_install
     local chosen=()
     choose_sessions
     set -- "${chosen[@]}"
+    log_info "Processing: $(printf '%s ' "${@##*/}")"
   fi
-  log_info "Processing: $(printf '%s ' "${@##*/}")"
   exec "$root/process/process.sh" "$@"
 }
 

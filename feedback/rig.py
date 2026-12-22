@@ -73,6 +73,7 @@ REASONS = (
     ('No Ethernet link', 'LiDAR not connected'),
     ('No lidar found', 'LiDAR not found'),
     ('bind failed', 'LiDAR port busy'),
+    ("isn't installed", 'Software not installed'),
     ("isn't built", 'Software not installed'),
     ('Not authorized', 'Network not allowed'),
     ('activation failed', 'Network setup failed'),

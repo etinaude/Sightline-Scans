@@ -8,10 +8,7 @@
 # opens a bag cut off like that. The record button (feedback/rig.py) runs this too.
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-source "$here/livox.sh"  # not -u safe, so source before enabling it
-stay_awake "Recording a scan"
-livox_source_ws || exit 1
-set -u
+source "$here/../scripts/log.sh"
 
 LIDAR_IP="" OUT_DIR=""
 while [ $# -gt 0 ]; do
@@ -23,6 +20,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+source "$here/livox.sh"  # not -u safe, so source before enabling it
+livox_source_ws || exit 1
+set -u
+stay_awake "Recording a scan"
 OUT_DIR=${OUT_DIR:-${RIG_MAPS:-$HOME/cave_maps}/livox_$(date +%Y%m%d_%H%M%S)}
 [ ! -e "$OUT_DIR/bag" ] || die "$OUT_DIR/bag already exists: pick another folder with -o."
 

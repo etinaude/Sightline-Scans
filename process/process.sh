@@ -16,10 +16,7 @@
 set -eo pipefail
 shopt -s inherit_errexit  # map_session runs in $(...): a failed step there must stop it too
 here="$(cd "$(dirname "$0")" && pwd)"
-source "$here/../scripts/ros.sh"  # not -u safe, so source before enabling it
-stay_awake "Processing a scan"
-livox_source_ws || exit 1
-set -u
+source "$here/../scripts/log.sh"
 
 sessions=() out="" skip=8
 while [ $# -gt 0 ]; do
@@ -34,6 +31,11 @@ while [ $# -gt 0 ]; do
 done
 [ ${#sessions[@]} -gt 0 ] || die "Which session? (see $0 --help)"
 [[ $skip =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--skip needs seconds, not '$skip'."
+
+source "$here/../scripts/ros.sh"  # not -u safe, so source before enabling it
+livox_source_ws || exit 1
+set -u
+stay_awake "Processing a scan"
 
 venv_python="$(editor_venv)/bin/python"
 [ -x "$venv_python" ] || die "Closing loops needs the editor's Python: run ./install.sh (or edit/edit.sh --setup)."
