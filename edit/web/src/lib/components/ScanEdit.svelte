@@ -15,7 +15,7 @@
 	import { refreshShare } from '#lib/share.ts';
 	import type { TabIdT } from '#lib/tabs.ts';
 	import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
-	import { IMMUTABLE, uploaded, uploadFolder } from '#lib/upload.ts';
+	import { sendFile, uploadFolder } from '#lib/upload.ts';
 	import { view } from '#lib/view.svelte.ts';
 
 	let {
@@ -133,28 +133,26 @@
 		const { storage, st } = await fileStore();
 		const { db, fs } = await firebase();
 		const path = `${uploadFolder(scan.id)}/${name}`;
-		const ref = st.ref(storage, path);
-		const task = st.uploadBytesResumable(ref, blob, {
-			contentType,
-			cacheControl: IMMUTABLE,
-			// Downloads are saved under the scan's name; the picture is only ever shown.
-			contentDisposition: part === 'raw' ? disposition(scan.name, name) : undefined
-		});
-		uploadTask = task;
-		upload = { part, progress: 0 };
+		let file: CloudFileT;
 		try {
-			await uploaded(task, (sent) => upload && (upload.progress = sent / Math.max(1, blob.size)));
+			file = await sendFile(
+				path,
+				blob,
+				// Downloads are saved under the scan's name; the picture is only ever shown.
+				{
+					contentType,
+					contentDisposition: part === 'raw' ? disposition(scan.name, name) : undefined
+				},
+				(sent) => upload && (upload.progress = sent / Math.max(1, blob.size)),
+				(task) => {
+					uploadTask = task;
+					upload = { part, progress: 0 };
+				}
+			);
 		} finally {
 			uploadTask = null;
 			upload = null;
 		}
-		const file: CloudFileT = {
-			name,
-			size: blob.size,
-			contentType,
-			path,
-			url: await st.getDownloadURL(ref)
-		};
 		await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
 			[`files.${part}`]: file,
 			updatedAt: fs.serverTimestamp()
