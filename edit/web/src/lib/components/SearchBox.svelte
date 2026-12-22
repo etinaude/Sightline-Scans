@@ -1,12 +1,10 @@
 <script lang="ts">
 	// The Scans page's search: / goes to it from anywhere on the page, and Escape clears it.
+	import { typing } from '#lib/keys.ts';
 
 	let { value = $bindable() }: { value: string } = $props();
 
 	let input: HTMLInputElement;
-
-	const typing = (el: EventTarget | null) =>
-		el instanceof HTMLElement && el.matches('input:not([type=checkbox]), textarea, select');
 
 	function clear() {
 		value = '';
@@ -16,7 +14,7 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+		if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
 		e.preventDefault();
 		input.focus();
 		input.select();
