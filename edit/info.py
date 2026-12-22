@@ -45,6 +45,7 @@ import re
 import secrets
 import shutil
 import threading
+import time
 import unicodedata
 
 FILE = 'info.json'
@@ -70,6 +71,8 @@ MAX_MARKERS = 2000
 PHOTO_DIR = 'photos'         # the markers' photos
 MARKER_PHOTO = re.compile(r'^[A-Za-z0-9_-]{1,40}\.(webp|jpg)\Z')  # a name add_marker_photo gives
 MARKER_PHOTOS = 50           # photos on one marker, at most (web/src/lib/tools.svelte.ts's)
+_PART = re.compile(r'\..+\.[0-9a-f]{8}\.part\Z')  # a name _part gives
+PART_DEAD = 3600             # seconds since the last write to one: it's no longer being written
 
 
 class HttpError(Exception):
@@ -268,21 +271,37 @@ def _refused(folder, err):
 @contextlib.contextmanager
 def _changing(where):
     """Change files there: refused at once if its folder is read-only, then with the folder's
-    time kept and an OSError explained (_refused)."""
+    time kept and an OSError explained (_refused). Clears up after an editor that was killed."""
     if not os.access(where.dir, os.W_OK):
         raise _refused(where.dir, PermissionError(errno.EACCES, 'read-only'))
     with _FolderTimeKept(where.dir):
         try:
+            for folder in (where.dir, where.path(FILES), where.path(PHOTO_DIR)):
+                _remove_dead_parts(folder)
             yield
         except OSError as e:
             raise _refused(where.dir, e)
 
 
+def _part(path):
+    """The temporary file to write path to: beside it, so it can be renamed to it, and each with
+    a name of its own, so two writes at once can't tear it."""
+    folder, name = os.path.split(path)
+    return os.path.join(folder, f'.{name}.{secrets.token_hex(4)}.part')
+
+
+def _remove_dead_parts(folder):
+    """Remove the temporary files (_part) in folder that an editor was writing when it was killed."""
+    with contextlib.suppress(OSError):  # no such folder, or another request removed it first
+        for e in os.scandir(folder):
+            if (_PART.match(e.name) and e.is_file(follow_symlinks=False)
+                    and time.time() - e.stat().st_mtime > PART_DEAD):
+                os.remove(e.path)
+
+
 def write_whole(path, data):
-    """Write a file all at once: a temporary file beside it, then renamed over it. The temporary
-    file's name is its own, so two writes at once can't tear it."""
-    tmp = os.path.join(os.path.dirname(path),
-                       f'.{os.path.basename(path)}.{secrets.token_hex(4)}.part')
+    """Write a file all at once: to a temporary file, then renamed over it."""
+    tmp = _part(path)
     try:
         with open(tmp, 'wb') as f:
             f.write(data)
@@ -444,17 +463,20 @@ def write_file(where, name, length, read_chunk):
     check_file(where, name, length)
     files = where.path(FILES)
     with _changing(where):
-        tmp = os.path.join(files, f'.{name}.{secrets.token_hex(4)}.part')
+        path = os.path.join(files, name)
+        tmp = _part(path)
         try:
             os.makedirs(files, exist_ok=True)
             with open(tmp, 'wb') as f:
                 left = receive(read_chunk, length, f)
             if left:
                 raise HttpError(400, f'{name}: the upload stopped before the end')
-            os.replace(tmp, os.path.join(files, name))
+            os.replace(tmp, path)
         finally:
             with contextlib.suppress(OSError):
                 os.remove(tmp)
+            with contextlib.suppress(OSError):
+                os.rmdir(files)  # if it was made for this file, and it never came
 
 
 def remove_file(where, name):

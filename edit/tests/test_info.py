@@ -1,6 +1,6 @@
 """Tests for a scan's Info (the Info tab) and markers (the Publish tab): info.json, the entrance
-and cover photos, markers.json and the markers' photos in the scan's own folder, the one thing the editor
-writes there, through /api/library/{id}/info, /markers and /photos.
+and cover photos, markers.json and the markers' photos in the scan's own folder, the one thing the
+editor writes there, through /api/library/{id}/info, /markers and /photos.
 Run: scripts/test.sh -k info"""
 
 import json
@@ -8,6 +8,7 @@ import os
 import stat
 
 import numpy as np
+import pytest
 
 import info as scaninfo
 import library
@@ -450,6 +451,33 @@ def test_files_are_checked(root, monkeypatch):
     assert sorted(os.listdir(folder / 'attachments')) == ['a', 'b']
     assert not scaninfo.file_name('a/b') and not scaninfo.file_name('e\u0301')  # not NFC
     assert scaninfo.file_name('Cueva Pozu del Xitu – survey (2019).pdf')
+
+
+def test_a_first_file_cut_short_leaves_no_folder_for_it(root):
+    where = scaninfo.Place(root / 'big_room')
+    before = snapshot(root)
+    with pytest.raises(scaninfo.HttpError):
+        scaninfo.write_file(where, 'plan.pdf', 10, lambda n: b'')
+    assert snapshot(root) == before
+
+
+def test_what_a_killed_editor_was_writing_is_removed(root):
+    """At the next change to the scan's Info: a file being added is up to 500 MB. Not what
+    another tab is still sending, nor a file of the user's with a name like it."""
+    folder = root / 'big_room'
+    where = scaninfo.Place(folder)
+    scaninfo.write_file(where, 'plan.pdf', 1, lambda n: b'x')
+    files = folder / 'attachments'
+    left = [folder / '.info.json.0123abcd.part', files / '.survey.pdf.0123abcd.part']
+    kept = [files / '.photo.jpg.89abcdef.part', folder / 'map.part', folder / '.big.pcd.part']
+    for path in left + kept:
+        path.write_bytes(b'half')
+    for path in left + kept[1:]:
+        os.utime(path, (1, 1))
+    when = os.stat(folder).st_mtime_ns
+    scaninfo.write(where, INFO)
+    assert not any(path.exists() for path in left) and all(path.exists() for path in kept)
+    assert os.stat(folder).st_mtime_ns == when
 
 
 def test_files_in_a_read_only_folder(site, root):
