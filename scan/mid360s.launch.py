@@ -52,7 +52,7 @@ def _launch(context):
             'xfer_format': int(arg('xfer_format')),
             'multi_topic': 0,
             'data_src': 0,
-            'publish_freq': float(arg('publish_freq')),
+            'publish_freq': 10.0,  # Hz
             'output_data_type': 0,
             'frame_id': 'livox_frame',
             'user_config_path': config_path,
@@ -88,7 +88,6 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'xfer_format', default_value='0',
             description='0 = PointCloud2 (RViz/Foxglove), 1 = Livox CustomMsg (keeps point times, for SLAM)'),
-        DeclareLaunchArgument('publish_freq', default_value='10.0', description='Hz'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument(
             'record', default_value='false',
