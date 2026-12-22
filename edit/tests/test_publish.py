@@ -47,7 +47,7 @@ def prepare(tmp_path, xyz, intensity, source, labels=None, walls=None, spacing=5
     args = argparse.Namespace(cloud=cloud, out=out, walls=walls, label=labels, spacing=spacing,
                               raw_from=None)
     publish.run_prepare(args, progress.quiet)
-    return out, cloudio.read_cloud(cloud, with_source=True)
+    return out, cloudio.read_cloud(cloud)[:3]
 
 
 def read_small(path):

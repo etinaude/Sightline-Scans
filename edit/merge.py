@@ -146,16 +146,16 @@ def load(paths, labels, opts, log=progress.text):
             continue
         seen[digest] = label
         try:
-            xyz, intensity, _, times, route = cloudio.read_with_path(path, label, warn)
+            cloud = cloudio.read_cloud(path, label, warn)
         except cloudio.CloudError as e:
             raise MergeError(str(e)) from e
-        keep = cloudio.thin(xyz, opts.resolution)
-        scans.append(Scan(label, xyz[keep],
-                          None if intensity is None else intensity[keep], digest, len(xyz),
-                          time=None if route is None else times[keep], route=route))
-        log(f'  {len(xyz):,} points' + (f', {len(keep):,} after thinning to '
-                                         f'{opts.resolution * 100:g} cm' if opts.resolution else '')
-            + ('' if route is None else f'; its path: {route.end:.0f} s'))
+        n = len(cloud.xyz)
+        cloud = cloud.at(cloudio.thin(cloud.xyz, opts.resolution))
+        scans.append(Scan(label, cloud.xyz, cloud.intensity, digest, n, time=cloud.times,
+                          route=cloud.route))
+        log(f'  {n:,} points' + (f', {len(cloud.xyz):,} after thinning to '
+                                 f'{opts.resolution * 100:g} cm' if opts.resolution else '')
+            + (f'; its path: {cloud.route.end:.0f} s' if cloud.route is not None else ''))
     return scans, warnings
 
 

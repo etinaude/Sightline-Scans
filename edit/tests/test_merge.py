@@ -51,9 +51,9 @@ def test_pcd_and_ply_round_trip(tmp_path):
     for writer, name in ((cloudio.write_pcd, 'm.pcd'), (cloudio.write_ply, 'm.ply')):
         path = str(tmp_path / name)
         writer(path, xyz, intensity, source)
-        back, back_intensity = cloudio.read_cloud(path)
-        assert np.allclose(back, xyz, atol=1e-4)
-        assert np.allclose(back_intensity, intensity)
+        back = cloudio.read_cloud(path)
+        assert np.allclose(back.xyz, xyz, atol=1e-4)
+        assert np.allclose(back.intensity, intensity) and np.array_equal(back.source, source)
 
 
 @pytest.mark.slow
@@ -145,8 +145,8 @@ def test_command_line_writes_outputs_and_wont_overwrite(pieces, tmp_path):
         assert os.path.getsize(os.path.join(out, name)) > 0
     report = json.load(open(os.path.join(out, 'report.json')))
     assert [f['label'] for f in report['files']] == ['a.pcd', 'b.pcd']
-    xyz, intensity = cloudio.read_cloud(os.path.join(out, 'merged.pcd'))
-    assert len(xyz) == report['points'] and intensity.max() > 0
+    merged = cloudio.read_cloud(os.path.join(out, 'merged.pcd'))
+    assert len(merged.xyz) == report['points'] and merged.intensity.max() > 0
     with pytest.raises(SystemExit):
         main.main([pieces['a'][0], pieces['b'][0], '-o', out])
 

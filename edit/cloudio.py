@@ -4,6 +4,7 @@ import contextlib
 import errno
 import os
 import shutil
+from typing import NamedTuple
 
 import numpy as np
 
@@ -96,11 +97,26 @@ def running(pid):
     return True
 
 
-def read_cloud(path, label=None, with_source=False, with_time=False):
-    """Return (xyz float64 (N, 3), intensity float32 (N,) or None), without invalid points.
-    with_source adds an item: the `source` field of a merged map (uint8), or None. with_time
-    adds the last: when each point was scanned (float32 seconds, NaN if unknown), for a cloud
-    with a path file (track.py), from its `time` field or FAST-LIO's curvature; else None."""
+class Points(NamedTuple):
+    """A cloud's points, with None for what its file doesn't have."""
+    xyz: np.ndarray                 # float64 (N, 3), metres
+    intensity: np.ndarray | None    # float32 (N,)
+    source: np.ndarray | None       # uint8 (N,): which file of a merge each point came from
+    times: np.ndarray | None        # float32 (N,): when it was scanned (s), NaN if unknown
+    route: track.Path | None        # where the scanner went
+
+    def at(self, which):
+        """The points at `which` (a mask or indices), with the whole route."""
+        def pick(values):
+            return None if values is None else values[which]
+        return Points(self.xyz[which], pick(self.intensity), pick(self.source), pick(self.times),
+                      self.route)
+
+
+def read_cloud(path, label=None, warn=None):
+    """A file's Points, without the invalid ones. times (from the `time` field, or FAST-LIO's
+    curvature) and route (from the path file, track.py) are only given together: neither is of
+    use alone. warn(message): why the path file there is can't be read."""
     label = label or os.path.basename(path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in EXTENSIONS:
@@ -117,38 +133,23 @@ def read_cloud(path, label=None, with_source=False, with_time=False):
     if 'positions' not in pc.point or pc.point.positions.shape[0] == 0:
         raise CloudError(f'{label}: no points in it. It may be damaged, or not a point cloud.')
     xyz = pc.point.positions.numpy().astype(np.float64)
-    intensity = source = time = None
+    # Drivers write points with no return as (0, 0, 0).
+    valid = np.isfinite(xyz).all(1) & np.any(xyz != 0, axis=1)
+    intensity = source = times = None
     if 'intensity' in pc.point:
         intensity = pc.point['intensity'].numpy().reshape(-1).astype(np.float32)
-    if with_source and 'source' in pc.point:
+        valid &= np.isfinite(intensity)
+    if 'source' in pc.point:
         source = pc.point['source'].numpy().reshape(-1)
         source = np.clip(np.nan_to_num(source), 0, 255).astype(np.uint8)
-    if with_time and track.has_path(path):
+    if track.has_path(path):
         field = 'time' if 'time' in pc.point else 'curvature' if 'curvature' in pc.point else None
         if field:
-            time = pc.point[field].numpy().reshape(-1).astype(np.float32)
-    # Drivers write points with no return as (0, 0, 0).
-    keep = np.isfinite(xyz).all(1) & np.any(xyz != 0, axis=1)
-    if intensity is not None:
-        keep &= np.isfinite(intensity)
-        intensity = intensity[keep]
-    if source is not None:
-        source = source[keep]
-    if time is not None:
-        time = time[keep]
-    xyz = xyz[keep]
-    if len(xyz) == 0:
+            times = pc.point[field].numpy().reshape(-1).astype(np.float32)
+    if not valid.any():
         raise CloudError(f'{label}: none of its points are valid')
-    return (xyz, intensity) + ((source,) if with_source else ()) + ((time,) if with_time else ())
-
-
-def read_with_path(path, label=None, warn=None):
-    """A cloud and where the scanner went: (xyz, intensity, source, times, route), as read_cloud
-    and track.read give them, but with the last two None unless both are known. warn(message):
-    why the path file there is can't be read."""
-    xyz, intensity, source, times = read_cloud(path, label, with_source=True, with_time=True)
     route = None if times is None else track.read(path, warn)
-    return xyz, intensity, source, None if route is None else times, route
+    return Points(xyz, intensity, source, None if route is None else times, route).at(valid)
 
 
 def o3d():

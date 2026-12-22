@@ -225,7 +225,7 @@ def run_prepare(args, log):
     """Both copies of one saved scan, into args.out."""
     out = args.out
     log(f'Reading {os.path.basename(args.cloud)}', 0.02)
-    xyz, intensity, source, times, route = cloudio.read_with_path(args.cloud, warn=log)
+    xyz, intensity, source, times, route = cloudio.read_cloud(args.cloud, warn=log)
     n = len(xyz)
     log(f'Read {n:,} points', 0.2)
     labels = viewdata.scan_labels(args.cloud, args.label, source)

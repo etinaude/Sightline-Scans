@@ -39,15 +39,14 @@ def sessions(tmp_path_factory):
 
 def test_a_session_has_times_and_a_path(sessions, tmp_path):
     a = sessions['a']
-    xyz, _, times = cloudio.read_cloud(a['cloud'], with_time=True)
+    _, _, _, times, route = cloudio.read_cloud(a['cloud'])
     assert np.array_equal(times, a['times'].astype(np.float32))
-    route = track.read(a['cloud'])
     assert np.allclose(route.time, a['path_t'], atol=1e-4) and set(route.segment) == {0}
     assert np.allclose(route.xyz[0], CAVE.centre[15], atol=1e-3)  # 0.3 s at 0.5 m/s: 0.15 m in
     # Without its path file, the curvature field isn't taken for times.
     shutil.copy(a['cloud'], tmp_path / 'map.pcd')
-    assert cloudio.read_cloud(str(tmp_path / 'map.pcd'), with_time=True)[2] is None
-    assert track.read(str(tmp_path / 'map.pcd')) is None
+    alone = cloudio.read_cloud(str(tmp_path / 'map.pcd'))
+    assert alone.times is None and alone.route is None
 
 
 def test_path_files(tmp_path):
@@ -96,9 +95,9 @@ def test_written_clouds_keep_their_times(tmp_path):
     for name, writer in (('t.pcd', cloudio.write_pcd), ('t.ply', cloudio.write_ply)):
         cloud = str(tmp_path / name)
         writer(cloud, xyz, np.zeros(50, np.float32), np.zeros(50, np.uint8), times)
-        assert cloudio.read_cloud(cloud, with_time=True)[2] is None  # no path file yet
+        assert cloudio.read_cloud(cloud).times is None  # no path file yet
         track.write(cloud, track.Path(np.array([0.0]), np.zeros((1, 3)), np.zeros(1, np.int32)))
-        back = cloudio.read_cloud(cloud, with_source=True, with_time=True)[3]
+        back = cloudio.read_cloud(cloud).times
         assert np.array_equal(np.isnan(back), np.isnan(times))
         assert np.allclose(back[~np.isnan(back)], times[~np.isnan(times)])
         os.remove(track.file_for(cloud))
@@ -143,15 +142,14 @@ def test_merge_brings_the_paths(sessions, tmp_path):
 
     main.write_outputs(str(tmp_path), result, merge.Options())
     merged = str(tmp_path / 'merged.pcd')
-    xyz, _, times = cloudio.read_cloud(merged, with_time=True)
-    assert np.allclose(times, result.time) and len(xyz) == len(result.xyz)
-    assert len(track.read(merged)) == len(result.path)
+    back = cloudio.read_cloud(merged)
+    assert np.allclose(back.times, result.time) and len(back.xyz) == len(result.xyz)
+    assert len(back.route) == len(result.path)
 
 
 def test_the_view_has_the_path(sessions):
     a = sessions['a']
-    xyz, inten, times = cloudio.read_cloud(a['cloud'], with_time=True)
-    route = track.read(a['cloud'])
+    xyz, inten, _, times, route = cloudio.read_cloud(a['cloud'])
     header, data = viewdata.build(xyz, inten, None, ['map.pcd'], max_points=20_000, time=times,
                                   path=route)
     p = header['path']
@@ -180,7 +178,7 @@ def test_filled_times():
 def test_a_clean_up_and_level_keep_the_path(sessions, tmp_path, capsys):
     a = sessions['a']
     d = str(tmp_path)
-    xyz, inten, times = cloudio.read_cloud(a['cloud'], with_time=True)
+    xyz, inten, _, _, route = cloudio.read_cloud(a['cloud'])
     viewdata.write(f'{d}/view0', xyz, inten, None, ['map.pcd'])
 
     def run(args):
@@ -191,10 +189,9 @@ def test_a_clean_up_and_level_keep_the_path(sessions, tmp_path, capsys):
     run(['find', a['cloud'], f'{d}/f1', '--what', 'strays', '--view', f'{d}/view0'])
     run(['drop', a['cloud'], f'{d}/s1', '--found', f'{d}/f1', '--level', 'light',
          '--base-view', f'{d}/view0'])
-    kept, _, _, kept_times = cloudio.read_cloud(f'{d}/s1/points.pcd', with_source=True,
-                                                with_time=True)
-    assert len(kept_times) == len(kept) and np.all(np.diff(kept_times) >= 0)
-    assert len(track.read(f'{d}/s1/points.pcd')) == len(track.read(a['cloud']))
+    kept = cloudio.read_cloud(f'{d}/s1/points.pcd')
+    assert len(kept.times) == len(kept.xyz) and np.all(np.diff(kept.times) >= 0)
+    assert len(kept.route) == len(route)
     assert json.load(open(f'{d}/s1/view.json'))['path']['count'] > 0
 
     tilt = np.radians(10)
@@ -203,17 +200,17 @@ def test_a_clean_up_and_level_keep_the_path(sessions, tmp_path, capsys):
                 '--up', ','.join(map(str, up))])
     assert done['files'] == ['cave.pcd', 'cave.ply', 'cave.path.csv', 'report.json']
     rot = finish.level_rotation(up)
-    saved = track.read(f'{d}/final/cave.pcd')
-    assert np.allclose(saved.xyz, track.read(a['cloud']).xyz @ rot.T, atol=1e-3)
-    assert cloudio.read_cloud(f'{d}/final/cave.ply', with_time=True)[2] is not None
+    for name in ('cave.pcd', 'cave.ply'):
+        saved = cloudio.read_cloud(f'{d}/final/{name}')
+        assert np.allclose(saved.route.xyz, route.xyz @ rot.T, atol=1e-3)
+        assert np.array_equal(saved.times, kept.times)
 
 
 def test_a_cut_keeps_a_stretch_of_time_and_its_path(sessions, tmp_path, capsys):
     a = sessions['a']
     d = str(tmp_path)
-    xyz, inten, _ = cloudio.read_cloud(a['cloud'], with_time=True)
+    xyz, inten, _, _, route = cloudio.read_cloud(a['cloud'])
     viewdata.write(f'{d}/view0', xyz, inten, None, ['map.pcd'])
-    route = track.read(a['cloud'])
     t0, t1 = route.time.min(), route.time.max()
     for name, args, lo, hi in (('end', ['--to', '0.75'], t0, t0 + 0.75 * (t1 - t0)),
                                ('start', ['--from', '0.25'], t0 + 0.25 * (t1 - t0), t1)):
@@ -221,14 +218,12 @@ def test_a_cut_keeps_a_stretch_of_time_and_its_path(sessions, tmp_path, capsys):
                             '--json'] + args)
         info = json.loads(capsys.readouterr().out.splitlines()[-1])['done']
         assert code == 0 and info['by'] == 'time'
-        _, _, _, times = cloudio.read_cloud(f'{d}/{name}/points.pcd', with_source=True,
-                                            with_time=True)
+        _, _, _, times, kept = cloudio.read_cloud(f'{d}/{name}/points.pcd')
         slack = track.TIME_SLACK + 1e-4
         assert len(times) == info['kept'] and times.min() >= lo - slack
         assert times.max() <= hi + slack
         # About a quarter of the walk goes, and the path with it.
         assert 0.15 < info['removed'] / info['points'] < 0.35
-        kept = track.read(f'{d}/{name}/points.pcd')
         assert kept.time.min() >= lo - slack and kept.time.max() <= hi + slack
         assert json.load(open(f'{d}/{name}/view.json'))['path']['count'] > 0
     assert info['from_s'] == round(0.25 * (t1 - t0), 1) and info['to_s'] is None
@@ -237,17 +232,15 @@ def test_a_cut_keeps_a_stretch_of_time_and_its_path(sessions, tmp_path, capsys):
 def test_a_cut_at_both_ends_keeps_the_middle(sessions, tmp_path):
     a = sessions['a']
     d = str(tmp_path)
-    xyz, inten = cloudio.read_cloud(a['cloud'])
+    xyz, inten, _, _, route = cloudio.read_cloud(a['cloud'])
     viewdata.write(f'{d}/view0', xyz, inten, None, ['map.pcd'])
     assert finish.main(['cut', a['cloud'], f'{d}/mid', '--from', '0.25', '--to', '0.5',
                         '--base-view', f'{d}/view0']) == 0
-    route = track.read(a['cloud'])
     t0, length = route.time.min(), np.ptp(route.time)
     lo, hi = t0 + 0.25 * length - 0.01, t0 + 0.5 * length + 0.01
-    kept, _, times = cloudio.read_cloud(f'{d}/mid/points.pcd', with_time=True)
+    kept, _, _, times, kept_route = cloudio.read_cloud(f'{d}/mid/points.pcd')
     assert len(kept) == np.count_nonzero((a['times'] >= lo) & (a['times'] <= hi)) > 0
     assert times.min() >= lo and times.max() <= hi
-    kept_route = track.read(f'{d}/mid/points.pcd')
     assert len(kept_route) == np.count_nonzero((route.time >= lo) & (route.time <= hi)) > 0
 
 
@@ -270,6 +263,6 @@ def test_a_cut_to_where_the_path_has_no_rows_leaves_none(tmp_path):
 def test_a_cloud_without_a_path_is_as_before(tmp_path):
     cloud = str(tmp_path / 'plain.pcd')
     write_pcd(cloud, CAVE.sample(0, 3))
-    assert cloudio.read_cloud(cloud, with_time=True)[2] is None
+    assert cloudio.read_cloud(cloud).times is None
     scans, _ = merge.load([cloud], ['plain'], merge.Options())
     assert scans[0].route is None and scans[0].time is None

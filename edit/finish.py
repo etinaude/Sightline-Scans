@@ -303,18 +303,15 @@ def _within(x, y, polygon):
 
 
 def _write_stage(args, cloud, keep, info, log):
-    """A new stage of the map into args.out: the kept points of cloud (as cloudio.read_with_path
-    gives it) and its path as points.pcd, their view, and info with the counts added."""
-    xyz, intensity, source, times, path = cloud
-    n, kept = len(xyz), int(keep.sum())
+    """A new stage of the map into args.out: the kept points of cloud (cloudio.Points) and its
+    path as points.pcd, their view, and info with the counts added."""
+    n, kept = len(cloud.xyz), int(keep.sum())
     info.update(points=n, kept=kept, removed=n - kept)
     if kept < LEAST_LEFT:
         raise FinishError('That would leave almost nothing of the map.')
     log('Writing the map', 0.5)
     os.makedirs(args.out, exist_ok=True)
-    xyz = xyz[keep]
-    intensity, source, times = (None if values is None else values[keep]
-                                for values in (intensity, source, times))
+    xyz, intensity, source, times, path = cloud.at(keep)
     points = os.path.join(args.out, 'points.pcd')
     cloudio.write_pcd(points, xyz, intensity, source, times)
     if path is not None:
@@ -338,7 +335,7 @@ def _shown_points(directory, xyz):
 
 
 def run_find(args, log):
-    xyz, _, _, times, route = cloudio.read_with_path(args.map, warn=log)
+    xyz, _, _, times, route = cloudio.read_cloud(args.map, warn=log)
     log(f'Read {len(xyz):,} points', 0.05)
     infos = {}
     if args.what == 'strays':
@@ -364,11 +361,11 @@ def run_find(args, log):
 
 
 def run_drop(args, log):
-    cloud = cloudio.read_with_path(args.map, warn=log)
+    cloud = cloudio.read_cloud(args.map, warn=log)
     found = np.load(os.path.join(args.found, 'found.npy'))
     with open(os.path.join(args.found, 'found.json')) as f:
         kind = json.load(f)
-    if len(found) != len(cloud[0]):
+    if len(found) != len(cloud.xyz):
         raise FinishError('The map has changed since: look for them again.')
     if kind['what'] == 'strays':
         if args.level not in STRENGTHS:
@@ -385,8 +382,8 @@ def run_drop(args, log):
 
 
 def run_area(args, log):
-    cloud = cloudio.read_with_path(args.map, warn=log)
-    xyz, intensity = cloud[:2]
+    cloud = cloudio.read_cloud(args.map, warn=log)
+    xyz, intensity = cloud.xyz, cloud.intensity
     with open(args.outlines) as f:
         outlines = json.load(f)
     centre = _view_header(args.base_view)['centre']
@@ -402,13 +399,13 @@ def run_area(args, log):
 
 
 def run_cut(args, log):
-    *points, times, route = cloudio.read_with_path(args.map, warn=log)
-    keep, route, info = cut(len(points[0]), times, route, args.start, args.end)
-    return _write_stage(args, (*points, times, route), keep, info, log)
+    cloud = cloudio.read_cloud(args.map, warn=log)
+    keep, route, info = cut(len(cloud.xyz), cloud.times, cloud.route, args.start, args.end)
+    return _write_stage(args, cloud._replace(route=route), keep, info, log)
 
 
 def run_walls(args, log):
-    xyz, intensity, source = cloudio.read_cloud(args.map, with_source=True)
+    xyz, intensity, source, _, _ = cloudio.read_cloud(args.map)
     log(f'Read {len(xyz):,} points', 0.03)
     vertices, triangles, info = walls.make(xyz, args.detail, log)
     os.makedirs(args.out, exist_ok=True)
@@ -470,7 +467,7 @@ def run_save(args, log):
     dest = os.path.abspath(args.dest)
     if os.path.exists(dest) and (not os.path.isdir(dest) or os.listdir(dest)):
         raise FinishError(f'{dest} already exists; choose another name.')
-    xyz, intensity, source, times, route = cloudio.read_with_path(args.map, warn=log)
+    xyz, intensity, source, times, route = cloudio.read_cloud(args.map, warn=log)
     # Levelled: everything turned about the map's origin (the start), so up is +z.
     rot = level_rotation(args.up) if args.up else None
     if rot is not None:

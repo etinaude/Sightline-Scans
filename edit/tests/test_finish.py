@@ -106,7 +106,7 @@ def test_steps_strays_walls_save(mapdir, capsys):
                     f'{d}/view0'], capsys)
     assert code == 0
     found = np.fromfile(f'{d}/f1/found.bin', np.uint8)
-    whole, _ = cloudio.read_cloud(f'{d}/merged.pcd')
+    whole = cloudio.read_cloud(f'{d}/merged.pcd').xyz
     for i, strength in enumerate(finish.STRENGTHS):
         assert np.array_equal(found >> i & 1 == 0, finish.trim(whole, strength)[0])
     code, ev = run(['drop', f'{d}/merged.pcd', f'{d}/s1', '--found', f'{d}/f1', '--level',
@@ -114,8 +114,8 @@ def test_steps_strays_walls_save(mapdir, capsys):
     assert code == 0
     info = ev[-1]['done']
     assert info['strength'] == 'normal' and info['removed'] == np.count_nonzero(found & 2) > 0
-    xyz, inten, src = cloudio.read_cloud(f'{d}/s1/points.pcd', with_source=True)
-    assert len(xyz) == info['kept'] and set(src.tolist()) == {0, 1} and inten.any()
+    left = cloudio.read_cloud(f'{d}/s1/points.pcd')
+    assert len(left.xyz) == info['kept'] and set(left.source) == {0, 1} and left.intensity.any()
     view = json.load(open(f'{d}/s1/view.json'))
     assert view['centre'] == json.load(open(f'{d}/view0/view.json'))['centre']
     assert view['total'] == info['kept']
@@ -135,8 +135,8 @@ def test_steps_strays_walls_save(mapdir, capsys):
     assert code == 0
     files = ev[-1]['done']['files']
     assert files == ['cave.pcd', 'cave.ply', 'cave_walls.ply', 'cave_walls.obj', 'report.json']
-    saved, _, src = cloudio.read_cloud(f'{d}/final/cave.pcd', with_source=True)
-    assert len(saved) == info['kept'] and set(src.tolist()) == {0, 1}
+    saved = cloudio.read_cloud(f'{d}/final/cave.pcd')
+    assert len(saved.xyz) == info['kept'] and set(saved.source) == {0, 1}
     m = cloudio.o3d().io.read_triangle_mesh(f'{d}/final/cave_walls.ply')
     assert len(m.triangles) == w['triangles'] and m.has_vertex_colors()
     obj = open(f'{d}/final/cave_walls.obj').read().splitlines()
@@ -223,7 +223,7 @@ def test_an_area_leaves_what_the_intensity_bar_hid(tmp_path):
         json.dump([{**LEFT_HALF, 'shades': [0.5, 0.8]}], f)
     assert finish.main(['area', f'{d}/map.pcd', f'{d}/out', '--outlines', f'{d}/lines.json',
                         '--view', f'{d}/view', '--base-view', f'{d}/view']) == 0
-    left = cloudio.read_cloud(f'{d}/out/points.pcd')[0]
+    left = cloudio.read_cloud(f'{d}/out/points.pcd').xyz
     gone = cloudio.knn(left, xyz[shown], 1)[1][:, 0] > 0
     assert np.array_equal(gone, (xyz[shown, 0] < 0) & (shade >= 0.5) & (shade <= 0.8))
 
@@ -252,8 +252,8 @@ def test_save_levelled_with_markers(mapdir, capsys):
     assert code == 0
     assert ev[-1]['done']['files'] == ['cave.pcd', 'cave.ply', 'markers.json', 'markers.csv',
                                        'report.json']
-    before = cloudio.read_cloud(f'{d}/merged.pcd')[0]
-    after = cloudio.read_cloud(f'{d}/lev/cave.pcd')[0]
+    before = cloudio.read_cloud(f'{d}/merged.pcd').xyz
+    after = cloudio.read_cloud(f'{d}/lev/cave.pcd').xyz
     rot = finish.level_rotation(up)
     assert np.allclose(after, before @ rot.T, atol=1e-3)
     report = json.load(open(f'{d}/lev/report.json'))
