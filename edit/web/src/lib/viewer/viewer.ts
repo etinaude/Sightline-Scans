@@ -13,7 +13,7 @@ import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/ty
 import { Frame, vec, type LevelT, type Vec3T } from './coords';
 import { simplify, type OutlineT } from './area';
 import { readMesh, readView } from './bins';
-import { EDL_FRAGMENT, EDL_VERTEX } from './edl';
+import { Edl } from './edl';
 import { Gizmo } from './gizmo';
 import { segmentsTo } from './route';
 import {
@@ -160,11 +160,8 @@ export class Viewer {
 	private readonly pickTarget: THREE.WebGLRenderTarget | null; // null: no float targets
 	private readonly pickBuffer = new Float32Array(PICK * PICK * 4);
 	private readonly gizmo = new Gizmo();
-	private readonly edlMaterial: THREE.ShaderMaterial;
-	private readonly quadScene = new THREE.Scene();
-	private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+	private readonly edl = new Edl();
 	private readonly listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
-	private rt: THREE.WebGLRenderTarget | null = null; // made by resize()
 	private readonly size = new THREE.Vector2(); // drawing buffer
 	private shift = 0; // CSS px the picture is moved by, to centre it beside the panel
 
@@ -249,24 +246,6 @@ export class Viewer {
 					magFilter: THREE.NearestFilter
 				})
 			: null;
-
-		this.edlMaterial = new THREE.ShaderMaterial({
-			uniforms: {
-				tColor: { value: null },
-				tDepth: { value: null },
-				uSize: { value: new THREE.Vector2(1, 1) },
-				cameraNear: { value: this.persp.near },
-				cameraFar: { value: this.persp.far },
-				uOrtho: { value: 0 }
-			},
-			vertexShader: EDL_VERTEX,
-			fragmentShader: EDL_FRAGMENT,
-			// It passes the map's depth on, so the path drawn after it is hidden behind walls.
-			depthTest: true,
-			depthFunc: THREE.AlwaysDepth,
-			depthWrite: true
-		});
-		this.quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.edlMaterial));
 
 		this.listen(window, 'resize', () => this.resize());
 		this.listen(canvas, 'dblclick', (e) => this.centreOn(e as MouseEvent));
@@ -355,12 +334,10 @@ export class Viewer {
 		this.clearMesh();
 		this.setRoute(null);
 		if (this.points) disposeObject(this.points);
-		this.rt?.depthTexture?.dispose();
-		this.rt?.dispose();
 		this.pickTarget?.dispose();
 		this.pickPoints.dispose();
 		this.pickWalls.dispose();
-		this.edlMaterial.dispose();
+		this.edl.dispose();
 		this.gizmo.dispose();
 		disposeShared(this.u);
 		this.renderer.dispose();
@@ -389,16 +366,7 @@ export class Viewer {
 		if (this.route)
 			this.route.rig.material.uniforms.uSize.value = RIG_SIZE * this.renderer.getPixelRatio();
 		this.renderer.getDrawingBufferSize(this.size);
-		// A new target rather than setSize(): its depth texture would keep the old size.
-		if (this.rt) {
-			this.rt.depthTexture?.dispose();
-			this.rt.dispose();
-		}
-		this.rt = new THREE.WebGLRenderTarget(this.size.x, this.size.y);
-		this.rt.depthTexture = new THREE.DepthTexture(this.size.x, this.size.y);
-		this.edlMaterial.uniforms.tColor.value = this.rt.texture;
-		this.edlMaterial.uniforms.tDepth.value = this.rt.depthTexture;
-		this.edlMaterial.uniforms.uSize.value.copy(this.size);
+		this.edl.resize(this.size);
 		this.fitCameras();
 	}
 
@@ -1339,20 +1307,8 @@ export class Viewer {
 			this.camera === this.ortho
 				? ((this.size.y * this.ortho.zoom) / (this.ortho.top - this.ortho.bottom)) * LOOK
 				: this.size.y * 0.5;
-		if (!this.points || !this.rt) {
-			r.setRenderTarget(null);
-			r.render(this.scene, this.camera);
-		} else {
-			r.setRenderTarget(this.rt);
-			r.render(this.scene, this.camera);
-			r.setRenderTarget(null);
-			// Read now: a new map changes the near and far planes without the camera changing.
-			const edl = this.edlMaterial.uniforms;
-			edl.uOrtho.value = this.u.uOrtho.value;
-			edl.cameraNear.value = this.camera.near;
-			edl.cameraFar.value = this.camera.far;
-			r.render(this.quadScene, this.quadCamera);
-		}
+		if (this.points) this.edl.render(r, this.scene, this.camera);
+		else r.render(this.scene, this.camera);
 		if (this.route && this.routeShown) {
 			// Riding along, the camera is where the dot would be.
 			this.route.rig.visible = this.rigShown && !this.ride;
