@@ -115,7 +115,7 @@ def edl(zbuf, strength=5.0):
 
 
 def render(cam, layers):
-    """layers: (points, colours, radius, lit); later layers are drawn with the same depth test."""
+    """layers: (points, colours, radius, use_edl); they share one depth test."""
     w, h = W * SS, H * SS
     zbuf = np.full(w * h, np.inf)
     img = np.tile(BG, (w * h, 1))

@@ -42,7 +42,7 @@ jobs:
       - name: Test
         run: python -m pytest edit/tests process -m "not slow" -p no:cacheprovider
 
-      # The rig's button and display service, with a fake scan.sh: ~1 s.
+      # The rig's button and display service, with a fake scan.sh: ~5 s.
       - name: Test the rig service
         run: python -m unittest discover feedback
 
