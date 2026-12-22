@@ -28,8 +28,9 @@ OUT_DIR=${OUT_DIR:-${RIG_MAPS:-$HOME/cave_maps}/livox_$(date +%Y%m%d_%H%M%S)}
 
 livox_connect
 # The Livox CustomMsg format (xfer_format 1) keeps each point's time, which SLAM needs to undo the
-# rig's motion during a sweep.
-LIVOX_LAUNCH=(ros2 launch "$here/mid360s.launch.py" lidar_ip:="$LIDAR_IP"
+# rig's motion during a sweep. --noninteractive: launch passes Ctrl-C on to the driver and recorder
+# only then, and would otherwise judge by whether its stdin is a terminal.
+LIVOX_LAUNCH=(ros2 launch --noninteractive "$here/mid360s.launch.py" lidar_ip:="$LIDAR_IP"
   host_ip:="$LIVOX_HOST_IP" out_dir:="$OUT_DIR" xfer_format:=1 rviz:=false record:=true)
 
 log_step "Recording to $(hl "$OUT_DIR/bag")"
@@ -52,3 +53,5 @@ if [ -f "$OUT_DIR/bag/metadata.yaml" ]; then
 else
   die "No bag was written."
 fi
+# Nobody asked it to stop: the driver or the recorder died, and the launch stopped the other.
+$LIVOX_STOPPING || die "The recording stopped by itself (see above)."

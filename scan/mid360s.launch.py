@@ -16,7 +16,7 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -40,6 +40,9 @@ def _launch(context):
     with open(config_path, 'w') as f:
         json.dump(cfg, f, indent=2)
 
+    # Either the driver or the recorder ending ends the other (launch waits for both otherwise), so
+    # a recorder that dies doesn't leave the lidar streaming, nor a driver that dies an empty bag
+    # open, and scan.sh gets to say why.
     actions = [Node(
         package='livox_ros_driver2',
         executable='livox_ros_driver2_node',
@@ -57,6 +60,7 @@ def _launch(context):
         # The driver ignores SIGINT/SIGTERM, so don't make Ctrl-C wait 15 s before SIGKILL.
         sigterm_timeout='1',
         sigkill_timeout='1',
+        on_exit=Shutdown(),
     )]
 
     rviz_config = os.path.join(driver_share, 'config', 'display_point_cloud_ROS2.rviz')
@@ -71,6 +75,7 @@ def _launch(context):
             cmd=['ros2', 'bag', 'record', '-s', 'mcap', '-o', os.path.join(out_dir, 'bag'),
                  '--topics', '/livox/lidar', '/livox/imu'],
             output='screen',
+            on_exit=Shutdown(),
         ))
     return actions
 
