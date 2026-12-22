@@ -60,7 +60,8 @@ class Cloud {
 	// The slug to store for a scan the owner publishes (id null: a new one) or updates under this
 	// name, unique among all the scans, hidden ones too.
 	async newSlug(id: string | null, name: string): Promise<string> {
-		await this.readAsOwner();
+		// The list as a visitor reads it lacks the hidden scans.
+		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
 		if (this.error) throw new Error(this.error);
 		return chooseSlug(id, name, this.scans.map(sluggable));
 	}
@@ -74,12 +75,7 @@ class Cloud {
 		});
 	}
 
-	// Read the list again unless it's the owner's as it stands: one read as a visitor, or not read,
-	// lacks the hidden scans. `error` says if it failed.
-	async readAsOwner() {
-		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
-	}
-
+	// Read the list again; `error` says if that failed.
 	async refresh() {
 		try {
 			const { db, fs } = await firebase();
@@ -151,7 +147,8 @@ class Cloud {
 		this.scans = this.scans.map((s) => (s.id === id ? { ...s, ...change(s) } : s));
 	}
 
-	// A scan as its document now is, in place of the one listed.
+	// A scan as its document now is, in place of the one listed: what's published next starts from
+	// the list.
 	put(scan: CloudScanT) {
 		this.scans = this.scans.map((s) => (s.id === scan.id ? scan : s));
 	}

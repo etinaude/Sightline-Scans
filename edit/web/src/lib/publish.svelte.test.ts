@@ -1,0 +1,174 @@
+import { beforeEach, expect, test } from 'bun:test';
+import { online } from '../test-firebase.ts';
+import { account } from './account.svelte.ts';
+import { cloud } from './cloud.svelte.ts';
+import { emptyInfo } from './info.ts';
+import { publisher, type FormT } from './publish.svelte.ts';
+import type { CloudScanT, ManifestT, RecordingT, ScanDetailT } from './types/types.ts';
+
+const copy = (name: string, size: number) => ({
+	name,
+	size,
+	contentType: 'application/octet-stream',
+	md5: `${name}-${size}`
+});
+const manifest = {
+	format: 2,
+	spacing: 5,
+	points: 100,
+	smallPoints: 10,
+	view: { total: 100, shown: 10, labels: ['one'] },
+	mesh: null,
+	files: {
+		thumb: copy('thumb.png', 10),
+		view: copy('view.bin.gz', 20),
+		mesh: null,
+		small: copy('small.laz', 30),
+		raw: copy('raw.laz', 40)
+	}
+} as unknown as ManifestT;
+
+const detail = {
+	id: 'local1',
+	kind: 'final',
+	name: 'Porth yr Ogof',
+	folder: 'final_1',
+	key: 'k1',
+	cave: 'Porth yr Ogof',
+	notes: null,
+	saved: '2026-12-05 14:03:12',
+	levelled: true,
+	report: null,
+	labels: ['one'],
+	markers_list: [{ name: 'Duck', p: [1, 2, 3], photos: ['a1.webp'] }],
+	marker_photos: [{ name: 'a1.webp', size: 3 }],
+	info: { ...emptyInfo(), photo: 'entrance.webp' },
+	info_photo: { name: 'entrance.webp', size: 5, modified: 1 },
+	info_cover: null,
+	info_files: [{ name: 'Survey.pdf', size: 7, modified: 1 }]
+} as unknown as ScanDetailT;
+
+const form: FormT = { labels: ['one'], public: true, startView: null, recordings: [] };
+
+const recording: RecordingT = {
+	id: '1765000000000000000',
+	name: 'trip1',
+	folder: 'trip1',
+	duration_s: 60,
+	files: [{ name: 'a.mcap', size: 100 }]
+};
+
+// The local server: the scan's copies made already as `made` says, its files, and its recording
+// compressed to 50 bytes. `reading` is called as each file is asked for, and may wait.
+const local = { made: manifest, reading: async (_file: string) => {} };
+
+globalThis.fetch = (async (url: string, req?: RequestInit) => {
+	const path = url.replace(/^\/api\//, '').replace(/\?.*/, '');
+	const bytes = (n: number) => new Response(new Uint8Array(n));
+	if (path === `recordings/${recording.id}`)
+		return Response.json({
+			state: 'done',
+			manifest: { format: 2, files: [copy('metadata.yaml', 10), copy('a.mcap.zst', 40)] }
+		});
+	if (path === 'library/local1/publish')
+		return Response.json({ state: 'done', manifest: local.made });
+	const name = decodeURIComponent(path.split('/').pop()!);
+	await local.reading(name);
+	const copied = Object.values(local.made.files).find((f) => f?.name === name);
+	return bytes(
+		copied?.size ??
+			{ photo: 5, 'Survey.pdf': 7, 'a1.webp': 3, 'metadata.yaml': 10, 'a.mcap.zst': 40 }[name]!
+	);
+}) as typeof fetch;
+
+beforeEach(async () => {
+	online.reset();
+	local.made = manifest;
+	local.reading = async () => {};
+	account.owner = true;
+	await cloud.refresh();
+	await publisher.prepare('local1', 7.5); // another spacing: nothing left of the test before
+	await publisher.prepare('local1', 5);
+	online.log = [];
+});
+
+const doc = () => [...online.docs.values()][0] as unknown as CloudScanT;
+const sent = () => online.log.filter((l) => !l.startsWith('doc ')).map((p) => p.split('/').pop());
+const pathsIn = (d: CloudScanT) =>
+	[
+		...Object.values(d.files),
+		...(d.attachments ?? []),
+		...d.markers.flatMap((m) => m.photos ?? []),
+		...(d.recordings ?? []).flatMap((r) => r.files)
+	].flatMap((f) => (f ? [f.path] : []));
+
+test('a new scan: its files go up, small first, then its document', async () => {
+	await publisher.publish(detail, { ...form, recordings: [recording.id] }, false, [recording]);
+	expect(publisher).toMatchObject({ stage: 'done', error: null, slug: 'porth-yr-ogof' });
+	expect(sent()).toEqual([
+		'thumb.png',
+		'view.bin.gz',
+		'small.laz',
+		'raw.laz',
+		'entrance.webp',
+		'Survey.pdf',
+		'a1.webp',
+		'metadata.yaml',
+		'a.mcap.zst'
+	]);
+	expect(online.log.at(-1)).toBe(`doc ${publisher.published}`);
+	expect(publisher.sent).toBe(10 + 20 + 30 + 40 + 5 + 7 + 3 + 10 + 40);
+	expect(publisher.total).toBe(publisher.sent);
+	expect(doc()).toMatchObject({
+		name: 'Porth yr Ogof',
+		slug: 'porth-yr-ogof',
+		public: true,
+		points: 100,
+		savedAt: '2026-12-05 14:03:12',
+		source: { folder: 'final_1', kind: 'final', key: 'k1' },
+		recordings: [{ id: recording.id, name: 'trip1', duration_s: 60 }]
+	});
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+});
+
+test('one that failed part way carries on: what was sent stays sent', async () => {
+	online.uploading = async (path) => {
+		if (path.endsWith('Survey.pdf')) throw new Error('No connection');
+	};
+	await publisher.publish(detail, form, false);
+	expect(publisher).toMatchObject({ stage: 'failed', error: 'No connection' });
+	expect(online.docs.size).toBe(0);
+	online.uploading = async () => {};
+	await publisher.publish(detail, form, false);
+	expect(publisher.stage).toBe('done');
+	expect(sent()).toHaveLength(7); // each once
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+});
+
+test('published again: only what changed goes up, and what it replaced is deleted', async () => {
+	await publisher.publish(detail, form, false);
+	await cloud.refresh();
+	const [id] = online.docs.keys();
+	online.log = [];
+	const files = { ...manifest.files, small: copy('small.laz', 31) };
+	local.made = { ...manifest, files };
+	await publisher.prepare('local1', 4);
+	await publisher.publish({ ...detail, info_files: [] }, { ...form, public: false }, false);
+	expect(sent()).toEqual(['small.laz']);
+	expect([...online.docs.keys()]).toEqual([id]);
+	expect(doc()).toMatchObject({ public: false, attachments: [], files: { small: { size: 31 } } });
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+});
+
+test('a file deleted online since the list was read is sent again', async () => {
+	await publisher.publish(detail, form, false);
+	await cloud.refresh();
+	const { raw } = doc().files;
+	online.files.delete(raw!.path); // as another tab, or the website, does
+	const [id, was] = [...online.docs][0];
+	online.docs.set(id, { ...was, files: { ...doc().files, raw: null } });
+	online.log = [];
+	await publisher.publish(detail, form, false);
+	expect(sent()).toEqual(['raw.laz']);
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+});

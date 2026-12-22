@@ -236,9 +236,10 @@ class Publisher {
 		try {
 			const { db, fs } = await firebase();
 			const { storage, st } = await fileStore();
-			// Which online scan is this one's, from the owner's list as it is now: without the hidden
-			// scans it would be published twice.
-			await cloud.readAsOwner();
+			// Which online scan is this one's, and its files, from the owner's list as it is now:
+			// without the hidden scans it would be published twice, and a file deleted since the list
+			// was read (in another tab, on the website) would be kept.
+			await cloud.refresh();
 			if (cloud.error) throw new Error(`Couldn't read the online library: ${cloud.error}`);
 			const existing = separate ? null : (cloud.fromSource(detail.folder) ?? null);
 			// A retry carries on with the new scan it started; never with one published before (once
