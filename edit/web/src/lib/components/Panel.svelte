@@ -180,6 +180,7 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	// A column: the header on top, what scrolls, and the footer at the bottom however short the
 	// rest is.
@@ -280,8 +281,7 @@
 		}
 
 		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 1px;
+			@include focus-ring(1px);
 		}
 	}
 
@@ -319,8 +319,7 @@
 			}
 
 			&:focus-visible {
-				outline: 2px solid $accent;
-				outline-offset: -2px;
+				@include focus-ring(-2px);
 			}
 		}
 
@@ -399,8 +398,7 @@
 		user-select: none;
 
 		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: -2px;
+			@include focus-ring(-2px);
 		}
 
 		.heading {
@@ -443,8 +441,7 @@
 		}
 
 		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 2px;
+			@include focus-ring;
 		}
 	}
 

@@ -137,10 +137,6 @@
 
 	.busy {
 		@include footer-busy;
-
-		:global(.hint) {
-			margin-top: 6px;
-		}
 	}
 
 	.said {

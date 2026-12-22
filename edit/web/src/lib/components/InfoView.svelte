@@ -112,8 +112,7 @@
 		border: 1px solid $line;
 
 		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 2px;
+			@include focus-ring;
 		}
 
 		img {

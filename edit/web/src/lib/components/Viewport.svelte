@@ -352,6 +352,12 @@
 		gap: 8px;
 		pointer-events: none;
 		z-index: 8;
+
+		// Clear of the back button on the left and the side bar on the right.
+		@include phone {
+			top: calc(16px + env(safe-area-inset-top));
+			right: 56px;
+		}
 	}
 
 	.chip,
@@ -369,14 +375,6 @@
 
 	.chip {
 		border-color: $warn;
-	}
-
-	// Clear of the back button on the left and the side bar on the right.
-	.top {
-		@include phone {
-			top: calc(16px + env(safe-area-inset-top));
-			right: 56px;
-		}
 	}
 
 	.toolbar {

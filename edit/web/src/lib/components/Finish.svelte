@@ -229,11 +229,6 @@
 		}
 	}
 
-	.step.save .hint {
-		margin: 6px 0 0;
-		font-size: 12.5px;
-	}
-
 	.cleaners {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);

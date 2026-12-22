@@ -57,7 +57,6 @@
 			max-width: 110px;
 			overflow: hidden;
 			text-overflow: ellipsis;
-			white-space: nowrap;
 		}
 	}
 

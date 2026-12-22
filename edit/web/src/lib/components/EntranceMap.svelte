@@ -207,9 +207,8 @@
 
 	.wrap {
 		position: relative;
-		// Its own stacking context, so Leaflet's layers stay under the panel's sticky tab bar.
+		// Leaflet's panes go up to z-index 1000: kept inside the map's own stacking context.
 		z-index: 0;
-		isolation: isolate;
 		border: 1px solid $line;
 		border-radius: $radius;
 		overflow: hidden;

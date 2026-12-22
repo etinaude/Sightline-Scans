@@ -78,7 +78,6 @@
 			overflow-wrap: anywhere;
 
 			&:hover {
-				color: $accent-l;
 				text-decoration: underline;
 			}
 		}
