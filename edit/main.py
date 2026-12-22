@@ -90,10 +90,9 @@ def summary(result):
     return '\n'.join(lines)
 
 
-def run_merge(args):
+def run_merge(args, log):
     """Merge (or, for one file, just load) args.files. Returns (result, out_dir, report)."""
     import merge
-    log = progress.logger(args.json)
     labels = args.label or labels_for(args.files)
     if len(labels) != len(args.files):
         raise SystemExit('internal error: one --label per file')
@@ -117,10 +116,15 @@ def run_merge(args):
     return result, out_dir, rep
 
 
+def merge_for_editor(args, log):
+    """run_merge as a step the server follows: what it needs to know of the result."""
+    result, out_dir, rep = run_merge(args, log)
+    return {'out_dir': out_dir, 'report': rep, 'labels': [s.label for s in result.scans],
+            'warnings': result.warnings}
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
-    # The editor cancels with SIGTERM: exit through the clean-up, as progress.run's steps do.
-    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
     if args.min_overlap < 0 or args.min_overlap > 100:
         raise SystemExit('--min-overlap is a percentage, 0-100')
     if args.voxel < 0 or args.resolution < 0:
@@ -128,15 +132,7 @@ def main(argv=None):
     import merge
 
     if args.json:
-        try:
-            result, out_dir, rep = run_merge(args)
-        except (merge.MergeError, OSError) as e:
-            print(json.dumps({'error': str(e)}), flush=True)
-            return 1
-        print(json.dumps({'done': {'out_dir': out_dir, 'report': rep,
-                                   'labels': [s.label for s in result.scans],
-                                   'warnings': result.warnings}}), flush=True)
-        return 0
+        return progress.run(merge_for_editor, args, (merge.MergeError, OSError))
 
     if not args.files:
         import server
@@ -145,8 +141,10 @@ def main(argv=None):
     if len(args.files) == 1:
         print('Only one file: nothing to merge. Open it in the editor instead.', file=sys.stderr)
         return 2
+    # Stopped with `kill`: exit through the clean-up, so no half-written map stays.
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
     try:
-        result, out_dir, rep = run_merge(args)
+        result, out_dir, rep = run_merge(args, progress.text)
     except (merge.MergeError, OSError) as e:
         print(f'\nCan\'t merge: {e}', file=sys.stderr)
         return 1

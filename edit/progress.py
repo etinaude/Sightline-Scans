@@ -25,10 +25,6 @@ def json_lines(msg, progress=None):
     print(json.dumps(event), flush=True)
 
 
-def logger(as_json):
-    return json_lines if as_json else text
-
-
 def run(step, args, errors, errors_to=None):
     """step(args, log) as a command's main, with --json (args.json) for the server: its result is
     a 'done' event, and an error of the `errors` types an 'error' event, or 'Error: ...' on
@@ -36,7 +32,7 @@ def run(step, args, errors, errors_to=None):
     # Cancelling sends SIGTERM: exit through the step's clean-up, so nothing half-written stays.
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
     try:
-        done = step(args, logger(args.json))
+        done = step(args, json_lines if args.json else text)
     except errors as e:
         if args.json:
             print(json.dumps({'error': str(e)}), flush=True)
