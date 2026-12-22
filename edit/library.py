@@ -283,7 +283,9 @@ class Library:
         self.scans = {}  # id -> Scan, from the latest listing
         self.lock = threading.Lock()
 
-    def _inside(self, path):
+    def inside(self, path):
+        """Whether path, links followed, is in out_root: a link in a scan's folder mustn't
+        serve a file from elsewhere."""
         return os.path.realpath(path).startswith(self.root + os.sep)
 
     def refresh(self):
@@ -295,7 +297,7 @@ class Library:
         except OSError:
             top = []
         for entry in top:
-            if entry.name.startswith('.') or not entry.is_dir() or not self._inside(entry.path):
+            if entry.name.startswith('.') or not entry.is_dir() or not self.inside(entry.path):
                 continue
             scans = classify(self.root, entry.path)
             if not scans:
@@ -304,10 +306,10 @@ class Library:
                 except OSError:
                     subs = []
                 for sub in subs:
-                    if (not sub.name.startswith('.') and sub.is_dir() and self._inside(sub.path)
+                    if (not sub.name.startswith('.') and sub.is_dir() and self.inside(sub.path)
                             and sub.name.split('.')[-1] != scaninfo.FILES):  # an Info's added files
                         scans += classify(self.root, sub.path)
-            found += [s for s in scans if not s.cloud or self._inside(s.cloud)]
+            found += [s for s in scans if not s.cloud or self.inside(s.cloud)]
         with self.lock:
             self.scans = {s.id: s for s in found}
         return found
@@ -346,12 +348,12 @@ class Library:
         if name not in {f['name'] for f in scan.files()}:
             return None
         path = os.path.join(scan.dir, name)
-        return path if self._inside(path) and os.path.isfile(path) else None
+        return path if self.inside(path) and os.path.isfile(path) else None
 
     def photo(self, scan, name):
         """One of its markers' photos, to show: its path, or None."""
         path = scaninfo.marker_photo(scaninfo.place(scan), name)
-        return path if path and self._inside(path) else None
+        return path if path and self.inside(path) else None
 
     def prune(self, keep=()):
         """Remove the least recently opened view caches past CACHE_LIMIT."""

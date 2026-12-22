@@ -1316,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
             key = rest[0] if len(rest) == 1 and rest[0] in scaninfo.PHOTO_STEMS else None
             if key and get:
                 path = None if why else scaninfo.photo_path(where, key)
-                if path is None:
+                if path is None or not self.app.library.inside(path):
                     raise HttpError(404, 'No photo')
                 return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]])
             if key and self.command == 'PUT':
@@ -1342,7 +1342,7 @@ class Handler(BaseHTTPRequestHandler):
         """One of the files added to the Info: downloaded, added (or replaced), or taken away."""
         if self.command in ('GET', 'HEAD'):
             path = None if why else scaninfo.file_path(where, name)
-            if path is None:
+            if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No such file')
             return self._send_file(path, 'application/octet-stream',
                                    [('Content-Disposition', _attachment(name))])

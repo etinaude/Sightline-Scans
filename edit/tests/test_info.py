@@ -130,6 +130,22 @@ def test_the_entrance_photo(site, root):
     assert scans['Migovec/trip4']['modified'] == modified  # still dated as recorded
 
 
+def test_info_serves_nothing_from_outside_out_root(site, root, tmp_path):
+    """A link in a scan's folder (put there by hand, or a folder copied with its links) to a
+    file elsewhere."""
+    secret = tmp_path / 'secret.jpg'
+    secret.write_bytes(JPEG)
+    folder = root / 'Migovec' / 'trip4'
+    scan = sid('Migovec/trip4')
+    assert send(site, f'library/{scan}/info/photo', 'PUT', raw=JPEG)[0] == 200
+    (folder / 'entrance.jpg').unlink()
+    (folder / 'entrance.jpg').symlink_to(secret)
+    (folder / scaninfo.FILES).mkdir()
+    (folder / scaninfo.FILES / 'plan.jpg').symlink_to(secret)
+    assert send(site, f'library/{scan}/info/photo')[0] == 404
+    assert send(site, f'library/{scan}/info/files/plan.jpg')[0] == 404
+
+
 def test_the_cover_photo_is_kept_apart_from_the_entrance_photo(site, root):
     folder = root / 'Migovec' / 'trip4'
     scan = sid('Migovec/trip4')
