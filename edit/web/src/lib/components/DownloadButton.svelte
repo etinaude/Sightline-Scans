@@ -37,7 +37,9 @@
 		!scan
 			? null
 			: EDITOR
-				? SITE && `${SITE}/scans/${cloud.slugOf(scan)}`
+				? SITE
+					? `${SITE}/scans/${cloud.slugOf(scan)}`
+					: null
 				: `${location.origin}/scans/${cloud.slugOf(scan)}`
 	);
 	let plan = $derived(scan ? zipPlan(scan, link) : null);
