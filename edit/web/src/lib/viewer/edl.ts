@@ -16,7 +16,6 @@ uniform sampler2D tDepth;
 uniform vec2 uSize;
 uniform float cameraNear;
 uniform float cameraFar;
-uniform float strength;
 uniform float uOrtho;
 varying vec2 vUv;
 
@@ -47,6 +46,6 @@ void main() {
             + response(depth, vec2(0.0, r)) + response(depth, vec2(0.0, -r))
             + response(depth, vec2(0.7 * r, 0.7 * r)) + response(depth, vec2(-0.7 * r, 0.7 * r))
             + response(depth, vec2(0.7 * r, -0.7 * r)) + response(depth, vec2(-0.7 * r, -0.7 * r));
-  float shade = exp(-sum / 8.0 * 300.0 * strength);
+  float shade = exp(-sum / 8.0 * 300.0);
   gl_FragColor = vec4(color.rgb * shade, 1.0);
 }`;

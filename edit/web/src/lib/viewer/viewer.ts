@@ -258,7 +258,6 @@ export class Viewer {
 				uSize: { value: new THREE.Vector2(1, 1) },
 				cameraNear: { value: this.persp.near },
 				cameraFar: { value: this.persp.far },
-				strength: { value: 1.0 },
 				uOrtho: { value: 0 }
 			},
 			vertexShader: EDL_VERTEX,
@@ -1282,31 +1281,18 @@ export class Viewer {
 		return true;
 	}
 
-	// The view as an image, `scale` times the screen's resolution, without the part under the
-	// panel.
-	capture(scale = 1) {
-		const ratio = this.renderer.getPixelRatio();
-		const max = this.renderer.capabilities.maxTextureSize;
-		scale = Math.min(scale, max / (window.innerWidth * ratio));
-		if (scale !== 1) {
-			this.renderer.setPixelRatio(ratio * scale);
-			this.resize();
-		}
+	// The view as an image, without the part under the panel.
+	capture() {
 		this.render();
-		const k = this.renderer.getPixelRatio();
-		const left = Math.round(Math.max(0, -this.shift * 2) * k);
+		const left = Math.round(Math.max(0, -this.shift * 2) * this.renderer.getPixelRatio());
 		const out = document.createElement('canvas');
 		out.width = this.size.x - left;
 		out.height = this.size.y;
 		out
 			.getContext('2d')!
 			.drawImage(this.canvas, left, 0, out.width, out.height, 0, 0, out.width, out.height);
-		if (scale !== 1) {
-			this.renderer.setPixelRatio(ratio);
-			this.resize();
-		}
 		this.dirty = true;
-		return { canvas: out, pixelRatio: k, left: left / k };
+		return { canvas: out };
 	}
 
 	private tick(time: number) {

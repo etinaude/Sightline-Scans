@@ -105,4 +105,3 @@ export function turn(v: Vec3T, axis: THREE.Vector3, degrees: number): Vec3T {
 }
 
 export const formatLength = (m: number) => `${m.toFixed(2)} m`;
-export const formatPoint = (p: Vec3T) => p.map((v) => v.toFixed(2)).join(', ');
