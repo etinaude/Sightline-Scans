@@ -72,7 +72,8 @@ class RigTest(unittest.TestCase):
         self.fake = write_fake(root)
         self.maps = root / 'maps'
         for name, value in (('DATA_BYTES', 1 << 19), ('MEASURE_EVERY', 0.1), ('REPEAT', 0),
-                            ('log', lambda *a: None), ('on_sd_card', lambda path: False)):
+                            ('log', lambda *a: None), ('on_sd_card', lambda path: False),
+                            ('temperature', lambda: 47.5)):
             self.enterContext(mock.patch.object(rig, name, value))
         # The real one waits for everything this computer is writing, past run_until's timeout.
         self.sync = self.enterContext(mock.patch.object(os, 'sync'))
