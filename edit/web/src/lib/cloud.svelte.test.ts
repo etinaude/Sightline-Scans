@@ -60,3 +60,18 @@ test('a download given up on stops', async () => {
 	await expect(download).rejects.toThrow();
 	await stopped;
 });
+
+test('a scan from before slugs is found, though the list could not be read before', async () => {
+	account.owner = false;
+	online.docs.clear();
+	await cloud.refresh();
+	online.docs.set('a', scan('Shown', true)); // published since
+	online.listing = async () => {
+		throw new Error('No connection');
+	};
+	await cloud.refresh();
+	expect(cloud.error).not.toBeNull();
+	online.listing = async () => {};
+	expect((await cloud.find('shown'))?.id).toBe('a');
+	expect(cloud.error).toBeNull();
+});

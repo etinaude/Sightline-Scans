@@ -64,10 +64,14 @@ class Cloud {
 	// The slug to store for a scan the owner publishes (id null: a new one) or updates under this
 	// name, unique among all the scans, hidden ones too.
 	async newSlug(id: string | null, name: string): Promise<string> {
-		// The list as a visitor reads it lacks the hidden scans.
-		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
+		if (!this.#listed) await this.refresh();
 		if (this.error) throw new Error(this.error);
 		return chooseSlug(id, name, this.scans.map(sluggable));
+	}
+
+	// Whether the list was read, and as this person: a visitor's lacks the hidden scans.
+	get #listed() {
+		return this.loaded && !this.error && this.asOwner === account.owner;
 	}
 
 	// For a page that shows the list, as it starts: read once sign-in is known, again when the owner
@@ -131,8 +135,9 @@ class Cloud {
 		}
 	}
 
-	// Once a session: store the worked-out slug (only `slug` changes, not updatedAt) and make
-	// share.jpg for scans published before them; one the rules refuse keeps a computed slug.
+	// Once a session, for scans published before them: store the worked-out slug (only `slug`
+	// changes, not updatedAt) and make share.jpg, one at a time, as each takes a canvas and an
+	// upload.
 	async #backfill() {
 		const { db, fs } = await firebase();
 		for (const s of this.scans) {
@@ -140,16 +145,17 @@ class Cloud {
 			this.#backfilled.add(s.id);
 			if (!s.slug) {
 				const slug = this.slugOf(s);
-				fs.updateDoc(fs.doc(db, 'scans', s.id), { slug }).then(
-					() => this.#patch(s.id, () => ({ slug })),
-					() => {}
-				);
+				try {
+					await fs.updateDoc(fs.doc(db, 'scans', s.id), { slug });
+					this.#patch(s.id, () => ({ slug }));
+				} catch {
+					// The rules refuse it, say: the worked-out slug still does.
+				}
 			}
-			if (!s.files.share)
-				refreshShare(s).then(
-					({ files: { share } }) =>
-						share && this.#patch(s.id, (o) => ({ files: { ...o.files, share } }))
-				);
+			if (!s.files.share) {
+				const { share } = (await refreshShare(s)).files;
+				if (share) this.#patch(s.id, (o) => ({ files: { ...o.files, share } }));
+			}
 		}
 	}
 
@@ -186,7 +192,7 @@ class Cloud {
 			throw err;
 		});
 		if (byId?.slug) return byId;
-		if (!this.loaded || this.asOwner !== account.owner) await this.refresh();
+		if (!this.#listed) await this.refresh();
 		return this.scans.find((s) => this.slugOf(s) === key || s.id === key) ?? byId;
 	}
 
