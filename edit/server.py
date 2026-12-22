@@ -624,7 +624,7 @@ class App:
             raw = [f'--raw-from={raw}'] if raw else []
             tmp = f'{folder}.part{os.getpid()}'
             cmd = [sys.executable, os.path.join(HERE, 'publish.py'), 'prepare', '--json',
-                   f'--spacing={spacing}', f'--name={scan.name()}', *_scan_args(scan), *raw,
+                   f'--spacing={spacing}', *_scan_args(scan), *raw,
                    '--', scan.cloud, tmp]
             build = Build(key, cmd, tmp, folder, 0, 'publish', 'manifest.json')
             self._queue(build)

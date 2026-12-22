@@ -39,13 +39,13 @@ def tunnel(n, seed=0, offset=(1000.0, 2000.0, 300.0), scans=3):
     return xyz, intensity, source
 
 
-def prepare(tmp_path, xyz, intensity, source, labels=None, walls=None, spacing=5, name='cave'):
+def prepare(tmp_path, xyz, intensity, source, labels=None, walls=None, spacing=5):
     """publish.py prepare on a PCD of these points; (out folder, the points as read back)."""
     cloud = str(tmp_path / 'in.pcd')
     cloudio.write_pcd(cloud, xyz, intensity, source)
     out = str(tmp_path / 'out')
     args = argparse.Namespace(cloud=cloud, out=out, walls=walls, label=labels, spacing=spacing,
-                              name=name, raw_from=None)
+                              raw_from=None)
     publish.run_prepare(args, progress.quiet)
     return out, cloudio.read_cloud(cloud, with_source=True)
 
@@ -64,7 +64,7 @@ def test_raw_laz_keeps_every_point(tmp_path):
     import laspy
     xyz, intensity, source = tunnel(20_000)
     out, (xyz, intensity, source) = prepare(tmp_path, xyz, intensity, source,
-                                            labels=['a', 'b', 'c'], name='Big room')
+                                            labels=['a', 'b', 'c'])
     las = laspy.read(os.path.join(out, 'raw.laz'))
     assert str(las.header.version) == '1.4' and las.header.point_format.id == 6
     assert las.header.point_count == len(xyz)
@@ -76,8 +76,7 @@ def test_raw_laz_keeps_every_point(tmp_path):
     assert np.array_equal(np.asarray(las.intensity_f), intensity)  # exactly
     assert np.array_equal(np.asarray(las.intensity), np.round(intensity).astype(np.uint16))
     vlr = next(v for v in las.header.vlrs if v.user_id == 'cave-mapping' and v.record_id == 1)
-    assert json.loads(vlr.record_data.decode('utf-8')) == {'name': 'Big room',
-                                                           'labels': ['a', 'b', 'c']}
+    assert json.loads(vlr.record_data) == {'labels': ['a', 'b', 'c']}
 
 
 def test_raw_laz_without_intensity_or_source(tmp_path):
@@ -87,12 +86,12 @@ def test_raw_laz_without_intensity_or_source(tmp_path):
     o3d = cloudio.o3d()
     o3d.io.write_point_cloud(cloud, o3d.geometry.PointCloud(o3d.utility.Vector3dVector(xyz)))
     args = argparse.Namespace(cloud=cloud, out=str(tmp_path / 'out'), walls=None, label=None,
-                              spacing=1, name=None, raw_from=None)
+                              spacing=1, raw_from=None)
     publish.run_prepare(args, progress.quiet)
     las = laspy.read(str(tmp_path / 'out' / 'raw.laz'))
     assert np.all(np.asarray(las.point_source_id) == 0) and np.all(np.asarray(las.intensity) == 0)
     vlr = next(v for v in las.header.vlrs if v.user_id == 'cave-mapping')
-    assert json.loads(vlr.record_data) == {'name': 'plain', 'labels': ['plain.ply']}
+    assert json.loads(vlr.record_data) == {'labels': ['plain.ply']}
     small, small_xyz = read_small(str(tmp_path / 'out' / 'small.laz'))
     keep = cloudio.thin(xyz, 0.01)
     assert len(small_xyz) == len(keep) and np.abs(small_xyz - xyz[keep]).max() < 0.0006
@@ -168,7 +167,7 @@ def test_past_the_last_spacing_it_takes_the_whole_centimetre_that_fits(monkeypat
 def test_small_copy_is_real_points_and_the_view_matches(tmp_path):
     xyz, intensity, source = tunnel(60_000)
     out, (xyz, intensity, source) = prepare(tmp_path, xyz, intensity, source, spacing=8,
-                                            labels=['a', 'b', 'c'], name='Big room')
+                                            labels=['a', 'b', 'c'])
     small, small_xyz = read_small(os.path.join(out, 'small.laz'))
     n = len(small_xyz)
     assert n == len(cloudio.thin(xyz, 0.08)) and n < 0.7 * 60_000
@@ -181,7 +180,7 @@ def test_small_copy_is_real_points_and_the_view_matches(tmp_path):
     assert np.array_equal(np.asarray(small.point_source_id), source[near])
     assert np.all(small.header.offsets <= small_xyz.min(0))
     vlr = next(v for v in small.header.vlrs if v.user_id == 'cave-mapping' and v.record_id == 1)
-    assert json.loads(vlr.record_data) == {'name': 'Big room', 'labels': ['a', 'b', 'c']}
+    assert json.loads(vlr.record_data) == {'labels': ['a', 'b', 'c']}
     view = json.load(open(os.path.join(out, 'view.json')))
     assert view['total'] == 60_000 and view['shown'] == n
     assert view['labels'] == ['a', 'b', 'c'] and view['fit'] is not None
@@ -332,7 +331,7 @@ def test_raw_from_reuses_every_point(tmp_path):
     raw = os.path.join(out, 'raw.laz')
     other = str(tmp_path / 'other')
     args = argparse.Namespace(cloud=str(tmp_path / 'in.pcd'), out=other, walls=None, label=None,
-                              spacing=2.5, name='cave', raw_from=raw)
+                              spacing=2.5, raw_from=raw)
     publish.run_prepare(args, progress.quiet)
     with open(raw, 'rb') as a, open(os.path.join(other, 'raw.laz'), 'rb') as b:
         assert a.read() == b.read()
@@ -387,7 +386,7 @@ def test_server_prepares_and_serves_the_copies(site, scans):
     las = laspy.read(io.BytesIO(got['raw.laz']))
     assert las.header.point_count == 3000
     vlr = next(v for v in las.header.vlrs if v.user_id == 'cave-mapping')
-    assert json.loads(vlr.record_data) == {'name': 'Migovec', 'labels': ['a.pcd', 'b.pcd']}
+    assert json.loads(vlr.record_data) == {'labels': ['a.pcd', 'b.pcd']}  # no name: it may change
     small = laspy.read(io.BytesIO(got['small.laz']))
     assert small.header.point_count == manifest['smallPoints']
     assert np.all(small.header.scales == 0.001)

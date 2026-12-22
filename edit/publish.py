@@ -1,13 +1,13 @@
 """Publishing a saved scan: the two copies the online library keeps of it, made into one folder.
 
-Run as `publish.py prepare CLOUD OUT [--walls WALLS.ply] [--label L]... [--spacing CM] [--name N]
+Run as `publish.py prepare CLOUD OUT [--walls WALLS.ply] [--label L]... [--spacing CM]
 [--raw-from RAW.laz]`. It writes into OUT (only there):
 - raw.laz: every point. LAS 1.4, point format 6, 0.1 mm steps from an offset near the cloud's
   minimum. The intensity is rounded into the standard field, with an exact float copy in the
   extra-bytes field intensity_f; point_source_id is the scan each point came from (0 if the cloud
-  doesn't say). A VLR (user_id cave-mapping, record 1) holds JSON {name, labels}. --raw-from
-  links or copies the same scan's raw.laz made for another spacing instead: its points are the
-  same.
+  doesn't say). A VLR (user_id cave-mapping, record 1) holds JSON {labels}: not the scan's name,
+  which can change without the copies being made again. --raw-from links or copies the same scan's
+  raw.laz made for another spacing instead: its points are the same.
 - small.laz: the small copy, to download. Thinned as the merge thins (its output point spacing):
   one real point kept per cube of side CM centimetres (5 by default; 0.5 to 100, to the
   millimetre), so every scan shows the same detail. If that would keep more than 2 000 000 points,
@@ -148,12 +148,12 @@ def small_copy(xyz, spacing, log=progress.quiet):
     return spacing, keep, options
 
 
-def write_laz(path, xyz, intensity, source, name, labels, scale=SCALE, exact_intensity=True,
+def write_laz(path, xyz, intensity, source, labels, scale=SCALE, exact_intensity=True,
               log=progress.quiet):
     """The points as LAZ (LAS 1.4, point format 6) in steps of `scale` metres, written a chunk at
     a time so a big map needs little more memory. The intensity is rounded into the standard
     field, and with exact_intensity also kept as float32 in the extra-bytes field intensity_f;
-    point_source_id is the source scan; a VLR holds {name, labels}."""
+    point_source_id is the source scan; a VLR holds {labels}."""
     try:
         import laspy
     except ImportError as e:
@@ -167,9 +167,8 @@ def write_laz(path, xyz, intensity, source, name, labels, scale=SCALE, exact_int
     if exact_intensity:
         header.add_extra_dim(laspy.ExtraBytesParams(name='intensity_f', type=np.float32,
                                                     description='Exact intensity'))
-    header.vlrs.append(laspy.VLR(user_id=VLR_USER, record_id=1, description='Name and labels',
-                                 record_data=json.dumps({'name': name, 'labels': labels})
-                                 .encode('utf-8')))
+    header.vlrs.append(laspy.VLR(user_id=VLR_USER, record_id=1, description='Labels',
+                                 record_data=json.dumps({'labels': labels}).encode()))
     if intensity is None:
         intensity = np.zeros(n, np.float32)
     try:
@@ -230,14 +229,13 @@ def run_prepare(args, log):
     n = len(xyz)
     log(f'Read {n:,} points', 0.2)
     labels = viewdata.scan_labels(args.cloud, args.label, source)
-    name = args.name or os.path.splitext(os.path.basename(args.cloud))[0]
     os.makedirs(out, exist_ok=True)
 
     raw = os.path.join(out, 'raw.laz')
     if args.raw_from and reuse(args.raw_from, raw):
         log('Every point: as made for another spacing', 0.55)
     else:
-        write_laz(raw, xyz, intensity, source, name, labels,
+        write_laz(raw, xyz, intensity, source, labels,
                   log=lambda m, p=None: log(m, 0.2 + 0.35 * (p or 0)))
 
     log(f'Thinning to one point per {args.spacing} cm', 0.55)
@@ -246,7 +244,7 @@ def run_prepare(args, log):
     s_inten = None if intensity is None else intensity[keep]
     s_source = None if source is None else source[keep]
     log(f'Kept {len(keep):,} points, one per {spacing} cm', 0.65)
-    write_laz(os.path.join(out, 'small.laz'), s_xyz, s_inten, s_source, name, labels,
+    write_laz(os.path.join(out, 'small.laz'), s_xyz, s_inten, s_source, labels,
               scale=SMALL_SCALE, exact_intensity=False,
               log=lambda m, p=None: log(m, 0.65 + 0.05 * (p or 0)))
 
@@ -336,7 +334,6 @@ def main(argv=None):
                    help=f"the small copy's point spacing, cm 0.5-100 to the mm (default {SPACING})")
     b.add_argument('--raw-from', metavar='RAW.laz',
                    help='raw.laz made for another spacing of the same cloud, to reuse')
-    b.add_argument('--name', help="the scan's name, kept in raw.laz and small.laz")
     b.add_argument('--json', action='store_true', help='progress as JSON lines')
     r = sub.add_parser('recording', help='compress a raw recording (a ROS 2 bag) to publish')
     r.add_argument('bag', help='the bag folder (metadata.yaml and .mcap files)')
