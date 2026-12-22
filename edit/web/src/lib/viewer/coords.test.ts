@@ -66,8 +66,7 @@ describe('upFromPoints', () => {
 			],
 			[0, 0, 1]
 		);
-		expect('up' in r).toBe(true);
-		if (!('up' in r) || !r.up) return;
+		if (!('up' in r) || !r.up) throw new Error('expected an up');
 		const len = Math.hypot(1, 0.1);
 		close(r.up, [-0.1 / len, 0, 1 / len]);
 		expect(r.tilt).toBeCloseTo((Math.atan(0.1) * 180) / Math.PI, 3);

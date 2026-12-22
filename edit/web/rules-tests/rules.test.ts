@@ -58,7 +58,7 @@ function rules(name: string): string {
 	return text;
 }
 
-// A scan document as the app writes it.
+// A valid scan document, with the app's fields.
 function scan(over: Record<string, unknown> = {}): Record<string, unknown> {
 	return {
 		name: 'Bench test',
@@ -129,9 +129,9 @@ describe.skipIf(!haveEmulators)('rules', () => {
 		await env?.cleanup();
 	});
 
-	describe('Firestore scans', () => {
-		const db = (c: RulesTestContext) => c.firestore();
+	const db = (c: RulesTestContext) => c.firestore();
 
+	describe('Firestore scans', () => {
 		beforeEach(async () => {
 			await env.clearFirestore();
 			await env.withSecurityRulesDisabled(async (c) => {
@@ -392,8 +392,6 @@ describe.skipIf(!haveEmulators)('rules', () => {
 	});
 
 	describe('Firestore meta/owner and the rest', () => {
-		const db = (c: RulesTestContext) => c.firestore();
-
 		test('meta/owner is readable by the owner only, and written by nobody', async () => {
 			await assertSucceeds(db(owner).doc('meta/owner').get()); // not there: still allowed
 			await assertFails(db(owner).doc('meta/owner').set({ since: new Date() }));
