@@ -98,7 +98,6 @@ cmd_scan() {
     printf '%sPress Enter to start, q to go back: %s' "$C_BOLD" "$C_RESET" >&2
     [ "$(ask_key go)" = go ] || { echo >&2; exit 0; }
     echo >&2
-    set -- -o "$maps/livox_$(date +%Y%m%d_%H%M%S)"
   fi
   exec "$root/scan/scan.sh" "$@"
 }

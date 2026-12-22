@@ -117,7 +117,8 @@ livox_stop() {
   fi
   LIVOX_STOPPING=true
   # Stop it before saying so: after a dropped SSH session the terminal is gone, and a failed
-  # write would end the script (set -e) with the lidar still recording.
+  # write would end the script (set -e) with the lidar still recording. INT, never TERM: ros2
+  # launch exits at once on TERM and leaves the driver and recorder running.
   kill -INT "$LIVOX_LAUNCH_PID" 2>/dev/null || true
   { echo >&2 && log_info "Stopping: closing the bag..."; } || true
 }

@@ -97,7 +97,7 @@ map_session() {
   converted="$dir/pointcloud2"
   rm -rf "$converted" "$dir/dump"  # left by a run that was stopped
   trap 'rm -rf "$converted"' EXIT
-  # GLIM can't read the lidar's own message type; the copy is about half the bag's size.
+  # GLIM can't read Livox CustomMsg, the lidar's own message type.
   log_info "Copying the lidar data as PointCloud2 (deleted afterwards)..."
   python3 "$here/glim.py" convert "$bag" "$converted" >&2
   python3 "$here/glim.py" config "$dir/config" >&2

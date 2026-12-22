@@ -20,6 +20,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+
 def _true(value):
     return value.strip().lower() in ('true', '1', 'yes')
 
@@ -57,7 +58,7 @@ def _launch(context):
             'frame_id': 'livox_frame',
             'user_config_path': config_path,
         }],
-        # The driver ignores SIGINT/SIGTERM, so don't make Ctrl-C wait 15 s before SIGKILL.
+        # The driver ignores SIGINT/SIGTERM, so don't make Ctrl-C wait launch's 10 s before SIGKILL.
         sigterm_timeout='1',
         sigkill_timeout='1',
         on_exit=Shutdown(),
