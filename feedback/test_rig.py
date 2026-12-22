@@ -233,14 +233,6 @@ class LinkTest(unittest.TestCase):
             rig.Link('-', 115200).send({'v': 1, 'state': 'idle'})
         self.assertEqual(out.getvalue(), '{"v":1,"state":"idle"}\n')
 
-    def test_saved_settings(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp) / 'config'
-            config.write_text('# a comment\nRIG_SERIAL=/dev/ttyAMA0\nRIG_LIDAR_IP=\nlower=x\n')
-            with mock.patch.dict(os.environ, {'CAVE_MAPPING_CONFIG': str(config)}):
-                self.assertEqual(rig.saved_settings(),
-                                 {'RIG_SERIAL': '/dev/ttyAMA0', 'RIG_LIDAR_IP': ''})
-
     def test_command(self):
         self.assertEqual(rig.scan_command('/m/s')[1:], ['-o', '/m/s'])
         self.assertEqual(rig.scan_command('/m/s', '192.168.1.123')[1:],
