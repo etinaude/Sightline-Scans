@@ -57,6 +57,7 @@
 	let chosen = false; // a spacing was chosen here (or earlier in this tab)
 	let spacingFrom: string | null = null; // the online copy whose spacing was started from
 	let shownFor = ''; // the manifest the preview is of
+	let shownScan = ''; // the scan in the view: another may have been opened since
 	let previewError = $state<string | null>(null);
 
 	// What of the copy online can stay (publisher.kept), for one published before; null until known.
@@ -161,6 +162,7 @@
 		error = null;
 		shownFor = ''; // another scan's preview still downloading isn't this one's
 		previewError = null;
+		coverError = null;
 		deleteError = null;
 		separate = false;
 		touched = false;
@@ -303,9 +305,10 @@
 			if (!current()) return;
 			// Another spacing keeps the camera, but its points are drawn the size the website draws
 			// them, from this copy's own spacing.
-			const again = view.header !== null;
+			const again = shownScan === scanId;
 			view.pointSize = pointSizeFor(manifest.view.spacing);
 			view.show({ ...manifest.view, labels }, points, again, form.startView);
+			shownScan = scanId;
 			if (manifest.mesh) {
 				const mesh = await fetchFile(at('mesh.bin.gz'), true);
 				if (!current()) return;
@@ -408,7 +411,7 @@
 				changed();
 			}
 		} catch (err) {
-			coverError = message(err);
+			if (id === scanId) coverError = message(err);
 		} finally {
 			coverBusy = false;
 		}
