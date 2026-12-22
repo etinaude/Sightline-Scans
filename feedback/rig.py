@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """The rig's button and status display.
 
-A press of the waterproof button on the SBC's GPIO starts a recording (scan/scan.sh);
-holding it for 2 s stops it, so a knock in a tackle bag can't. Every second, and on every change, the
-rig's state goes to the ESP32's round display (feedback/display/) as one JSON line over the
-SBC's UART.
+A press of the waterproof button on the SBC's GPIO starts a recording (scan/scan.sh); holding it
+for 2 s stops it, so a knock in a tackle bag can't. Every second, and on every change, the rig's
+state goes to the ESP32's round display (feedback/display/) as one JSON line over the SBC's UART.
 
     feedback/rig.py [--button GPIO4_A5] [--serial /dev/ttyS8]
 
@@ -53,7 +52,7 @@ DATA_BYTES = 1 << 20      # a session with this much data is recording, not stil
 START_TIMEOUT = 90        # s without data before giving up on a start (scan.sh retries ~20 s)
 STALL = 6                 # s at a low rate before warning of no data
 HOLD = 10                 # s to hold the rig still at the start (README: "~10 s")
-MIN_FREE = 2e9            # B: below this, stop recording (and don't start) so the bag closes cleanly
+MIN_FREE = 2e9            # B: below this, don't record, so the bag can close cleanly
 LOW_FREE = 10e9           # B: below this, warn
 HOT = 80                  # deg C: warn (the RK3576 throttles at 85)
 STOP_TIMEOUT = 40         # s for scan.sh to close the bag before it is killed
@@ -592,7 +591,8 @@ class Rig:
             t = (self.end_at or now) - self.rec_at
         else:
             t, size = self.last_t, self.last_size
-        per_s = rate if rate > LOW_RATE else NOMINAL_RATE  # a stall doesn't make the SSD last longer
+        # A stall doesn't make the SSD last longer.
+        per_s = rate if rate > LOW_RATE else NOMINAL_RATE
         return {
             'v': 1,
             'state': self.state,
