@@ -91,8 +91,8 @@ class Account {
 			const asked = this.#asked;
 			this.#asked = false;
 			this.denied = u.email;
-			this.user = null;
 			this.owner = false;
+			this.user = null;
 			this.ready = true;
 			store(SIGNED_IN, null);
 			await signOut();
