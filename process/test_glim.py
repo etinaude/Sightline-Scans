@@ -1,6 +1,7 @@
-"""Tests for closing loops and joining sessions in GLIM's results (glim.py export).
-Run: scripts/test.sh -k glim"""
+"""Tests for GLIM's side of process.sh: the lidar's own messages, GLIM's settings, and closing
+loops and joining sessions in its results (glim.py). Run: scripts/test.sh -k glim"""
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,6 +16,14 @@ from synthetic import Cave  # noqa: E402
 
 CAVE = Cave(1)
 STEP = 5.0  # m of passage between submaps
+
+
+# A livox_ros_driver2/CustomMsg as rclpy serialized it: frame "ab" (so its strings need padding), 3
+# points 10 ns apart at x = 0, 1.5, 3, y = -2, z = 3, reflectivity 9, tag 0x10, line 3.
+CUSTOM_MSG = bytes.fromhex(
+    '0001000007000000000000000300000061620079141a99be1c0000000300000005000000'
+    '030000000000000000000000000000c000004040091003000a0000000000c03f000000c0'
+    '00004040091003001400000000004040000000c000004040091003')
 
 
 def turn(degrees, shift=(0.0, 0.0, 0.0)):
@@ -41,6 +50,39 @@ def write_dump(dump, arcs, poses, t0, seed):
                                          f'frame_0\nstamp: {stamp:.6f}\n')
         rows.append([stamp, *T[:3, 3], *glim._quat(T[:3, :3])])
     np.savetxt(dump / 'traj_lidar.txt', rows)
+
+
+def test_a_livox_message_is_read_from_its_bytes():
+    timebase, frame, points = glim.read_custom_msg(CUSTOM_MSG)
+    assert timebase == 123_456_789_012 and frame == 'ab'
+    assert points['offset_time'].tolist() == [0, 10, 20]
+    assert points['x'].tolist() == [0, 1.5, 3]
+    assert set(points['y']) == {-2} and set(points['z']) == {3}
+    assert set(points['reflectivity']) == {9} and set(points['tag']) == {0x10}
+
+
+def test_our_settings_go_over_glims_own(tmp_path):
+    """GLIM's files have comments, which JSON hasn't; a setting of ours it doesn't have (renamed
+    in a new version, say) is an error, as GLIM would ignore it."""
+    ours = json.loads((Path(glim.__file__).parent / 'glim_mid360s.json').read_text())
+    del ours['//']
+    installed, out = tmp_path / 'installed', tmp_path / 'out'
+    installed.mkdir()
+    for name, sections in ours.items():
+        own = {section: {**dict.fromkeys(values), 'url': 'http://a//b'}
+               for section, values in sections.items()}
+        (installed / name).write_text('/* GLIM\n */ ' + json.dumps(own, indent=1) + ' // end\n')
+    (installed / 'config_viewer.json').write_text('{"viewer": {"size": 1 /* px */}}')
+    glim.config(out, installed)
+    written = {p.name: json.loads(p.read_text()) for p in out.iterdir()}
+    assert written.pop('config_viewer.json') == {'viewer': {'size': 1}}
+    assert written == {name: {section: {**values, 'url': 'http://a//b'}
+                              for section, values in sections.items()}
+                       for name, sections in ours.items()}
+
+    (installed / 'config_ros.json').write_text('{"glim_ros": {"imu_topic": ""}}')
+    with pytest.raises(SystemExit, match='config_ros.json glim_ros/points_topic'):
+        glim.config(out, installed)
 
 
 def test_a_drifting_session_is_joined_where_the_last_ended_and_bent_onto_it(tmp_path):
@@ -86,7 +128,6 @@ def test_a_map_cut_off_midway_is_not_taken_as_done(tmp_path, monkeypatch):
 def test_a_map_names_the_recordings_it_was_made_from(tmp_path):
     """Where process.sh puts them: one session mapped beside its bag in <session>_glim, one
     mapped in its own folder."""
-    import json
     from test_recordings import START, bag
     bag(tmp_path / 's1' / 'bag')
     bag(tmp_path / 's2' / 'bag', START + 1)
