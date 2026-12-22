@@ -159,9 +159,13 @@ class Account {
 	}
 
 	async signOut() {
-		const { auth: a, authSdk } = await auth();
-		store(SIGNED_IN, null);
-		await authSdk.signOut(a);
+		try {
+			const { auth: a, authSdk } = await auth();
+			store(SIGNED_IN, null);
+			await authSdk.signOut(a);
+		} catch (err) {
+			this.error = fbMessage(err);
+		}
 	}
 }
 
