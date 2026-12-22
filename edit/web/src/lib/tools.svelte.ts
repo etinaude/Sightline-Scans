@@ -1,8 +1,7 @@
-// The tools that take clicks on the map: measuring, markers, levelling from three floor points,
-// placing a cross-section, and drawing round an area (cleanup.svelte.ts). One at a time; Esc always leaves. Measurements and markers are in
-// map coordinates. Measurements are remembered per map for this browser tab. Markers are the
-// scan's, kept wherever the map's MarkerStoreT says: they're changed only on the Publish page, as
-// they go online with what's shown there, not with the points. A marker can have photos, by name.
+// The tools that take clicks on the map (measure, markers, level, section, area), one at a time,
+// Esc leaving. Coordinates are the map's. Measurements are kept per map for this tab; markers are
+// the scan's, kept where its MarkerStoreT says and changed only on the Publish page.
+import { message } from '#lib/api.ts';
 import { smallPhoto } from '#lib/files.ts';
 import { load, save } from '#lib/storage.ts';
 import type { SavedMarkerT } from '#lib/types/types.ts';
@@ -26,7 +25,7 @@ export type MarkerStoreT = {
 export const letter = (i: number) =>
 	String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '');
 
-export const MARKER_PHOTOS = 50; // photos on one marker, at most (info.py's)
+const MARKER_PHOTOS = 50; // photos on one marker, at most: info.py's MARKER_PHOTOS
 
 // A camera, as an SVG path on a 24 px grid (drawn with a stroke): a marker with photos.
 export const CAMERA =
@@ -140,8 +139,7 @@ class Tools {
 			} while (this.#keepAgain && run === this.#run);
 			if (run === this.#run) this.saveError = null;
 		} catch (err) {
-			const why = err instanceof Error ? err.message : String(err);
-			if (run === this.#run) this.saveError = `Couldn’t keep the markers: ${why}`;
+			if (run === this.#run) this.saveError = `Couldn’t keep the markers: ${message(err)}`;
 		} finally {
 			if (run === this.#run) this.saving = false;
 		}
@@ -330,8 +328,7 @@ class Tools {
 				this.#keep();
 			} catch (err) {
 				if (run !== this.#run) return;
-				const why = err instanceof Error ? err.message : String(err);
-				this.photoError = `Couldn’t add ${file.name}: ${why}`;
+				this.photoError = `Couldn’t add ${file.name}: ${message(err)}`;
 				if (!this.markers.some((x) => x.id === id)) {
 					this.adding -= files.length - i;
 					return;
