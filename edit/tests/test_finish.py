@@ -203,6 +203,25 @@ def test_steps_strays_walls_save(mapdir, capsys):
     assert code == 1 and 'not found' in ev[-1]['error'] and not os.path.exists(f'{d}/final2')
 
 
+def test_what_cant_be_done_is_explained(tmp_path, capsys):
+    d = str(tmp_path)
+    write_pcd(f'{d}/few.pcd', CAVE.sample(1, 1.02))   # 30 points
+    code, ev = run(['walls', f'{d}/few.pcd', f'{d}/w', '--base-view', d], capsys)
+    assert code == 1 and ev[-1] == {'error': 'Too few points to make walls from'}
+    os.makedirs(f'{d}/f')
+    np.save(f'{d}/f/found.npy', np.zeros(30, np.uint8))
+    with open(f'{d}/f/found.json', 'w') as f:
+        json.dump({'what': 'ghosts', 'infos': {}}, f)
+    for level in ('0', '256', '1.5', 'strong'):
+        code, ev = run(['drop', f'{d}/few.pcd', f'{d}/s', '--found', f'{d}/f', '--level', level,
+                        '--base-view', d], capsys)
+        assert code == 1 and 'from 1 to 255' in ev[-1]['error']
+    for up in ('0,0,0', '0,1', '0,0,up', 'nan,0,1'):
+        with pytest.raises(SystemExit):
+            finish.main(['save', f'{d}/few.pcd', f'{d}/out', '--name', 'x', '--up', up])
+        assert '--up: a direction as X,Y,Z' in capsys.readouterr().err
+
+
 LEFT_HALF = {'op': 'add', 'matrix': np.eye(4).ravel().tolist(), 'planes': [], 'shades': [0, 1],
              'shown': None, 'polygon': [[-1, -1], [0, -1], [0, 1], [-1, 1]]}
 

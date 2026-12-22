@@ -48,6 +48,11 @@ import progress
 import track
 import viewdata
 
+
+class FinishError(Exception):
+    """A step that can't be done, explained for the user."""
+
+
 STRENGTHS = ('light', 'normal', 'strong')
 DETAILS = ('coarse', 'normal', 'fine')
 
@@ -320,7 +325,7 @@ def walls(xyz, detail='normal', log=progress.quiet):
         down = full.voxel_down_sample(w)
     pts = np.asarray(down.points)
     if len(pts) < 100:
-        raise ValueError('Too few points to make walls from')
+        raise FinishError('Too few points to make walls from')
     # Where the map is sparser than asked for, work at its own spacing, or the cut-back below
     # would leave holes between the points.
     _, d2 = cloudio.knn(pts, pts, 2)
@@ -358,7 +363,7 @@ def walls(xyz, detail='normal', log=progress.quiet):
     vertices = np.asarray(mesh.vertices).copy()
     triangles = np.asarray(mesh.triangles).astype(np.int32)
     if len(triangles) == 0:
-        raise ValueError("Couldn't make any walls from these points")
+        raise FinishError("Couldn't make any walls from these points")
     return vertices, triangles, {'detail': detail, 'spacing_m': round(w, 3), 'depth': depth,
                                  'points_used': int(len(pts)), 'vertices': int(len(vertices)),
                                  'triangles': int(len(triangles)),
@@ -366,10 +371,6 @@ def walls(xyz, detail='normal', log=progress.quiet):
 
 
 LEAST_LEFT = 100               # points a clean-up must leave
-
-
-class FinishError(Exception):
-    """A step that can't be done, explained for the user."""
 
 
 def _mesh(vertices, triangles):
@@ -586,7 +587,9 @@ def run_drop(args, log):
         keep = (found >> STRENGTHS.index(args.level)) & 1 == 0
         info = kind['infos'][args.level]
     else:
-        least = int(args.level)
+        least = int(args.level) if args.level.isdecimal() else 0
+        if not 1 <= least <= 255:
+            raise FinishError('The level must be a whole number from 1 to 255.')
         keep = found < least
         info = {'least': least}
     return _write_stage(args, cloud, keep, info, log)
@@ -616,10 +619,7 @@ def run_cut(args, log):
 def run_walls(args, log):
     xyz, intensity, source, _, _ = _read(args.map)
     log(f'Read {len(xyz):,} points', 0.03)
-    try:
-        vertices, triangles, info = walls(xyz, args.detail, log)
-    except ValueError as e:
-        raise FinishError(str(e)) from e
+    vertices, triangles, info = walls(xyz, args.detail, log)
     os.makedirs(args.out, exist_ok=True)
     log('Writing the walls', 0.93)
     write_mesh(os.path.join(args.out, 'walls.ply'), vertices, triangles)
@@ -653,10 +653,8 @@ def run_save(args, log):
     inten = intensity if intensity is not None else np.zeros(n, np.float32)
     src = source if source is not None else np.zeros(n, np.uint8)
     # Levelled: everything turned about the map's origin (the start), so up is +z.
-    rot = None
-    if args.up:
-        up = [float(v) for v in args.up.split(',')]
-        rot = level_rotation(up)
+    rot = level_rotation(args.up) if args.up else None
+    if rot is not None:
         xyz = xyz @ rot.T
         if route:
             route = route.moved(rot)
@@ -713,7 +711,7 @@ def run_save(args, log):
                 with open(args.report) as f:
                     report = json.load(f)
             report['levelled'] = None if rot is None else {
-                'from': args.up_from, 'up_in_map': up, 'rotation': rot.round(9).tolist()}
+                'from': args.up_from, 'up_in_map': args.up, 'rotation': rot.round(9).tolist()}
             report['markers'] = markers
             report['files'] = files + ['report.json']
             with open(os.path.join(out, 'report.json'), 'w') as f:
@@ -737,6 +735,17 @@ def write_obj(path, vertices, triangles):
         t = triangles.astype(np.int64) + 1
         np.savetxt(f, np.hstack([t[:, :1], t[:, :1], t[:, 1:2], t[:, 1:2], t[:, 2:], t[:, 2:]]),
                    fmt='f %d//%d %d//%d %d//%d')
+
+
+def direction(text):
+    """--up: X,Y,Z, as a list of numbers."""
+    try:
+        way = [float(v) for v in text.split(',')]
+    except ValueError:
+        way = []
+    if len(way) != 3 or not np.isfinite(way).all() or not any(way):
+        raise argparse.ArgumentTypeError('a direction as X,Y,Z, not all 0')
+    return way
 
 
 def _parser():
@@ -772,7 +781,8 @@ def _parser():
     s.add_argument('--name', required=True)
     s.add_argument('--walls')
     s.add_argument('--report')
-    s.add_argument('--up', metavar='X,Y,Z', help='level the saved files: this way is up')
+    s.add_argument('--up', type=direction, metavar='X,Y,Z',
+                   help='level the saved files: this way is up')
     s.add_argument('--up-from', default='points', help='where up came from, for the report')
     s.add_argument('--markers', metavar='JSON',
                    help='markers to save: [{name, note, p, photos: [file name]}]')
