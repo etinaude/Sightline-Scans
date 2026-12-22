@@ -6,6 +6,9 @@ import * as THREE from 'three';
 
 export type Vec3T = [number, number, number];
 
+// 3D's camera, and plan's and elevation's.
+export type ViewCameraT = THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
 // Where "up" came from: three floor points picked in the viewer, or a saved scan levelled so.
 export type LevelT = { up: Vec3T; from: 'points' | 'saved' };
 

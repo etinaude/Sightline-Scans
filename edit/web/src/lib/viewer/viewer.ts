@@ -10,20 +10,14 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
-import { Frame, vec, type LevelT, type Vec3T } from './coords';
+import { Frame, vec, type LevelT, type Vec3T, type ViewCameraT } from './coords';
 import { simplify, type OutlineT } from './area';
 import { Edl } from './edl';
 import { Gizmo } from './gizmo';
-import { MapPoints, disposeObject, makeWalls, type PointsT, type WallsT } from './points';
+import { Picker } from './pick';
+import { MapPoints, disposeObject, makeWalls, type WallsT } from './points';
 import { segmentsTo } from './route';
-import {
-	MAX_POINT,
-	MODES,
-	disposeShared,
-	pickPointsMaterial,
-	pickWallsMaterial,
-	sharedUniforms
-} from './shaders';
+import { MAX_POINT, MODES, disposeShared, sharedUniforms } from './shaders';
 
 export type ProjectionT = '3d' | 'plan' | 'elevation';
 
@@ -61,7 +55,6 @@ export function pointSizeFor(spacing: number | undefined) {
 	return Math.min(0.5, Math.max(0.004, (spacing || 0.02) * 1.6));
 }
 
-const PICK = 15; // device pixels around the cursor searched for a point
 const LOOK = Math.tan(Math.PI / 6); // orthographic points drawn as big as perspective ones
 const GO_NEAR = 6; // metres from a marker or spot the camera comes to
 const GO_SECONDS = 0.35; // going there
@@ -141,18 +134,14 @@ export class Viewer {
 	private readonly overlayMap = new THREE.Group(); // turned with `map`
 	private readonly persp = new THREE.PerspectiveCamera(FOV, 1, 0.03, 1000);
 	private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
-	private camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = this.persp;
+	private camera: ViewCameraT = this.persp;
 	private orthoHeight = 10;
 	private readonly orbit: OrbitControls;
 	private readonly fly: PointerLockControls;
 	private readonly timer = new THREE.Timer();
-	private readonly raycaster = new THREE.Raycaster();
 	private readonly u = sharedUniforms();
 	private readonly planes: THREE.Plane[] = []; // the cuts, shared by every material
-	private readonly pickPoints: THREE.ShaderMaterial;
-	private readonly pickWalls: THREE.ShaderMaterial;
-	private readonly pickTarget: THREE.WebGLRenderTarget | null; // null: no float targets
-	private readonly pickBuffer = new Float32Array(PICK * PICK * 4);
+	private readonly picker: Picker;
 	private readonly gizmo = new Gizmo();
 	private readonly edl = new Edl();
 	private readonly listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
@@ -229,15 +218,7 @@ export class Viewer {
 		}
 		this.ortho.visible = false; // and so its lamp is off
 
-		this.pickPoints = pickPointsMaterial(this.u, this.planes);
-		this.pickWalls = pickWallsMaterial(this.planes);
-		this.pickTarget = this.renderer.extensions.has('EXT_color_buffer_float')
-			? new THREE.WebGLRenderTarget(PICK, PICK, {
-					type: THREE.FloatType,
-					minFilter: THREE.NearestFilter,
-					magFilter: THREE.NearestFilter
-				})
-			: null;
+		this.picker = new Picker(this.renderer, this.scene, this.u, this.planes);
 
 		this.listen(window, 'resize', () => this.resize());
 		this.listen(canvas, 'dblclick', (e) => this.centreOn(e as MouseEvent));
@@ -326,9 +307,7 @@ export class Viewer {
 		this.clearMesh();
 		this.setRoute(null);
 		if (this.points) disposeObject(this.points.object);
-		this.pickTarget?.dispose();
-		this.pickPoints.dispose();
-		this.pickWalls.dispose();
+		this.picker.dispose();
 		this.edl.dispose();
 		this.gizmo.dispose();
 		disposeShared(this.u);
@@ -378,7 +357,7 @@ export class Viewer {
 		this.dirty = true;
 	}
 
-	private offset(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera) {
+	private offset(camera: ViewCameraT) {
 		const w = window.innerWidth;
 		const h = window.innerHeight;
 		if (this.shift) camera.setViewOffset(w, h, this.shift, 0, w, h);
@@ -761,11 +740,7 @@ export class Viewer {
 		this.fitCameras();
 	}
 
-	private use(
-		camera: THREE.PerspectiveCamera | THREE.OrthographicCamera,
-		minPolar: number,
-		maxPolar: number
-	) {
+	private use(camera: ViewCameraT, minPolar: number, maxPolar: number) {
 		this.camera = camera;
 		this.orbit.object = camera;
 		this.orbit.minPolarAngle = minPolar;
@@ -822,99 +797,11 @@ export class Viewer {
 		else this.place('elevation', this.orbit.target.clone(), dir, height);
 	}
 
-	// The point (or wall) drawn nearest the cursor at (clientX, clientY), honouring the cuts.
-	private pick(clientX: number, clientY: number): PickT | null {
+	// What's drawn nearest the cursor at (x, y): the canvas fills the window, so clientX and clientY.
+	private pick(x: number, y: number): PickT | null {
 		if (!this.points || !this.frame) return null;
-		const r = this.canvas.getBoundingClientRect();
-		return this.pickTarget
-			? this.gpuPick(clientX - r.left, clientY - r.top)
-			: this.rayPick(clientX - r.left, clientY - r.top, r);
-	}
-
-	// Draw a small window around the cursor with every point writing its world position and
-	// index, then read it back: exact, and a few ms even for millions of points.
-	private gpuPick(x: number, y: number): PickT | null {
-		const target = this.pickTarget!;
-		const dpr = this.renderer.getPixelRatio();
-		const half = (PICK - 1) / 2;
-		const camera = this.camera;
-		camera.setViewOffset(
-			this.size.x,
-			this.size.y,
-			this.shift * dpr + x * dpr - half,
-			y * dpr - half,
-			PICK,
-			PICK
-		);
-		camera.updateProjectionMatrix();
-		const background = this.scene.background;
-		this.scene.background = null;
-		const points = this.points!.object;
-		const pointsMaterial = points.material;
-		const wallsMaterial = this.walls?.material;
-		points.material = this.pickPoints;
-		if (this.walls) this.walls.material = this.pickWalls;
-		const clear = this.renderer.getClearAlpha();
-		this.renderer.setClearAlpha(0);
-		this.renderer.setRenderTarget(target);
-		this.renderer.clear();
-		this.renderer.render(this.scene, camera);
-		this.renderer.setRenderTarget(null);
-		this.renderer.setClearAlpha(clear);
-		points.material = pointsMaterial;
-		if (this.walls && wallsMaterial) this.walls.material = wallsMaterial;
-		this.scene.background = background;
-		this.offset(camera);
-
-		const buf = this.pickBuffer;
-		this.renderer.readRenderTargetPixels(target, 0, 0, PICK, PICK, buf);
-		let best = -1;
-		let bestD = Infinity;
-		for (let j = 0; j < PICK; j++) {
-			for (let i = 0; i < PICK; i++) {
-				const k = (j * PICK + i) * 4;
-				if (buf[k + 3] === 0) continue;
-				const d = (i - half) ** 2 + (j - half) ** 2;
-				if (d < bestD) {
-					bestD = d;
-					best = k;
-				}
-			}
-		}
-		if (best < 0) return null;
-		const world = new THREE.Vector3(buf[best], buf[best + 1], buf[best + 2]);
-		const id = buf[best + 3];
-		return { map: this.frame!.toMap(world), index: id > 0 ? Math.round(id) - 1 : null };
-	}
-
-	// Without float targets: test every point on the CPU (clicks only).
-	private rayPick(x: number, y: number, r: DOMRect): PickT | null {
-		const ndc = new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1);
-		this.raycaster.setFromCamera(ndc, this.camera);
-		this.raycaster.params.Points.threshold = Math.max(this.u.uSize.value, 0.02);
-		const points = this.points!.object;
-		const targets = [points, this.walls].filter(
-			(o): o is PointsT | WallsT => o !== null && o.visible
-		);
-		const hit = this.raycaster
-			.intersectObjects(targets, false)
-			.find(
-				(h) =>
-					this.planes.every((p) => p.distanceToPoint(h.point) >= 0) &&
-					(h.object !== points || this.kept(h.index ?? -1))
-			);
-		if (!hit) return null;
-		return {
-			map: this.frame!.toMap(hit.point),
-			index: hit.object === points ? (hit.index ?? null) : null
-		};
-	}
-
-	// Not hidden by the intensity filter (as the shaders' filteredOut).
-	private kept(i: number) {
-		const v = (this.points?.data.intensity[i] ?? 0) / 255;
-		const [lo, hi] = this.u.uKeep.value.toArray();
-		return v >= lo && v <= hi;
+		const hit = this.picker.pick(x, y, this.camera, this.points.object, this.walls);
+		return hit && { map: this.frame.toMap(hit.world), index: hit.index };
 	}
 
 	private pointerUp(e: PointerEvent) {
@@ -923,11 +810,8 @@ export class Viewer {
 		if (!d || e.button !== 0 || this.flying) return;
 		if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_PX || e.timeStamp - d.t > CLICK_MS)
 			return;
-		const r = this.canvas.getBoundingClientRect();
-		const x = e.clientX - r.left;
-		const y = e.clientY - r.top;
 		if (this.onGizmo(e)) {
-			const dir = this.gizmo.hit(x, y, r.width, r.height);
+			const dir = this.gizmo.hit(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
 			if (dir) this.lookAlong(dir);
 			return;
 		}
@@ -936,8 +820,7 @@ export class Viewer {
 
 	private onGizmo(e: MouseEvent) {
 		if (!this.points || !this.gizmoShown) return false;
-		const r = this.canvas.getBoundingClientRect();
-		return this.gizmo.contains(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+		return this.gizmo.contains(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
 	}
 
 	// A tool takes the clicks: no recentring on a double-click, and no moving on a finger held.

@@ -3,6 +3,7 @@
 // orthographic (plan and elevation) cameras.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import type { ViewCameraT } from './coords';
 
 const VERTEX = `
 varying vec2 vUv;
@@ -82,11 +83,7 @@ export class Edl {
 		this.material.uniforms.uSize.value.copy(size);
 	}
 
-	render(
-		renderer: THREE.WebGLRenderer,
-		scene: THREE.Scene,
-		camera: THREE.PerspectiveCamera | THREE.OrthographicCamera
-	) {
+	render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: ViewCameraT) {
 		renderer.setRenderTarget(this.target);
 		renderer.render(scene, camera);
 		renderer.setRenderTarget(null);
