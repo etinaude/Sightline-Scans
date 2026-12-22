@@ -514,8 +514,7 @@ def remove_file(where, name):
     if path is None:
         raise InfoError(404, 'No such file')
     files = where.path(FILES)
-    if not os.access(files, os.W_OK):
-        raise _refused(where.dir, PermissionError(errno.EACCES, 'read-only'))
+    _writable(where)
     with _Keep(where.dir):
         try:
             os.remove(path)

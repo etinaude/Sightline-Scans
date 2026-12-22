@@ -451,11 +451,15 @@ def test_files_are_checked(root, monkeypatch):
 
 def test_files_in_a_read_only_folder(site, root):
     folder = root / 'merged_20261201_100000'
+    scan = sid('merged_20261201_100000')
+    assert send(site, f'library/{scan}/info/files/b.txt', 'PUT', raw=b'x')[0] == 200
     os.chmod(folder, stat.S_IREAD | stat.S_IEXEC)
     try:
         before = snapshot(root)
-        scan = sid('merged_20261201_100000')
         status, body = send(site, f'library/{scan}/info/files/a.txt', 'PUT', raw=b'x')
+        assert status == 409 and 'read-only' in body['error'], body
+        # Its files' folder can still be written, but the page shows the Info as read-only.
+        status, body = send(site, f'library/{scan}/info/files/b.txt', 'DELETE')
         assert status == 409 and 'read-only' in body['error'], body
         assert snapshot(root) == before
     finally:
