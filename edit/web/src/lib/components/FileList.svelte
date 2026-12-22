@@ -32,21 +32,10 @@
 	}
 </script>
 
-<div
-	class="dropzone"
-	role="button"
-	tabindex="0"
-	onclick={() => picker.click()}
-	onkeydown={(e) => {
-		if (e.key === 'Enter' || e.key === ' ') {
-			e.preventDefault();
-			picker.click();
-		}
-	}}
->
+<button class="dropzone" disabled={session.busy} onclick={() => picker.click()}>
 	<strong>Drop scan files or session folders</strong>
 	<span>{CLOUD_TYPES}, or click to choose files</span>
-</div>
+</button>
 <input
 	bind:this={picker}
 	type="file"
@@ -117,13 +106,15 @@
 		border: 2px dashed $add-line;
 		border-radius: 10px;
 		padding: 18px 12px;
-		text-align: center;
-		cursor: pointer;
+		width: 100%;
+		background: none;
 		display: flex;
 		flex-direction: column;
+		align-items: center;
 		gap: 4px;
 
-		&:hover {
+		&:hover:not(:disabled) {
+			background: none;
 			border-color: $accent;
 		}
 
