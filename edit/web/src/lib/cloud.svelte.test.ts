@@ -53,3 +53,12 @@ test('a scan from before slugs is found, though the list could not be read befor
 	expect((await cloud.find('shown'))?.id).toBe('a');
 	expect(cloud.error).toBeNull();
 });
+
+test('a scan taken off the library says so when files of it are left', async () => {
+	online.files.set('scans/a/1/raw.laz', new Blob());
+	online.deleting = async () => {
+		throw new Error('No connection');
+	};
+	expect((await cloud.remove('a'))?.text).toContain("It's off the online library");
+	expect(online.docs.has('a')).toBe(false);
+});

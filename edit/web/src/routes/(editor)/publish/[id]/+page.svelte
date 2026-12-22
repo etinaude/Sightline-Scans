@@ -380,20 +380,10 @@
 		deleting = true;
 		deleteError = null;
 		try {
-			await cloud.remove(online.id);
+			deleteError = await cloud.remove(online.id);
 			publisher.unpublished(online.id);
 		} catch (err) {
-			// cloud.remove() deletes the document first: if that went, the scan is off the library
-			// and only some of its files were left behind.
-			if (cloud.scans.some((s) => s.id === online.id))
-				deleteError = { title: 'Not deleted', text: fbMessage(err) };
-			else {
-				publisher.unpublished(online.id);
-				deleteError = {
-					title: 'Some of its files were left',
-					text: `It's off the online library, but not all its files were deleted: what's left is in Storage under scans/${online.id}/.\n${fbMessage(err)}`
-				};
-			}
+			deleteError = { title: 'Not deleted', text: fbMessage(err) };
 		} finally {
 			deleting = false;
 		}

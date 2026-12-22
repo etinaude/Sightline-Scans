@@ -9,7 +9,7 @@ import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/sc
 import { refreshShare } from '#lib/share.ts';
 import { assignSlugs, chooseSlug, type SluggableT } from '#lib/slug.ts';
 import { tagWords } from '#lib/tags.ts';
-import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
+import type { AlertT, CloudFileT, CloudScanT } from '#lib/types/types.ts';
 
 // The fields the owner edits on a published scan as they are. A new name goes through
 // updateOnline (info.svelte.ts), which gives it its slug and link picture too.
@@ -237,13 +237,22 @@ class Cloud {
 	}
 
 	// The document first, so nobody is shown a scan whose files are going; then every file under
-	// scans/{id}/ (from every upload, should an earlier one have been left behind).
-	async remove(id: string) {
+	// scans/{id}/ (from every upload, should an earlier one have been left behind). Throws while the
+	// scan is still online; answers what to say if only some of its files are left.
+	async remove(id: string): Promise<AlertT | null> {
 		this.checkNotPublishing(id);
 		const { db, fs } = await firebase();
 		await fs.deleteDoc(fs.doc(db, 'scans', id));
 		this.scans = this.scans.filter((s) => s.id !== id);
-		await removeUnused(id);
+		try {
+			await removeUnused(id);
+			return null;
+		} catch (err) {
+			return {
+				title: 'Some of its files were left',
+				text: `It's off the online library, but not all its files were deleted: what's left is in Storage under scans/${id}/.\n${fbMessage(err)}`
+			};
+		}
 	}
 }
 

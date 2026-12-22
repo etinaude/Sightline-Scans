@@ -128,8 +128,9 @@
 		return run(
 			'delete',
 			async (s) => {
-				await cloud.remove(s.id);
-				if (!left) goto('/');
+				const filesLeft = await cloud.remove(s.id);
+				if (filesLeft) error = { tab: 'publish', ...filesLeft };
+				else if (!left) goto('/');
 			},
 			'Not deleted'
 		);

@@ -16,6 +16,7 @@ export const online = {
 	listing: async () => {}, // called as the documents are listed: may wait
 	// Called as each file starts to upload: may wait, or throw to fail it.
 	uploading: async (_path: string) => {},
+	deleting: async (_path: string) => {}, // as a file is deleted: may throw to fail it
 	// Called once a document is written: may throw, as if the answer was lost.
 	written: () => {},
 	// Someone signed in, or out (null), as the app hears of it.
@@ -27,6 +28,7 @@ export const online = {
 		this.reading = async () => {};
 		this.listing = async () => {};
 		this.uploading = async () => {};
+		this.deleting = async () => {};
 		this.written = () => {};
 	}
 };
@@ -107,7 +109,10 @@ const st = {
 	getDownloadURL: async ({ fullPath }: RefT) => `https://files.test/${fullPath}`,
 	getMetadata: async () => ({}),
 	updateMetadata: async () => {},
-	deleteObject: async ({ fullPath }: RefT) => void online.files.delete(fullPath),
+	async deleteObject({ fullPath }: RefT) {
+		await online.deleting(fullPath);
+		online.files.delete(fullPath);
+	},
 	async listAll({ fullPath }: RefT) {
 		const under = [...online.files.keys()].filter((p) => p.startsWith(`${fullPath}/`));
 		const rest = under.map((p) => p.slice(fullPath.length + 1).split('/'));
