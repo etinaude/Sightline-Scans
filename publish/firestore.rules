@@ -68,19 +68,14 @@ service cloud.firestore {
     }
 
     // Optional fields are read with get(key, default), the default being a value that passes.
-    // spacing is the small copy's point spacing in cm (0.5 to 100, to the mm); scans published
-    // before it have percent instead, which stays allowed so they can still be changed.
-    // attachments are the files added to its Info (each a file as in `files`); recordings, the
-    // raw recordings published with it ({id, name, duration_s, files}). slug is its
-    // address, /scans/<slug> (web/src/lib/slug.ts); its being unique is the editor's to keep.
-    // startView is where its 3D view opens (the Publish page's), missing for the whole scan.
+    // spacing is in cm; scans published before it have percent, still allowed so they can be
+    // changed. A slug's being unique is the editor's to keep (edit/web/src/lib/slug.ts).
     function valid(d) {
       return d.keys().hasOnly(['name', 'slug', 'cave', 'notes', 'labels', 'public', 'savedAt',
                                'createdAt', 'updatedAt', 'points', 'smallPoints', 'spacing',
                                'percent', 'levelled', 'walls', 'trims', 'markers', 'merge', 'view',
                                'mesh', 'source', 'files', 'info', 'attachments', 'startView',
-                               'recordings',
-                               'format'])
+                               'recordings', 'format'])
         && d.keys().hasAll(['name', 'public', 'files', 'view', 'format'])
         && stringUpTo(d.name, 200) && d.name.size() >= 1
         && d.public is bool

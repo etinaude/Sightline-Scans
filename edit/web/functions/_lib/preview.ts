@@ -1,15 +1,11 @@
-// Link previews: what Facebook, WhatsApp, Discord, Slack, X and iMessage show for a link to the
-// website. They don't run the app, so the page they're sent gets its title, description and
-// picture written in here (Open Graph and Twitter tags): the site's own for its front page, a
-// scan's for /scans/<slug>. Its document is read as any visitor reads it (public scans only,
-// through Firestore's REST API), and if that fails the page goes out as it is.
-//
-// Cloudflare Pages runs this folder's files as Pages Functions (they must be in the project's
-// root directory, edit/web, beside the build's output). Firebase's project ID is the
-// Pages variable the build uses too.
+// Link previews (Open Graph and Twitter tags) for the sites that show a link without running the
+// app: the site's own on the front page, a scan's on /scans/<slug>. Scans are read as a visitor
+// reads them (public only, through Firestore's REST API); if that fails the page goes out as it
+// is. Cloudflare Pages runs functions/ only from the project's root directory, edit/web, and
+// gives it the build's variables (the Firebase project ID).
 import { assignSlugs, type SluggableT } from '../../src/lib/slug.ts';
 
-export type EnvT = { VITE_FIREBASE_PROJECT_ID?: string };
+type EnvT = { VITE_FIREBASE_PROJECT_ID?: string };
 export type ContextT = {
 	request: Request;
 	env: EnvT;

@@ -17,7 +17,7 @@ service firebase.storage {
     }
 
     // scans/{scanId}/{upload}/{file}: a new upload folder per publish, files never rewritten.
-    // share.jpg is the picture link previews show (web/src/lib/share.ts).
+    // share.jpg is the picture link previews show (edit/web/src/lib/share.ts).
     match /scans/{scanId}/{upload}/{file} {
       allow read, delete: if isOwner();
       allow create, update: if isOwner()
@@ -26,7 +26,7 @@ service firebase.storage {
     }
 
     // scans/{scanId}/{upload}/files/{file}: the files added to its Info, under the names the
-    // editor gave them (web/src/lib/info.ts fileName). Checked loosely here: no characters a
+    // editor gave them (edit/web/src/lib/info.ts fileName). Checked loosely here: no characters a
     // system can't save, not hidden, and short (120 characters is under 480 however counted).
     match /scans/{scanId}/{upload}/files/{file} {
       allow read, delete: if isOwner();
@@ -37,7 +37,7 @@ service firebase.storage {
     }
 
     // scans/{scanId}/{upload}/photos/{file}: its markers' photos, WebP or JPEG, under the names
-    // the editor gave them (server.py: 12 hex digits).
+    // the editor gave them (edit/info.py: 12 hex digits).
     match /scans/{scanId}/{upload}/photos/{file} {
       allow read, delete: if isOwner();
       allow create, update: if isOwner()
@@ -48,7 +48,7 @@ service firebase.storage {
 
     // scans/{scanId}/{upload}/raw/{recording}/{file}: a raw recording published with it, by the
     // id it's known by (when it started, in ns): its metadata.yaml and its .mcap files compressed
-    // (publish.py recording). Several GB each.
+    // (edit/publish.py recording). Several GB each.
     match /scans/{scanId}/{upload}/raw/{recording}/{file} {
       allow read, delete: if isOwner();
       allow create, update: if isOwner()
