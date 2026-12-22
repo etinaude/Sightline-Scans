@@ -130,7 +130,7 @@ def main(argv=None):
     if args.json:
         try:
             result, out_dir, rep = run_merge(args)
-        except merge.MergeError as e:
+        except (merge.MergeError, OSError) as e:
             print(json.dumps({'error': str(e)}), flush=True)
             return 1
         print(json.dumps({'done': {'out_dir': out_dir, 'report': rep,
@@ -147,7 +147,7 @@ def main(argv=None):
         return 2
     try:
         result, out_dir, rep = run_merge(args)
-    except merge.MergeError as e:
+    except (merge.MergeError, OSError) as e:
         print(f'\nCan\'t merge: {e}', file=sys.stderr)
         return 1
     if out_dir:

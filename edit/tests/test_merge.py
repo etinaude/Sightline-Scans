@@ -160,6 +160,20 @@ def test_command_line_fails_cleanly(pieces, tmp_path):
     assert not os.path.exists(out)
 
 
+def test_a_disk_error_is_explained(tmp_path, capsys):
+    """A folder that can't be written to (or a full disk) is told as such, not as a traceback."""
+    scan, copy = str(tmp_path / 'scan.pcd'), str(tmp_path / 'copy.pcd')
+    write_pcd(scan, CAVE.sample(0, 1))
+    shutil.copy(scan, copy)
+    full = tmp_path / 'full'
+    full.mkdir(mode=0o500)
+    assert main.main(['--json', scan, '--view-cache', f'{full}/view']) == 1
+    error = json.loads(capsys.readouterr().out.splitlines()[-1])['error']
+    assert 'Permission denied' in error
+    assert main.main([scan, copy, '--view-cache', f'{full}/view']) == 1
+    assert 'Permission denied' in capsys.readouterr().err
+
+
 @pytest.mark.slow
 def test_a_merged_map_can_be_merged_again(pieces, tmp_path):
     out = str(tmp_path / 'ab')
