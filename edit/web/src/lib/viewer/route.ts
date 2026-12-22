@@ -12,12 +12,23 @@ export type RouteT = {
 	end: number;
 };
 
+type PointT = [number, number, number];
+
 type RouteAtT = {
 	time: number; // seconds
 	count: number; // points scanned by then
-	point: [number, number, number]; // where the scanner was, relative to the view's centre
+	point: PointT; // where the scanner was, relative to the view's centre
 	row: number; // the last row it had reached: the line is drawn to there
 };
+
+const rowAt = (xyz: Float32Array, i: number): PointT => [
+	xyz[3 * i],
+	xyz[3 * i + 1],
+	xyz[3 * i + 2]
+];
+
+// f of the way from p to q.
+const lerp3 = (p: PointT, q: PointT, f: number) => p.map((v, i) => v + f * (q[i] - v)) as PointT;
 
 export function readRoute(header: ViewHeaderT, buf: ArrayBuffer): RouteT | null {
 	const p = header.path;
@@ -65,36 +76,25 @@ export const segmentsTo = (ends: Uint32Array, row: number) => countUpTo(ends, ro
 export function routeAt(route: RouteT, time: number): RouteAtT {
 	const { time: t, counts, xyz } = route;
 	const k = t.length;
-	const point = (i: number): [number, number, number] => [
-		xyz[3 * i],
-		xyz[3 * i + 1],
-		xyz[3 * i + 2]
-	];
 	const lo = countUpTo(t, time); // the first row after `time`
-	if (lo === 0) return { time: t[0], count: counts[0], point: point(0), row: 0 };
-	if (lo === k) return { time: t[k - 1], count: counts[k - 1], point: point(k - 1), row: k - 1 };
+	if (lo === 0) return { time: t[0], count: counts[0], point: rowAt(xyz, 0), row: 0 };
+	if (lo === k)
+		return { time: t[k - 1], count: counts[k - 1], point: rowAt(xyz, k - 1), row: k - 1 };
 	const a = lo - 1;
 	const f = (time - t[a]) / Math.max(t[lo] - t[a], 1e-9);
 	const count = Math.round(counts[a] + f * (counts[lo] - counts[a]));
-	if (route.breaks.has(lo)) return { time, count, point: point(a), row: a };
-	const p = point(a);
-	const q = point(lo);
-	return {
-		time,
-		count,
-		point: [0, 1, 2].map((i) => p[i] + f * (q[i] - p[i])) as RouteAtT['point'],
-		row: a
-	};
+	if (route.breaks.has(lo)) return { time, count, point: rowAt(xyz, a), row: a };
+	return { time, count, point: lerp3(rowAt(xyz, a), rowAt(xyz, lo), f), row: a };
 }
 
 // Which way the scanner was going at `time`: from `reach` metres back along its path to `reach`
 // metres on, within its part, so a step or a wobble doesn't swing it; null where that part is too
 // short to tell. Not normalised.
-export function headingAt(route: RouteT, time: number, reach = 1.5): RouteAtT['point'] | null {
+export function headingAt(route: RouteT, time: number, reach = 1.5): PointT | null {
 	const at = routeAt(route, time);
 	const ahead = walk(route, at, 1, reach);
 	const behind = walk(route, at, -1, reach);
-	const d = [0, 1, 2].map((i) => ahead[i] - behind[i]) as RouteAtT['point'];
+	const d = [0, 1, 2].map((i) => ahead[i] - behind[i]) as PointT;
 	return Math.hypot(...d) < 0.2 ? null : d;
 }
 
@@ -108,9 +108,9 @@ function walk(route: RouteT, at: RouteAtT, step: 1 | -1, reach: number) {
 		// `at` lies between its row and the next, so its own row is always of its part.
 		const joined = step > 0 ? !breaks.has(i) : i === at.row || !breaks.has(i + 1);
 		if (!joined) break;
-		const q: RouteAtT['point'] = [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]];
+		const q = rowAt(xyz, i);
 		const d = Math.hypot(q[0] - from[0], q[1] - from[1], q[2] - from[2]);
-		if (d >= left) return from.map((v, j) => v + (left / d) * (q[j] - v)) as RouteAtT['point'];
+		if (d >= left) return lerp3(from, q, left / d);
 		left -= d;
 		from = q;
 	}
