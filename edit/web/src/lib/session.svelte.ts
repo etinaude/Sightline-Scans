@@ -441,6 +441,7 @@ class Session {
 		if (!this.onScreen || this.jobId) return; // the page was left, or files dropped, meanwhile
 		this.#aside.delete(MERGE);
 		this.savedAs = aside?.savedAs ?? null;
+		this.finalName = aside?.finalName ?? '';
 		this.#useJob(id);
 		this.job = s;
 		this.files =

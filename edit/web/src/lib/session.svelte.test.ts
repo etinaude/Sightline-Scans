@@ -56,12 +56,18 @@ beforeEach(() => {
 });
 
 test('a merge is still there after a scan from the library was edited', async () => {
+	session.finalName = 'my_merge';
 	await session.edit(scan, here);
 	expect(session).toMatchObject({ jobId: edit(scan), finalName: `${scan.id}_2` });
 	expect(session.files).toHaveLength(0);
 	session.leaveEdit(); // as the merge page opens
 	await session.restore();
-	expect(session).toMatchObject({ jobId: 'm1', source: null, resultShown: true });
+	expect(session).toMatchObject({
+		jobId: 'm1',
+		source: null,
+		resultShown: true,
+		finalName: 'my_merge'
+	});
 	expect(session.files.map((f) => f.id)).toEqual(['a', 'b']);
 });
 
