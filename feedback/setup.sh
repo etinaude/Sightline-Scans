@@ -111,6 +111,8 @@ if [ "$RIG_SERIAL" != none ]; then
 fi
 
 echo "== The display's firmware"
+# If it's running, it may be writing to the display's USB port. It starts again below.
+sudo systemctl stop cave-rig 2>/dev/null || true
 "$here/flash_display.sh" --if-found || echo "Flashing failed: run feedback/flash_display.sh to retry." >&2
 
 echo "== The cave-rig service"
