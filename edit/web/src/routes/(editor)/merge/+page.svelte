@@ -104,13 +104,11 @@
 	<div class="drop-overlay"><p>Drop to add</p></div>
 {/if}
 
-<Panel bind:hidden={panelHidden} bind:width={panelWidth} {tabs} bind:tab>
-	<section class="first">
-		<h1>New scan</h1>
-	</section>
+{#snippet heading()}<h1>New scan</h1>{/snippet}
 
+<Panel bind:hidden={panelHidden} bind:width={panelWidth} {tabs} bind:tab {heading}>
 	{#if shownTab === 'edit'}
-		<section class="files">
+		<section>
 			<FileList />
 			<details>
 				<summary>Settings</summary>
@@ -207,14 +205,6 @@
 		p {
 			font-size: 28px;
 		}
-	}
-
-	section.first {
-		padding: 0;
-	}
-
-	section.files {
-		border-top: 0;
 	}
 
 	details {
