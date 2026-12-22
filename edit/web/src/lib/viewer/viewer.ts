@@ -492,6 +492,7 @@ export class Viewer {
 	// Level the map (or not): it turns about the spot in the middle of the view.
 	setLevel(level: LevelT | null) {
 		if (!this.frame) return;
+		this.stopFollowing(false);
 		const target = this.frame.toMap(this.orbit.target);
 		const height = this.visibleHeight();
 		this.setFrame(new Frame(this.frame.centre.toArray() as Vec3T, level?.up ?? null), true);
