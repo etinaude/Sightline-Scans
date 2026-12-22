@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { PACKED, recordingsToSend, sameOnline, uploadList, uploadText } from './publish.ts';
+import {
+	PACKED,
+	recordingKey,
+	recordingsToSend,
+	sameOnline,
+	Sizes,
+	uploadList,
+	uploadText
+} from './publish.ts';
 import type { CloudFileT, CloudScanT, ManifestT, ScanDetailT } from './types/types.ts';
 
 const online = (name: string, size: number): CloudFileT => ({
@@ -100,4 +108,18 @@ test('the list in words: the markers photos together, a recording about its size
 			'trip1 (about) 2.0 MB'
 	);
 	expect(uploadText([])).toBe('');
+});
+
+test('the bar: where each upload starts, as their sizes become known', () => {
+	const sizes = new Sizes([
+		{ key: 'thumb', name: 'thumb.png', size: 10 },
+		{ key: recordingKey('1'), name: 'trip1', size: 50 },
+		{ key: recordingKey('2'), name: 'trip2', size: 5 }
+	]);
+	sizes.set('thumb', 4);
+	sizes.set(recordingKey('1'), 40);
+	expect(sizes.total).toBe(49);
+	expect(sizes.start('thumb')).toBe(0);
+	expect(sizes.start(recordingKey('2'))).toBe(44);
+	expect(sizes.has('raw')).toBe(false);
 });

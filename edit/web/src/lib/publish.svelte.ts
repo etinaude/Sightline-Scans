@@ -7,13 +7,19 @@ import { api, apiJson, message, pollBuild } from '#lib/api.ts';
 import { cloud, removeUnused } from '#lib/cloud.svelte.ts';
 import { disposition, toThumb } from '#lib/files.ts';
 import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
-import { INFO_PHOTOS, toCloud } from '#lib/info.ts';
+import { INFO_PHOTOS } from '#lib/info.ts';
 import {
+	fileKey,
 	infoPhotos,
 	ORDER,
+	photoKey,
+	recordingKey,
 	recordingSize,
 	recordingsToSend,
 	sameOnline,
+	scanFields,
+	Sizes,
+	storedCamera,
 	uploadList
 } from '#lib/publish.ts';
 import { refreshShare } from '#lib/share.ts';
@@ -49,19 +55,7 @@ export type FormT = {
 	recordings: string[];
 };
 
-// A camera to the millimetre: the document keeps no more than the view needs.
-const mm = (v: number) => Math.round(v * 1000) / 1000;
-const stored = (c: CameraT): CameraT => ({
-	position: c.position.map(mm) as CameraT['position'],
-	target: c.target.map(mm) as CameraT['target'],
-	projection: c.projection,
-	height: mm(c.height)
-});
-
 export type StageT = 'idle' | 'preparing' | 'ready' | 'uploading' | 'done' | 'failed';
-
-// The most markers a document may have (firestore.rules).
-const MARKERS_MAX = 2000;
 
 // The prepared PNG picture as WebP, or null to send the PNG as it is (it can't be converted).
 async function webp(png: Blob) {
@@ -86,6 +80,25 @@ const downloadAs = (part: PublishPartT, scanName: string, fileName: string) =>
 		? disposition(part === 'small' ? `${scanName} (small)` : scanName, fileName)
 		: undefined;
 
+// Copies kept from before download under the scan's name as it is now.
+async function renameDownloads(kept: ReadonlyMap<string, CloudFileT>, scanName: string) {
+	const { storage, st } = await fileStore();
+	for (const part of ['raw', 'small'] as const) {
+		const k = kept.get(part);
+		if (k)
+			await st.updateMetadata(st.ref(storage, k.path), {
+				contentDisposition: downloadAs(part, scanName, k.name)
+			});
+	}
+}
+
+// The scan's Info photo as it is now, to tell whether it changes; null: it has none.
+function photoNow(detail: ScanDetailT, p: (typeof INFO_PHOTOS)[number]) {
+	const local = detail[p.local];
+	const name = detail.info?.[p.key];
+	return local && name ? `${name}:${local.size}:${local.modified}` : null;
+}
+
 // A file's md5 as Storage has it, for uploads from before documents kept md5s; null if it can't
 // be read (gone, say), so it's uploaded again.
 async function onlineMd5(f: CloudFileT) {
@@ -97,48 +110,21 @@ async function onlineMd5(f: CloudFileT) {
 	}
 }
 
-// The parts of a local scan's details a published scan keeps: only what the pages show, as plain
-// values (Firestore takes no nested lists, such as each merged file's transform). The markers'
-// photos are the files uploaded for them.
-function facts(d: ScanDetailT, m: ManifestT, photo: (name: string) => CloudFileT | undefined) {
-	const report = d.report;
-	const merge = d.kind === 'final' ? (report?.merge ?? null) : report;
-	const walls = report?.walls;
-	return {
-		savedAt: d.saved,
-		levelled: d.levelled,
-		// The walls as published: simplified for the browser, so fewer triangles than saved.
-		walls: walls
-			? { triangles: m.mesh?.triangles ?? walls.triangles, spacing_m: walls.spacing_m }
-			: null,
-		trims: report?.trims?.length ?? 0,
-		markers: d.markers_list.slice(0, MARKERS_MAX).map((mk) => {
-			const photos = (mk.photos ?? []).map(photo).filter((f): f is CloudFileT => Boolean(f));
-			const marker = { name: mk.name, note: mk.note ?? '', p: mk.p.slice(0, 3) };
-			return photos.length ? { ...marker, photos } : marker;
-		}),
-		merge: merge?.files
-			? {
-					points: merge.points ?? 0,
-					files: merge.files.map((f) => ({
-						label: f.label,
-						index: f.index,
-						points_used: f.points_used,
-						fit: f.fit
-							? { overlap: f.fit.overlap, agreement: f.fit.agreement, rms_m: f.fit.rms_m }
-							: null
-					}))
-				}
-			: null,
-		source: { folder: d.folder, kind: d.kind, key: d.key }
-	};
-}
-
 // Delete what was sent for a new scan whose publish stopped part way: nothing else would, as it has
 // no document. Unless it has: the answer to writing it can be lost.
 async function removeUnpublished(docId: string) {
 	if (!(await cloud.get(docId))) await removeUnused(docId);
 }
+
+// What a publish sends, and where to.
+type SendingT = {
+	scanId: string;
+	spacing: number; // of the copies, as asked for
+	detail: ScanDetailT;
+	manifest: ManifestT;
+	folder: string;
+	sizes: Sizes; // of what isn't online already
+};
 
 class Publisher {
 	scanId = $state(''); // the local scan's library id
@@ -162,8 +148,7 @@ class Publisher {
 	#editedSince = false; // something changed since the publish began
 	// Where the last publish went: an online scan it updated (existing), or a new one's id.
 	#target: { docId: string; folder: string; existing: boolean } | null = null;
-	// By part, an Info photo's key online (INFO_PHOTOS), `file:${name}:${size}`, a marker's
-	// `photo:${name}`, or a recording's file's `rec:${id}/${name}`.
+	// What it sent, by its upload's key (publish.ts), or a recording's and `/${name}` for its files.
 	#uploaded = new Map<string, CloudFileT>();
 	// The local Info photo each uploaded one was of, so one changed or taken off since is not
 	// published from an earlier try.
@@ -241,8 +226,8 @@ class Publisher {
 	// it no longer uses are then deleted.
 	// local: the raw recordings on this computer, to send those of form.recordings not online yet.
 	async publish(detail: ScanDetailT, form: FormT, separate: boolean, local: RecordingT[] = []) {
-		const m = this.manifest;
-		if (!m || this.stage === 'uploading') return;
+		const manifest = this.manifest;
+		if (!manifest || this.stage === 'uploading') return;
 		// As they are now: the Publish page of another scan can't change what this one uploads.
 		const { scanId, spacing } = this;
 		this.stage = 'uploading';
@@ -250,160 +235,23 @@ class Publisher {
 		this.#cancelled = this.#editedSince = false;
 		try {
 			const { db, fs } = await firebase();
-			const { storage, st } = await fileStore();
-			// Which online scan is this one's, and its files, from the owner's list as it is now:
-			// without the hidden scans it would be published twice, and a file deleted since the list
-			// was read (in another tab, on the website) would be kept.
-			await cloud.refresh();
-			if (cloud.error) throw new Error(`Couldn't read the online library: ${cloud.error}`);
-			const existing = separate ? null : (cloud.fromSource(detail.folder) ?? null);
-			// A retry carries on with the new scan it started; never with one published before (once
-			// "a separate new scan" is ticked, that one must stay as it is).
-			const retry = this.#target && !this.#target.existing ? this.#target.docId : null;
-			const docId = existing?.id ?? retry ?? fs.doc(fs.collection(db, 'scans')).id;
+			const { docId, folder, existing } = await this.#aim(detail, separate);
 			cloud.publishing = docId;
-			if (this.#target?.docId !== docId) this.#letGo();
-			this.#target ??= { docId, folder: uploadFolder(docId), existing: Boolean(existing) };
-			const { folder } = this.#target;
-			// The scan may have changed since an earlier try, on this computer: mapped again, say.
-			for (const part of ORDER)
-				if (this.#uploaded.get(part)?.md5 !== m.files[part]?.md5) this.#uploaded.delete(part);
-			const photoNow = (p: (typeof INFO_PHOTOS)[number]) => {
-				const local = detail[p.local];
-				const name = detail.info?.[p.key];
-				return local && name ? `${name}:${local.size}:${local.modified}` : null;
-			};
-			for (const p of INFO_PHOTOS)
-				if (this.#photoOf.get(p.online) !== photoNow(p)) this.#uploaded.delete(p.online);
-			const kept = await this.kept(detail, m, existing);
-			const file = (key: string) => this.#uploaded.get(key) ?? kept.get(key);
+			this.#dropStale(detail, manifest);
+			const kept = await this.kept(detail, manifest, existing);
 			const toSend = recordingsToSend(form.recordings, local, existing);
-			// The bytes of each upload in order, for the bar: a copy sent by an earlier try as it went
-			// (the picture as WebP). The picture and the recordings change as they're made.
-			const isPart = (key: string) => (ORDER as string[]).includes(key);
-			const sizes = new Map(
-				uploadList(detail, m, kept, toSend).map(({ key, size }) => [
-					key,
-					(isPart(key) ? this.#uploaded.get(key)?.size : undefined) ?? size
-				])
-			);
-			const sum = () => [...sizes.values()].reduce((n, b) => n + b, 0);
-			const resize = (key: string, size: number) => {
-				sizes.set(key, size);
-				this.total = sum();
-			};
-			// Where an upload's bytes start on the bar.
-			const at = (key: string) => {
-				let n = 0;
-				for (const [k, b] of sizes) {
-					if (k === key) break;
-					n += b;
-				}
-				return n;
-			};
-			this.total = sum();
-			// Each sent once (a retry skips those sent), its progress counted on from `from` bytes.
-			const send = async (
-				key: string,
-				label: string,
-				from: number,
-				upload: (sent: (bytes: number) => void, started: StartedT) => Promise<CloudFileT>
-			) => {
-				this.sent = from;
-				if (this.#uploaded.has(key)) return;
-				this.#stopIfCancelled();
-				this.current = label;
-				const up = await upload(
-					(bytes) => (this.sent = from + bytes),
-					(task) => {
-						this.#task = task;
-						if (this.#cancelled) task.cancel(); // pressed while the file was read
-					}
-				);
-				this.#task = null;
-				this.#uploaded.set(key, up);
-			};
-			for (const part of ORDER) {
-				if (!sizes.has(part)) continue;
-				await send(part, m.files[part]!.name, at(part), async (sent, started) => {
-					let f = m.files[part]!;
-					let blob = await (
-						await api(`library/${scanId}/publish/${f.name}?spacing=${spacing}`)
-					).blob();
-					const pic = part === 'thumb' ? await webp(blob) : null;
-					if (pic) {
-						f = { ...f, name: pic.name, size: pic.blob.size, contentType: pic.blob.type };
-						blob = pic.blob;
-						resize(part, f.size);
-					}
-					const meta = {
-						contentType: f.contentType,
-						contentDisposition: downloadAs(part, detail.name, f.name)
-					};
-					const { path, url } = await sendFile(`${folder}/${f.name}`, blob, meta, sent, started);
-					return { ...f, path, url };
-				});
-			}
-			// Copies kept from before download under the scan's name as it is now.
-			if (existing && existing.name !== detail.name)
-				for (const part of ['raw', 'small'] as const) {
-					const k = kept.get(part);
-					if (k)
-						await st.updateMetadata(st.ref(storage, k.path), {
-							contentDisposition: downloadAs(part, detail.name, k.name)
-						});
-				}
-			for (const p of infoPhotos(detail))
-				if (sizes.has(p.online))
-					await send(p.online, p.name, at(p.online), async (sent, started) => {
-						const up = await uploadPhoto(scanId, p.key, folder, p.name, sent, started);
-						this.#photoOf.set(p.online, photoNow(p)!);
-						return up;
-					});
-			for (const a of detail.info_files) {
-				const key = `file:${a.name}:${a.size}`;
-				if (sizes.has(key))
-					await send(key, a.name, at(key), (sent, started) =>
-						uploadAttachment(scanId, folder, a.name, sent, started)
-					);
-			}
-			for (const p of detail.marker_photos) {
-				const key = `photo:${p.name}`;
-				if (sizes.has(key))
-					await send(key, `photos/${p.name}`, at(key), (sent, started) =>
-						uploadMarkerPhoto(scanId, folder, p.name, sent, started)
-					);
-			}
-			const recordings: CloudRecordingT[] = [];
-			for (const id of form.recordings) {
-				const was = existing?.recordings?.find((r) => r.id === id);
-				const r = toSend.find((l) => l.id === id);
-				if (was) recordings.push(was);
-				if (!r) continue; // online already, or no longer on this computer
-				const before = this.#recorded.get(id);
-				if (before) {
-					recordings.push(before);
-					resize(`rec:${id}`, recordingSize(before));
-					continue;
-				}
-				const made = await this.#compress(r);
-				resize(`rec:${r.id}`, recordingSize({ files: made }));
-				let from = at(`rec:${r.id}`);
-				const files: CloudFileT[] = [];
-				for (const f of made) {
-					const key = `rec:${r.id}/${f.name}`;
-					await send(key, `${r.name}/${f.name}`, from, (sent, started) =>
-						uploadRecordingFile(r.id, folder, f, sent, started)
-					);
-					files.push(this.#uploaded.get(key)!);
-					from += f.size;
-				}
-				const whole = { id: r.id, name: r.name, duration_s: r.duration_s, files };
-				this.#recorded.set(id, whole);
-				recordings.push(whole);
-			}
+			const sizes = new Sizes(uploadList(detail, manifest, kept, toSend));
+			this.#sizeAsSent(sizes);
+			this.total = sizes.total;
+			const sending = { scanId, spacing, detail, manifest, folder, sizes };
+			await this.#sendCopies(sending);
+			if (existing && existing.name !== detail.name) await renameDownloads(kept, detail.name);
+			await this.#sendInfo(sending);
+			await this.#sendRecordings(sending, toSend);
 			this.sent = this.total;
 			this.current = '';
+
+			const file = (key: string) => this.#uploaded.get(key) ?? kept.get(key);
 			const files = {
 				...Object.fromEntries(
 					[...ORDER, ...INFO_PHOTOS.map((p) => p.online)].map((p) => [p, file(p) ?? null])
@@ -411,37 +259,31 @@ class Publisher {
 				// Still right if its picture is the same; else made again once the list is read.
 				card: existing?.files.card ?? null
 			} as CloudScanT['files'];
-			const attachments = detail.info_files.map((a) => file(`file:${a.name}:${a.size}`)!);
+			const attachments = detail.info_files.map((a) => file(fileKey(a))!);
+			const recordings = form.recordings.flatMap((id) => {
+				const r = existing?.recordings?.find((o) => o.id === id) ?? this.#recorded.get(id);
+				return r ? [r] : []; // else no longer on this computer
+			});
 			const slug = await cloud.newSlug(existing?.id ?? null, detail.name);
 			this.#stopIfCancelled(); // the last chance: after this it's online
 			const data = {
-				name: detail.name,
+				...scanFields(detail, manifest, (name) => file(photoKey(name))),
 				slug,
-				cave: detail.cave ?? null,
-				notes: detail.notes ?? null,
 				labels: form.labels,
 				public: form.public,
-				...facts(detail, m, (name) => file(`photo:${name}`)),
 				createdAt: existing?.createdAt ?? fs.serverTimestamp(),
 				updatedAt: fs.serverTimestamp(),
-				points: m.points,
-				smallPoints: m.smallPoints,
-				spacing: m.spacing,
-				view: m.view,
-				mesh: m.mesh,
 				files,
-				info: detail.info ? toCloud(detail.info) : undefined, // the Info tab's, as saved
 				attachments,
 				recordings,
-				format: 1,
 				// Only when set: the rules deployed before start views allow no such field.
-				...(form.startView && { startView: stored(form.startView) })
+				...(form.startView && { startView: storedCamera(form.startView) })
 			};
 			await fs.setDoc(fs.doc(db, 'scans', docId), data);
 			const used = [
 				...Object.values(files),
 				...attachments,
-				...detail.marker_photos.map((p) => file(`photo:${p.name}`)),
+				...detail.marker_photos.map((p) => file(photoKey(p.name))),
 				...recordings.flatMap((r) => r.files)
 			];
 			// Published already: a file that can't be deleted only takes space.
@@ -464,6 +306,142 @@ class Publisher {
 				: fbMessage(err);
 		} finally {
 			cloud.publishing = null;
+		}
+	}
+
+	// Where this publish goes: the online scan it updates (existing), if any, and an upload folder.
+	async #aim(detail: ScanDetailT, separate: boolean) {
+		const { db, fs } = await firebase();
+		// Which online scan is this one's, and its files, from the owner's list as it is now:
+		// without the hidden scans it would be published twice, and a file deleted since the list
+		// was read (in another tab, on the website) would be kept.
+		await cloud.refresh();
+		if (cloud.error) throw new Error(`Couldn't read the online library: ${cloud.error}`);
+		const existing = separate ? null : (cloud.fromSource(detail.folder) ?? null);
+		// A retry carries on with the new scan it started; never with one published before (once
+		// "a separate new scan" is ticked, that one must stay as it is).
+		const retry = this.#target && !this.#target.existing ? this.#target.docId : null;
+		const docId = existing?.id ?? retry ?? fs.doc(fs.collection(db, 'scans')).id;
+		if (this.#target?.docId !== docId) this.#letGo();
+		this.#target ??= { docId, folder: uploadFolder(docId), existing: Boolean(existing) };
+		return { docId, folder: this.#target.folder, existing };
+	}
+
+	// Forget what an earlier try sent that has changed on this computer since: the scan may have
+	// been mapped again, or have another photo.
+	#dropStale(detail: ScanDetailT, m: ManifestT) {
+		for (const part of ORDER)
+			if (this.#uploaded.get(part)?.md5 !== m.files[part]?.md5) this.#uploaded.delete(part);
+		for (const p of INFO_PHOTOS)
+			if (this.#photoOf.get(p.online) !== photoNow(detail, p)) this.#uploaded.delete(p.online);
+	}
+
+	// What an earlier try sent, at the size it went as.
+	#sizeAsSent(sizes: Sizes) {
+		const sent = [
+			...ORDER.map((part) => [part, this.#uploaded.get(part)?.size] as const),
+			...[...this.#recorded].map(([id, r]) => [recordingKey(id), recordingSize(r)] as const)
+		];
+		for (const [key, size] of sent) if (size !== undefined && sizes.has(key)) sizes.set(key, size);
+	}
+
+	// Each sent once (a retry skips those sent), its progress counted on from `from` bytes.
+	async #send(
+		key: string,
+		label: string,
+		from: number,
+		upload: (sent: (bytes: number) => void, started: StartedT) => Promise<CloudFileT>
+	): Promise<CloudFileT> {
+		this.sent = from;
+		const before = this.#uploaded.get(key);
+		if (before) return before;
+		this.#stopIfCancelled();
+		this.current = label;
+		const up = await upload(
+			(bytes) => (this.sent = from + bytes),
+			(task) => {
+				this.#task = task;
+				if (this.#cancelled) task.cancel(); // pressed while the file was read
+			}
+		);
+		this.#task = null;
+		this.#uploaded.set(key, up);
+		return up;
+	}
+
+	#resize(sizes: Sizes, key: string, size: number) {
+		sizes.set(key, size);
+		this.total = sizes.total;
+	}
+
+	async #sendCopies({ scanId, spacing, detail, manifest, folder, sizes }: SendingT) {
+		for (const part of ORDER) {
+			const made = manifest.files[part];
+			if (!made || !sizes.has(part)) continue;
+			await this.#send(part, made.name, sizes.start(part), async (sent, started) => {
+				let f = made;
+				let blob = await (
+					await api(`library/${scanId}/publish/${f.name}?spacing=${spacing}`)
+				).blob();
+				const pic = part === 'thumb' ? await webp(blob) : null;
+				if (pic) {
+					f = { ...f, name: pic.name, size: pic.blob.size, contentType: pic.blob.type };
+					blob = pic.blob;
+					this.#resize(sizes, part, f.size);
+				}
+				const meta = {
+					contentType: f.contentType,
+					contentDisposition: downloadAs(part, detail.name, f.name)
+				};
+				const { path, url } = await sendFile(`${folder}/${f.name}`, blob, meta, sent, started);
+				return { ...f, path, url };
+			});
+		}
+	}
+
+	// The Info's photos and files, then the markers' photos.
+	async #sendInfo({ scanId, detail, folder, sizes }: SendingT) {
+		for (const p of infoPhotos(detail)) {
+			if (!sizes.has(p.online)) continue;
+			await this.#send(p.online, p.name, sizes.start(p.online), async (sent, started) => {
+				const up = await uploadPhoto(scanId, p.key, folder, p.name, sent, started);
+				this.#photoOf.set(p.online, photoNow(detail, p)!);
+				return up;
+			});
+		}
+		for (const a of detail.info_files) {
+			const key = fileKey(a);
+			if (sizes.has(key))
+				await this.#send(key, a.name, sizes.start(key), (sent, started) =>
+					uploadAttachment(scanId, folder, a.name, sent, started)
+				);
+		}
+		for (const p of detail.marker_photos) {
+			const key = photoKey(p.name);
+			if (sizes.has(key))
+				await this.#send(key, `photos/${p.name}`, sizes.start(key), (sent, started) =>
+					uploadMarkerPhoto(scanId, folder, p.name, sent, started)
+				);
+		}
+	}
+
+	async #sendRecordings({ folder, sizes }: SendingT, recordings: RecordingT[]) {
+		for (const { id, name, duration_s } of recordings) {
+			if (this.#recorded.has(id)) continue;
+			const key = recordingKey(id);
+			const made = await this.#compress(id, name);
+			this.#resize(sizes, key, recordingSize({ files: made }));
+			let from = sizes.start(key);
+			const files: CloudFileT[] = [];
+			for (const f of made) {
+				files.push(
+					await this.#send(`${key}/${f.name}`, `${name}/${f.name}`, from, (sent, started) =>
+						uploadRecordingFile(id, folder, f, sent, started)
+					)
+				);
+				from += f.size;
+			}
+			this.#recorded.set(id, { id, name, duration_s, files });
 		}
 	}
 
@@ -490,25 +468,25 @@ class Publisher {
 	}
 
 	// A raw recording compressed by the server (or found compressed): its files to upload.
-	async #compress(r: RecordingT) {
+	async #compress(id: string, name: string) {
 		this.#stopIfCancelled();
-		this.#compressing = r.id;
-		this.compressing = { name: r.name, progress: 0 };
+		this.#compressing = id;
+		this.compressing = { name, progress: 0 };
 		try {
 			const b = await pollBuild(
-				await apiJson<RecordingBuildT>(`recordings/${r.id}`, { method: 'POST' }),
+				await apiJson<RecordingBuildT>(`recordings/${id}`, { method: 'POST' }),
 				() => {
 					this.#stopIfCancelled();
-					return apiJson<RecordingBuildT>(`recordings/${r.id}`);
+					return apiJson<RecordingBuildT>(`recordings/${id}`);
 				},
 				{
 					everyMs: 500,
-					busy: (b) => (this.compressing = { name: r.name, progress: b.progress ?? 0 })
+					busy: (b) => (this.compressing = { name, progress: b.progress ?? 0 })
 				}
 			);
 			this.#stopIfCancelled();
 			if (b.state !== 'done' || !b.manifest)
-				throw new Error(b.error || `Couldn't compress the recording ${r.name}`);
+				throw new Error(b.error || `Couldn't compress the recording ${name}`);
 			return b.manifest.files;
 		} finally {
 			this.#compressing = null;
