@@ -29,6 +29,7 @@ import cloudio
 import progress
 import track
 
+FORMAT = 2          # the view files': bump when they change, so library.py makes cached ones again
 THUMB = 256         # pixels across
 FIT_MAX = 0.10      # metres at the top of the fit byte's scale
 FIT_REACH = 0.25    # metres: points with no other scan's point this close aren't checked
