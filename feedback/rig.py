@@ -107,7 +107,7 @@ def lidar_port():
 
 
 def stay_awake():
-    """Keeps the computer from sleeping when idle until rig.py ends: livox.sh's livox_stay_awake
+    """Keeps the computer from sleeping when idle until rig.py ends: scripts/ros.sh's stay_awake
     (which says why a laptop lid needs more)."""
     try:
         subprocess.Popen(['systemd-inhibit', '--what=sleep:idle', '--who=Sightline Scans',

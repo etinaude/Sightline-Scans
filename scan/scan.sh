@@ -9,14 +9,14 @@
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/livox.sh"  # not -u safe, so source before enabling it
-livox_stay_awake "Recording a scan"
+stay_awake "Recording a scan"
 livox_source_ws || exit 1
 set -u
 
 LIDAR_IP="" OUT_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h | --help) livox_usage && exit 0 ;;
+    -h | --help) usage && exit 0 ;;
     -o | --out) OUT_DIR=$(realpath -m "${2:?$1 needs a folder}") && shift ;;
     [0-9]*.*.*.*) LIDAR_IP=$1 ;;
     *) die "Unknown option $1 (see $0 --help)" ;;

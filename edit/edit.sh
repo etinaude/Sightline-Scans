@@ -20,7 +20,7 @@ source "$here/../scripts/bun.sh"
 tool="$here"
 venv="${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"
 
-# Use the system Python, not PlatformIO's or conda's (see scan/livox.sh).
+# Use the system Python, not PlatformIO's or conda's (see scripts/ros.sh).
 unset VIRTUAL_ENV CONDA_PREFIX PYTHONPATH PYTHONHOME
 stamp="$venv/.map_merge_requirements"
 if ! cmp -s "$tool/requirements.txt" "$stamp"; then

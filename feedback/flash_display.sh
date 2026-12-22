@@ -7,12 +7,13 @@
 # build downloads the ESP32 toolchain (~300 MB) and takes a few minutes on a small board.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/log.sh"
 penv="$HOME/.platformio/penv"
 pio="$penv/bin/pio"
 
 port="" optional=false
 case "${1:-}" in
-  -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+  -h | --help) usage; exit 0 ;;
   --if-found) optional=true ;;
   "") ;;
   *) port=$1 ;;

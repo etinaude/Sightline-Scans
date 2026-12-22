@@ -26,5 +26,8 @@ die() {
   exit 1
 }
 
+# The running script's usage: its header comment, from line 2 to the first line that isn't one.
+usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"; }
+
 # h:mm:ss
 hms() { printf '%d:%02d:%02d' $(($1 / 3600)) $(($1 / 60 % 60)) $(($1 % 60)); }

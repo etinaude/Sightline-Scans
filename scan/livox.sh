@@ -1,47 +1,14 @@
-# Sourced by scan.sh, setup.sh and process/process.sh: where the Livox software lives and how the
-# lidar is wired. Set any LIVOX_* variable in ~/.config/cave-mapping/config (install.sh saves the
-# lidar's port there), or in the environment for one run, e.g. LIVOX_IFACE=enx00e04c680001 for a
-# USB adapter. Without LIVOX_IFACE, the lidar's port is the wired one with a link
-# (machine_lidar_port).
+# Sourced by scan.sh and setup.sh, before set -u: the lidar's network, and running and stopping a
+# recording, on top of the ROS environment (scripts/ros.sh). Set any LIVOX_* variable in
+# ~/.config/cave-mapping/config, or in the environment for one run, e.g.
+# LIVOX_IFACE=enx00e04c680001 for a USB adapter. Without LIVOX_IFACE (or with it empty), the
+# lidar's port is the wired one with a link (machine_lidar_iface).
+source "$(dirname "${BASH_SOURCE[0]}")/../scripts/ros.sh"
 
-# ROS 2 Jazzy with the system python: the PlatformIO venv and conda env lack numpy and catkin_pkg,
-# which rosidl needs, and CMake's FindPython prefers an active venv or conda env over PATH.
-unset VIRTUAL_ENV CONDA_PREFIX
-export PATH="/usr/bin:$PATH"
-source /opt/ros/jazzy/setup.bash
-source "$(dirname "${BASH_SOURCE[0]}")/../scripts/machine.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/../scripts/log.sh"
-cave_config_load
-
-LIVOX_HOME="${LIVOX_HOME:-$HOME/livox}"         # SDK, driver workspace, downloads, the venv
 LIVOX_IFACE=$(machine_lidar_iface)
 LIVOX_HOST_IP="${LIVOX_HOST_IP:-192.168.1.50}"  # this computer, as the Mid-360S manual asks
 LIVOX_NM_CON="${LIVOX_NM_CON:-livox-mid360s}"   # NetworkManager profile that sets that address
 LIVOX_SYNC_SECONDS="${LIVOX_SYNC_SECONDS:-10}"  # a recording is forced onto the disk this often
-LIVOX_SDK="$LIVOX_HOME/sdk"
-LIVOX_WS="$LIVOX_HOME/ws"
-
-livox_source_ws() {
-  if [ ! -f "$LIVOX_WS/install/setup.bash" ]; then
-    log_error "The Livox driver isn't built yet: run ./install.sh first."
-    return 1
-  fi
-  local flags=$-
-  set +u  # colcon's setup files aren't -u safe
-  source "$LIVOX_WS/install/setup.bash"
-  [[ $flags == *u* ]] && set -u
-  return 0
-}
-
-# Keep the computer from sleeping when idle until this script ends. It doesn't stop a laptop
-# suspending on its lid under KDE: tested 2026-12-11, powerdevil suspended past it. There, set
-# Power Management's "When laptop lid closed" to "Do nothing". Started in the background in a
-# session of its own, Ctrl-C doesn't reach it, so it lasts until the script has saved and exited.
-livox_stay_awake() {
-  command -v systemd-inhibit >/dev/null || return 0
-  setsid systemd-inhibit --what=sleep:idle --who="Sightline Scans" --why="$1" --mode=block \
-    tail --pid=$$ -f /dev/null >/dev/null 2>&1 &
-}
 
 # Give $LIVOX_IFACE the address $LIVOX_HOST_IP by switching it to the livox profile.
 livox_net_up() {
@@ -84,11 +51,6 @@ livox_find_lidar() {
     sleep 1
   done
   return 1
-}
-
-# The calling script's header comment, which is its usage.
-livox_usage() {
-  sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"
 }
 
 # Stop a background loop started with ( while sleep N; do ...; done ) &. Its sleep gets INT

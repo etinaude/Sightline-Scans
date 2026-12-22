@@ -207,6 +207,6 @@ case $command in
   feedback) cmd_feedback ;;
   process) cmd_process "$@" ;;
   edit) cmd_edit "$@" ;;
-  -h | --help | help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0" ;;
+  -h | --help | help) usage ;;
   *) die "Unknown command $command: scan, feedback, process or edit (see ./run.sh --help)" ;;
 esac

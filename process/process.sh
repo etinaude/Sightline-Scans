@@ -16,15 +16,15 @@
 set -eo pipefail
 shopt -s inherit_errexit  # map_session runs in $(...): a failed step there must stop it too
 here="$(cd "$(dirname "$0")" && pwd)"
-source "$here/../scan/livox.sh"  # not -u safe, so source before enabling it
-livox_stay_awake "Processing a scan"
+source "$here/../scripts/ros.sh"  # not -u safe, so source before enabling it
+stay_awake "Processing a scan"
 livox_source_ws || exit 1
 set -u
 
 sessions=() out="" skip=8
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h | --help) livox_usage && exit 0 ;;
+    -h | --help) usage && exit 0 ;;
     -o | --out) out=$(realpath -m "${2:?$1 needs a folder}") && shift ;;
     --skip) skip=${2:?$1 needs seconds} && shift ;;
     -*) die "Unknown option $1 (see $0 --help)" ;;
