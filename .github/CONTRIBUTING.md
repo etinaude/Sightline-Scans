@@ -37,7 +37,7 @@ bun run format   # Prettier
 ```
 
 ```bash
-scripts/test.sh -m "not slow"      # the Python tests of Edit, Process and Feedback, as CI runs them (~1 min)
+scripts/test.sh -m "not slow"      # the Python tests of Edit, Process and Feedback, as CI runs them (~2 min)
 scripts/test.sh                    # with the slow merges and wall meshes too (~6 min)
 publish/firebase.sh test           # the security rules (needs Java 21 and the Firebase CLI)
 publish/firebase.sh emulators      # Firebase on this computer, the website at http://localhost:5050

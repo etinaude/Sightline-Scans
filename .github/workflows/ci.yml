@@ -37,7 +37,7 @@ jobs:
       - name: Install Python packages
         run: pip install -r edit/requirements.txt pytest pytest-github-actions-annotate-failures
 
-      # The merges and wall meshes (marked slow) take ~10 s each; run them locally with
+      # The merges and wall meshes (marked slow) take minutes; run them locally with
       # scripts/test.sh.
       - name: Test
         run: python -m pytest edit/tests process -m "not slow" -p no:cacheprovider
