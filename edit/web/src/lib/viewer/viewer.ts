@@ -6,9 +6,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
 import { Frame, vec, type LevelT, type Vec3T, type ViewCameraT } from './coords';
 import { simplify, type OutlineT } from './area';
@@ -16,8 +13,9 @@ import { Edl } from './edl';
 import { Gizmo } from './gizmo';
 import { Picker } from './pick';
 import { MapPoints, disposeObject, makeWalls, type WallsT } from './points';
-import { segmentsTo } from './route';
+import type { SegmentsT } from './route';
 import { MAX_POINT, MODES, disposeShared, sharedUniforms } from './shaders';
+import { Trail } from './trail';
 
 // Colours are used exactly as given. Set before any is made: the viewer's fields already make some.
 THREE.ColorManagement.enabled = false;
@@ -67,9 +65,6 @@ const CLICK_MS = 400;
 const HOLD_MS = 300; // a finger held still this long moves the camera forward (phones)
 const HOLD_PX = 10; // how far it may wander before it's a drag that turns the view instead
 const START = new THREE.Vector3(0.55, 0.6, 0.6).normalize(); // the reset view's direction
-const TRAIL = 0xb8fff2; // the scanner's path: a light accent (the README animation's)
-const TRAIL_WIDTH = 2.5; // CSS px where it's in sight; behind walls, thinner and faint
-const RIG_SIZE = 14; // CSS px: the scanner, while playing
 const FOV = 60; // degrees, top to bottom
 // Riding along the scanner's path: the camera at the scanner, looking the way it went.
 const RIDE_FOV = 75; // wider, as from inside
@@ -83,21 +78,6 @@ const LOOK_PER_PX = 0.004; // radians the view turns per CSS px dragged
 const LOOK_HOLD = 1.5; // seconds a dragged view stays turned while playing...
 const LOOK_BACK = 0.35; // ...before easing back ahead
 const MOVING_MS = 200; // the scanner moved this recently: it's playing
-
-// The scanner while playing: a white dot ringed dark, then light, so it shows on any colour.
-const RIG_VERTEX = `
-uniform float uSize;
-void main() {
-  gl_PointSize = uSize;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-const RIG_FRAGMENT = `
-void main() {
-  float r = length(gl_PointCoord * 2.0 - 1.0);
-  if (r > 1.0) discard;
-  vec3 c = r < 0.5 ? vec3(1.0) : r < 0.72 ? vec3(0.05, 0.06, 0.08) : vec3(0.72, 1.0, 0.95);
-  gl_FragColor = vec4(c, r < 0.72 ? 1.0 : 0.85);
-}`;
 
 // Riding along: angles about the vertical (yaw, 0 along +z) and up from level (pitch).
 type RideT = {
@@ -115,13 +95,6 @@ type RideT = {
 	back: { projection: ProjectionT; target: THREE.Vector3; dir: THREE.Vector3; height: number };
 };
 
-type RouteLineT = {
-	geometry: LineSegmentsGeometry;
-	ends: Uint32Array; // the row each piece ends at (route.ts)
-	lines: LineSegments2[]; // the faint one behind walls, then the one in sight
-	rig: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-};
-
 export class Viewer {
 	heights: [number, number] = [0, 1]; // what the colour ramp spans, above the start
 	extent: [number, number] = [0, 1]; // the lowest and highest point, above the start
@@ -133,8 +106,6 @@ export class Viewer {
 	private readonly renderer: THREE.WebGLRenderer;
 	private readonly scene = new THREE.Scene();
 	private readonly map = new THREE.Group(); // points and walls, in map coordinates
-	private readonly overlay = new THREE.Scene(); // drawn over the map: the scanner's path
-	private readonly overlayMap = new THREE.Group(); // turned with `map`
 	private readonly persp = new THREE.PerspectiveCamera(FOV, 1, 0.03, 1000);
 	private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
 	private camera: ViewCameraT = this.persp;
@@ -147,15 +118,13 @@ export class Viewer {
 	private readonly picker: Picker;
 	private readonly gizmo = new Gizmo();
 	private readonly edl = new Edl();
+	private readonly trail = new Trail();
 	private readonly listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
 	private readonly size = new THREE.Vector2(); // drawing buffer
 	private shift = 0; // CSS px the picture is moved by, to centre it beside the panel
 
 	private points: MapPoints | null = null;
 	private walls: WallsT | null = null;
-	private route: RouteLineT | null = null; // the scanner's path
-	private routeShown = false;
-	private rigShown = false; // the scanner's dot, while playing
 	private ride: RideT | null = null;
 
 	private cuts: CutsT = { above: null, below: null, section: null };
@@ -196,7 +165,6 @@ export class Viewer {
 		this.renderer.localClippingEnabled = true;
 		this.scene.background = new THREE.Color(0x0d1014);
 		this.scene.add(this.map);
-		this.overlay.add(this.overlayMap);
 
 		this.orbit = new OrbitControls(this.persp, canvas);
 		this.orbit.enableDamping = true;
@@ -307,10 +275,10 @@ export class Viewer {
 		this.orbit.dispose();
 		this.fly.dispose();
 		this.clearMesh();
-		this.setRoute(null);
 		if (this.points) disposeObject(this.points.object);
 		this.picker.dispose();
 		this.edl.dispose();
+		this.trail.dispose();
 		this.gizmo.dispose();
 		disposeShared(this.u);
 		this.renderer.dispose();
@@ -335,9 +303,6 @@ export class Viewer {
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(w, h, false);
 		if (this.ride) this.u.uMaxSize.value = RIDE_POINT * this.renderer.getPixelRatio();
-		for (const line of this.route?.lines ?? []) line.material.resolution.set(w, h);
-		if (this.route)
-			this.route.rig.material.uniforms.uSize.value = RIG_SIZE * this.renderer.getPixelRatio();
 		this.renderer.getDrawingBufferSize(this.size);
 		this.edl.resize(this.size);
 		this.fitCameras();
@@ -392,8 +357,7 @@ export class Viewer {
 		this.frame = frame;
 		this.map.quaternion.copy(frame.rotation);
 		this.map.updateMatrixWorld(true);
-		this.overlayMap.quaternion.copy(frame.rotation);
-		this.overlayMap.updateMatrixWorld(true);
+		this.trail.turn(frame.rotation);
 		this.u.uUp.value.copy(frame.up);
 		this.gizmo.setFrame(frame.rotation, frame.levelled);
 		if (fresh) this.fitHeights();
@@ -502,72 +466,20 @@ export class Viewer {
 	}
 
 	// The scanner's path (route.ts's pieces, relative to the view's centre), or null for none.
-	setRoute(segments: { positions: Float32Array; ends: Uint32Array } | null) {
-		if (this.route) {
-			for (const line of this.route.lines) line.material.dispose();
-			this.route.geometry.dispose();
-			this.route.rig.geometry.dispose();
-			this.route.rig.material.dispose();
-			this.overlayMap.clear();
-			this.route = null;
-			this.rigShown = false;
-		}
-		if (segments && segments.ends.length) {
-			const geometry = new LineSegmentsGeometry();
-			geometry.setPositions(segments.positions);
-			const line = (behind: boolean) => {
-				const material = new LineMaterial({
-					color: TRAIL,
-					linewidth: behind ? TRAIL_WIDTH * 0.6 : TRAIL_WIDTH,
-					transparent: behind,
-					opacity: behind ? 0.35 : 1,
-					depthTest: !behind,
-					depthWrite: false
-				});
-				material.resolution.set(window.innerWidth, window.innerHeight);
-				const l = new LineSegments2(geometry, material);
-				l.frustumCulled = false;
-				l.renderOrder = behind ? 0 : 1;
-				return l;
-			};
-			const rigGeometry = new THREE.BufferGeometry();
-			rigGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
-			const rig = new THREE.Points(
-				rigGeometry,
-				new THREE.ShaderMaterial({
-					uniforms: { uSize: { value: RIG_SIZE * this.renderer.getPixelRatio() } },
-					vertexShader: RIG_VERTEX,
-					fragmentShader: RIG_FRAGMENT,
-					transparent: true,
-					depthTest: false,
-					depthWrite: false
-				})
-			);
-			rig.frustumCulled = false;
-			rig.renderOrder = 2;
-			rig.visible = false;
-			this.route = { geometry, ends: segments.ends, lines: [line(true), line(false)], rig };
-			this.overlayMap.add(...this.route.lines, rig);
-		}
+	setRoute(segments: SegmentsT | null) {
+		this.trail.set(segments);
 		this.dirty = true;
 	}
 
 	setRouteShown(on: boolean) {
-		this.routeShown = on;
+		this.trail.shown = on;
 		this.dirty = true;
 	}
 
 	// While playing: the path drawn as far as `row`, and the scanner at `point` (relative to the
 	// view's centre). null: all of the path, and no scanner.
-	setRouteProgress(at: { row: number; point: [number, number, number] } | null) {
-		if (!this.route) return;
-		this.route.geometry.instanceCount = at ? segmentsTo(this.route.ends, at.row) : Infinity;
-		this.rigShown = at !== null;
-		if (at) {
-			const p = this.route.rig.geometry.getAttribute('position') as THREE.BufferAttribute;
-			p.setXYZ(0, ...at.point);
-			p.needsUpdate = true;
-		}
+	setRouteProgress(at: { row: number; point: Vec3T } | null) {
+		this.trail.progress(at);
 		this.dirty = true;
 	}
 
@@ -983,9 +895,9 @@ export class Viewer {
 	follow(point: Vec3T, heading: Vec3T | null) {
 		const ride = this.ride;
 		if (!ride) return;
-		const p = this.overlayMap.localToWorld(vec(point));
+		const p = this.map.localToWorld(vec(point));
 		if (heading) {
-			const d = vec(heading).applyQuaternion(this.overlayMap.quaternion);
+			const d = vec(heading).applyQuaternion(this.map.quaternion);
 			const level = Math.hypot(d.x, d.z);
 			// Straight up or down there's no telling which way it faced: as it was.
 			if (level > 1e-3) ride.wantYaw = Math.atan2(d.x, d.z);
@@ -1135,13 +1047,7 @@ export class Viewer {
 				: this.size.y * 0.5;
 		if (this.points) this.edl.render(r, this.scene, this.camera);
 		else r.render(this.scene, this.camera);
-		if (this.route && this.routeShown) {
-			// Riding along, the camera is where the dot would be.
-			this.route.rig.visible = this.rigShown && !this.ride;
-			r.autoClear = false;
-			r.render(this.overlay, this.camera);
-			r.autoClear = true;
-		}
+		this.trail.render(r, this.camera, this.ride !== null);
 		if (this.points && this.gizmoShown) this.gizmo.render(r, this.camera, window.innerWidth);
 		this.events.onRender?.();
 	}

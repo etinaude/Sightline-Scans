@@ -2,6 +2,7 @@
 // points, in the order they were recorded, it had scanned by then. Playing a scan with a path
 // follows the recording's clock: the scanner walks the line, and the points appear as it got them.
 import type { ViewHeaderT } from '#lib/types/types.ts';
+import type { Vec3T } from './coords';
 
 export type RouteT = {
 	xyz: Float32Array; // 3 per row, relative to the view's centre
@@ -12,23 +13,17 @@ export type RouteT = {
 	end: number;
 };
 
-type PointT = [number, number, number];
-
 type RouteAtT = {
 	time: number; // seconds
 	count: number; // points scanned by then
-	point: PointT; // where the scanner was, relative to the view's centre
+	point: Vec3T; // where the scanner was, relative to the view's centre
 	row: number; // the last row it had reached: the line is drawn to there
 };
 
-const rowAt = (xyz: Float32Array, i: number): PointT => [
-	xyz[3 * i],
-	xyz[3 * i + 1],
-	xyz[3 * i + 2]
-];
+const rowAt = (xyz: Float32Array, i: number): Vec3T => [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]];
 
 // f of the way from p to q.
-const lerp3 = (p: PointT, q: PointT, f: number) => p.map((v, i) => v + f * (q[i] - v)) as PointT;
+const lerp3 = (p: Vec3T, q: Vec3T, f: number) => p.map((v, i) => v + f * (q[i] - v)) as Vec3T;
 
 export function readRoute(header: ViewHeaderT, buf: ArrayBuffer): RouteT | null {
 	const p = header.path;
@@ -55,6 +50,7 @@ export function routeSegments(route: RouteT) {
 	});
 	return { positions, ends: Uint32Array.from(ends) };
 }
+export type SegmentsT = ReturnType<typeof routeSegments>;
 
 // How many of the values, in ascending order, are at most `value`.
 function countUpTo(sorted: ArrayLike<number>, value: number) {
@@ -90,11 +86,11 @@ export function routeAt(route: RouteT, time: number): RouteAtT {
 // Which way the scanner was going at `time`: from `reach` metres back along its path to `reach`
 // metres on, within its part, so a step or a wobble doesn't swing it; null where that part is too
 // short to tell. Not normalised.
-export function headingAt(route: RouteT, time: number, reach = 1.5): PointT | null {
+export function headingAt(route: RouteT, time: number, reach = 1.5): Vec3T | null {
 	const at = routeAt(route, time);
 	const ahead = walk(route, at, 1, reach);
 	const behind = walk(route, at, -1, reach);
-	const d = [0, 1, 2].map((i) => ahead[i] - behind[i]) as PointT;
+	const d = [0, 1, 2].map((i) => ahead[i] - behind[i]) as Vec3T;
 	return Math.hypot(...d) < 0.2 ? null : d;
 }
 
