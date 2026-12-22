@@ -1,8 +1,7 @@
 // The Firestore and Storage rules (publish/*.rules), tested on the emulators.
 //
-// Run them with publish/firebase.sh test (or bun run test:rules): it renders the rules
-// for owner@example.test and starts the emulators around this file. Without the emulators these
-// tests are skipped.
+// Run them with publish/firebase.sh test: it renders the rules for owner@example.test and starts
+// the emulators around this file. Without the emulators these tests are skipped.
 import {
 	assertFails,
 	assertSucceeds,
