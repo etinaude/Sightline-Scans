@@ -45,6 +45,12 @@ machine_lidar_port() {
   fi
 }
 
+# The lidar's port: LIVOX_IFACE, else machine_lidar_port's, else eno2, so messages can name one.
+machine_lidar_iface() {
+  local port=${LIVOX_IFACE:-$(machine_lidar_port)}
+  echo "${port:-eno2}"
+}
+
 # "BUTTON SERIAL": the record button's GPIO line and the display's UART on boards whose header
 # the README maps out; "none none" on others, to be set by hand.
 machine_rig_pins() {
@@ -58,17 +64,16 @@ machine_rig_pins() {
 
 # Write the settings file from what this computer looks like, unless it exists: then it's yours.
 cave_config_init() {
-  local port button serial
+  local button serial
   [ -f "$CAVE_CONFIG" ] && return 0
-  port=${LIVOX_IFACE:-$(machine_lidar_port)}
   read -r button serial <<<"$(machine_rig_pins)"
   mkdir -p "$(dirname "$CAVE_CONFIG")"
   cat >"$CAVE_CONFIG" <<EOF
 # Sightline Scans' settings for this computer, written by install.sh. Yours to edit: re-running
 # it keeps them. Keep comments on lines of their own (systemd reads this file too).
 
-# The Ethernet port the lidar is plugged into (ip -br link lists them).
-LIVOX_IFACE=${port:-eno2}
+# The lidar's Ethernet port (ip -br link); empty: the wired port with a link, worked out each time.
+LIVOX_IFACE=${LIVOX_IFACE:-}
 
 # The rig's record button and display: the cave-rig service. After a change:
 #   sudo systemctl restart cave-rig

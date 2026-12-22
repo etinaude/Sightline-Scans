@@ -46,7 +46,7 @@ install_glim() {
 
 # Everything runs from here, so a piped bash has read the whole script before it starts.
 main() {
-  local rig=auto arg model
+  local rig=auto arg model port
   for arg in "$@"; do
     case $arg in
       --rig) rig=true ;;
@@ -116,14 +116,15 @@ main() {
   cave_config_init
   cave_config_load
   model=$(machine_model)
+  port=$(machine_lidar_iface)
   if [ "$rig" = auto ]; then
     rig=false
     [ -z "$model" ] || rig=true  # a device tree: a single-board computer, so the rig
   fi
-  echo "${model:-A PC}. The lidar's port: $LIVOX_IFACE. The rig's button and display: $rig."
+  echo "${model:-A PC}. The lidar's port: $port. The rig's button and display: $rig."
   echo "Settings, yours to change: $CAVE_CONFIG"
-  [ -e "/sys/class/net/$LIVOX_IFACE" ] ||
-    echo "There's no port $LIVOX_IFACE: set LIVOX_IFACE in $CAVE_CONFIG to the lidar's (ip -br link)."
+  [ -e "/sys/class/net/$port" ] ||
+    echo "There's no port $port: set LIVOX_IFACE in $CAVE_CONFIG to the lidar's (ip -br link)."
 
   if ! $rig; then
     step "GLIM, for Process (sudo)"
@@ -158,7 +159,7 @@ EOF
     cat <<EOF
 
 ufw is on: if the lidar is found but no points arrive, let its traffic in:
-  sudo ufw allow in on $LIVOX_IFACE from 192.168.1.0/24 comment 'Livox Mid-360S'
+  sudo ufw allow in on $port from 192.168.1.0/24 comment 'Livox Mid-360S'
 EOF
   fi
 }

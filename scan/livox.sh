@@ -14,8 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../scripts/log.sh"
 cave_config_load
 
 LIVOX_HOME="${LIVOX_HOME:-$HOME/livox}"         # SDK, driver workspace, downloads, the venv
-LIVOX_IFACE="${LIVOX_IFACE:-$(machine_lidar_port)}"  # Ethernet port the lidar is plugged into
-LIVOX_IFACE="${LIVOX_IFACE:-eno2}"                   # (no link anywhere yet: the usual one)
+LIVOX_IFACE=$(machine_lidar_iface)
 LIVOX_HOST_IP="${LIVOX_HOST_IP:-192.168.1.50}"  # this computer, as the Mid-360S manual asks
 LIVOX_NM_CON="${LIVOX_NM_CON:-livox-mid360s}"   # NetworkManager profile that sets that address
 LIVOX_SYNC_SECONDS="${LIVOX_SYNC_SECONDS:-10}"  # a recording is forced onto the disk this often

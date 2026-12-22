@@ -18,7 +18,6 @@ unit=/etc/systemd/system/cave-rig.service
 rules=/etc/udev/rules.d/60-cave-rig-gpio.rules
 boot_config=/boot/firmware/config.txt
 uart_mark='# cave-mapping: the display'  # starts the lines this adds to $boot_config
-con=${LIVOX_NM_CON:-livox-mid360s}
 # shellcheck source=../scripts/machine.sh
 source "$here/../scripts/machine.sh"
 
@@ -58,6 +57,9 @@ fi
 
 cave_config_init
 cave_config_load
+: "${RIG_BUTTON:=none}" "${RIG_SERIAL:=none}" "${RIG_MAPS:=$HOME/cave_maps}"  # if left out of the file
+con=${LIVOX_NM_CON:-livox-mid360s}  # scan/livox.sh's default
+iface=$(machine_lidar_iface)
 mkdir -p "$RIG_MAPS"
 if [ "${1:-}" = --check ]; then
   check
@@ -89,9 +91,9 @@ if [[ $model == *"Raspberry Pi"* ]] && [ -f "$boot_config" ]; then
   fi
 fi
 
-echo "== Lidar network: '$con' connects by itself on $LIVOX_IFACE"
+echo "== Lidar network: '$con' connects by itself on $iface"
 if nmcli -g NAME connection show | grep -qxF "$con"; then
-  sudo nmcli connection modify "$con" connection.interface-name "$LIVOX_IFACE" \
+  sudo nmcli connection modify "$con" connection.interface-name "$iface" \
     connection.autoconnect yes connection.autoconnect-priority 100
 else
   echo "No '$con' profile: scan/setup.sh makes it (install.sh runs it)." >&2

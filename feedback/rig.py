@@ -100,10 +100,9 @@ def dir_size(path):
 
 
 def lidar_port():
-    """The Ethernet port the lidar is on, found as the livox scripts find it."""
-    found = subprocess.run(['bash', '-c', 'source "$1"; machine_lidar_port', '-', str(MACHINE)],
-                           capture_output=True, text=True).stdout.strip()
-    return found or 'eno2'
+    """The Ethernet port the lidar is on, found as scan.sh finds it (scripts/machine.sh)."""
+    return subprocess.run(['bash', '-c', 'source "$1"; machine_lidar_iface', '-', str(MACHINE)],
+                          capture_output=True, text=True).stdout.strip()
 
 
 def stay_awake():
