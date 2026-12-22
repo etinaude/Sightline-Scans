@@ -184,6 +184,7 @@ class App:
         self.build_queue = queue.PriorityQueue()
         self.build_seq = itertools.count()
         self.builder = None
+        self.out_dirs = set()     # merge folders handed out, made only once a merge gets there
 
     def new_job(self):
         job = Job(self.tmp)
@@ -200,9 +201,11 @@ class App:
     def next_out_dir(self):
         base = os.path.join(self.out_root, time.strftime('merged_%Y%m%d_%H%M%S'))
         path, n = base, 1
-        while os.path.exists(path):
-            n += 1
-            path = f'{base}_{n}'
+        with self.lock:
+            while os.path.exists(path) or path in self.out_dirs:
+                n += 1
+                path = f'{base}_{n}'
+            self.out_dirs.add(path)
         return path
 
     def start(self, job, order, voxel, min_overlap, resolution):

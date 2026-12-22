@@ -163,6 +163,16 @@ def test_closing_stops_every_step(tmp_path, monkeypatch):
         job.proc.stdout.close()
 
 
+def test_merges_started_together_get_folders_of_their_own(tmp_path):
+    """A merge's folder is only made when it gets that far: two started in the same second
+    mustn't be given the same one."""
+    app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
+    try:
+        assert app.next_out_dir() != app.next_out_dir()
+    finally:
+        app.close()
+
+
 def test_serve_opens_localhost(monkeypatch, tmp_path, capsys):
     """Firebase sign-in allows localhost, not 127.0.0.1."""
     def stop(self):
