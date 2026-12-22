@@ -79,7 +79,7 @@
 		transition: border-color 0.15s;
 
 		&.empty {
-			border: 1.5px dashed #4a5464;
+			border: 1.5px dashed $add-line;
 			height: 96px;
 			display: flex;
 			align-items: center;

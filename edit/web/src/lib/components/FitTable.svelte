@@ -37,31 +37,15 @@
 </table>
 
 <style lang="scss">
-	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	table {
-		width: 100%;
-		border-collapse: collapse;
+		@include data-table(110px, 3px 4px);
 		font-size: 12.5px;
-	}
 
-	th,
-	td {
-		text-align: right;
-		padding: 3px 4px;
-		border-bottom: 1px solid $line;
-		white-space: nowrap;
-
-		&:first-child {
-			text-align: left;
-			max-width: 110px;
-			overflow: hidden;
-			text-overflow: ellipsis;
+		th,
+		td {
+			white-space: nowrap;
 		}
-	}
-
-	th {
-		color: $muted;
-		font-weight: 500;
 	}
 </style>

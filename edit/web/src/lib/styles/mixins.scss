@@ -189,6 +189,44 @@
 	}
 }
 
+// A button that's only its label or icon until the pointer is on it.
+@mixin quiet-button($hover: $button) {
+	background: none;
+	border-color: transparent;
+	color: $muted;
+
+	&:hover:not(:disabled) {
+		color: $text;
+		background: $hover;
+	}
+}
+
+// A table of figures: the name first, cut short with … at $name-width, then numbers.
+@mixin data-table($name-width, $padding) {
+	width: 100%;
+	border-collapse: collapse;
+
+	th,
+	td {
+		text-align: right;
+		padding: $padding;
+		border-bottom: 1px solid $line;
+
+		&:first-child {
+			text-align: left;
+			max-width: $name-width;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+	}
+
+	th {
+		color: $muted;
+		font-weight: 500;
+	}
+}
+
 // Read by screen readers, but not shown.
 @mixin visually-hidden {
 	position: absolute;

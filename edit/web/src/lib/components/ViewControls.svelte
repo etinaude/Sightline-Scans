@@ -151,6 +151,7 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	.gap {
 		height: 8px;
@@ -194,28 +195,7 @@
 	}
 
 	table {
-		width: 100%;
-		border-collapse: collapse;
+		@include data-table(150px, 2px 4px);
 		margin-top: 6px;
-	}
-
-	th,
-	td {
-		text-align: right;
-		padding: 2px 4px;
-		border-bottom: 1px solid $line;
-
-		&:first-child {
-			text-align: left;
-			max-width: 150px;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
-	}
-
-	th {
-		color: $muted;
-		font-weight: 500;
 	}
 </style>

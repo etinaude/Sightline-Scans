@@ -193,6 +193,7 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	.head {
 		display: flex;
@@ -200,16 +201,9 @@
 		justify-content: space-between;
 
 		.undo {
+			@include quiet-button;
 			padding: 2px 8px;
 			font-size: 12.5px;
-			background: none;
-			border-color: transparent;
-			color: $muted;
-
-			&:hover:not(:disabled) {
-				color: $text;
-				background: $button;
-			}
 		}
 	}
 

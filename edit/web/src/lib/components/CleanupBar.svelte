@@ -114,6 +114,7 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	// Where a tool's hint goes (Viewport).
 	.bar {
@@ -204,15 +205,8 @@
 		gap: 2px;
 
 		button {
+			@include quiet-button;
 			padding: 6px;
-			background: none;
-			border-color: transparent;
-			color: $muted;
-
-			&:hover:not(:disabled) {
-				color: $text;
-				background: $button;
-			}
 
 			&.on {
 				color: $text;
@@ -234,15 +228,9 @@
 	}
 
 	.close {
+		@include quiet-button($button-l);
 		padding: 6px;
 		margin-left: -6px;
-		background: none;
-		border-color: transparent;
-		color: $muted;
-
-		&:hover {
-			color: $text;
-		}
 	}
 
 	.progress {
