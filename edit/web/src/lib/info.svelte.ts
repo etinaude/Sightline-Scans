@@ -230,8 +230,12 @@ export async function makePhoto(file: File): Promise<PhotoT> {
 const sameAttachment = (a: { name: string; size: number }, b: { name: string; size: number }) =>
 	a.name === b.name && a.size === b.size;
 
+// Whether a scan here is published, but its online copy shows older info than what's saved.
+export const onlineBehind = (online: CloudScanT | undefined, local: InfoSourceT) =>
+	Boolean(online && !onlineMatches(online, local));
+
 // Whether the online scan shows what's saved here.
-export function onlineMatches(scan: CloudScanT, local: InfoSourceT) {
+function onlineMatches(scan: CloudScanT, local: InfoSourceT) {
 	const info = local.info ?? emptyInfo();
 	const photos = INFO_PHOTOS.every((p) =>
 		info[p.key] ? scan.files[p.online]?.size === local[p.local]?.size : !scan.files[p.online]

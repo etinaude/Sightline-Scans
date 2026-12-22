@@ -3,8 +3,9 @@
 // waiting for the server.
 import { apiJson, message } from '#lib/api.ts';
 import { tagWords } from '#lib/info.ts';
+import { EDITOR } from '#lib/mode.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
-import type { ScanKindT, ScanT } from '#lib/types/types.ts';
+import type { CloudScanT, ScanKindT, ScanT } from '#lib/types/types.ts';
 
 // The kinds the filter offers; a scan still saving is shown with the final scans.
 export const KINDS: { kind: ScanKindT; label: string }[] = [
@@ -38,6 +39,11 @@ class Library {
 	// The scan in this folder (relative to the library's), if it's here.
 	inFolder(folder: string) {
 		return this.scans.find((s) => s.folder === folder);
+	}
+
+	// The scan a published one was published from, if it's on this computer (the editor's only).
+	sourceOf(scan: CloudScanT) {
+		return EDITOR && scan.source ? this.inFolder(scan.source.folder) : undefined;
 	}
 
 	count(kind: ScanKindT) {

@@ -16,8 +16,7 @@
 	let files = $derived(
 		(scan.attachments ?? []).map((f) => ({ name: f.name, size: f.size, href: f.url }))
 	);
-	// The local scan it was published from, when it's on this computer (the editor's only).
-	let source = $derived(EDITOR && scan.source ? library.inFolder(scan.source.folder) : undefined);
+	let source = $derived(library.sourceOf(scan));
 
 	$effect(() => {
 		if (EDITOR && account.owner && !library.loaded) library.refresh();

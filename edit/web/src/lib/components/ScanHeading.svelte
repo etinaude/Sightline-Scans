@@ -3,7 +3,7 @@
 	// or not yet online, then what it is and when, for the panel's heading.
 	import { cloud } from '#lib/cloud.svelte.ts';
 	import { configured } from '#lib/firebase.ts';
-	import { drafts, onlineMatches } from '#lib/info.svelte.ts';
+	import { drafts, onlineBehind } from '#lib/info.svelte.ts';
 	import { KIND_LABEL, when } from '#lib/library.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { ScanDetailT } from '#lib/types/types.ts';
@@ -20,7 +20,7 @@
 			: []
 	);
 	let published = $derived(detail && configured ? cloud.fromSource(detail.folder) : undefined);
-	let unpublished = $derived(Boolean(detail && published && !onlineMatches(published, detail)));
+	let unpublished = $derived(!!detail && onlineBehind(published, detail));
 </script>
 
 <div class="title">

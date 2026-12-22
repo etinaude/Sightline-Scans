@@ -3,7 +3,7 @@
 	// (the spacing is chosen there); or, when it's published and only its Info has changed since,
 	// putting the Info online without uploading its points again.
 	import { message } from '#lib/api.ts';
-	import { onlineMatches, updateOnline } from '#lib/info.svelte.ts';
+	import { onlineBehind, updateOnline } from '#lib/info.svelte.ts';
 	import type { CloudScanT, ScanDetailT } from '#lib/types/types.ts';
 
 	let { detail, published }: { detail: ScanDetailT; published?: CloudScanT } = $props();
@@ -11,7 +11,7 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
-	let stale = $derived(Boolean(published && !onlineMatches(published, detail)));
+	let stale = $derived(onlineBehind(published, detail));
 
 	async function putOnline() {
 		if (!published) return;

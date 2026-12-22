@@ -83,8 +83,7 @@
 
 	let edits = $derived({ labels: form.labels.map((l, i) => l.trim() || scan.labels[i]) });
 	let dirty = $derived(edits.labels.join('\n') !== scan.labels.join('\n'));
-	// The local scan it was published from, when it's on this computer.
-	let source = $derived(EDITOR && scan.source ? library.inFolder(scan.source.folder) : undefined);
+	let source = $derived(library.sourceOf(scan));
 
 	async function run(what: string, job: () => Promise<void>) {
 		busy = what;
