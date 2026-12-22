@@ -5,6 +5,8 @@
 	import { view } from '#lib/view.svelte.ts';
 	import { formatLength } from '#lib/viewer/coords.ts';
 
+	const THICKNESS = { min: 0.05, max: 2 }; // metres
+
 	let section = $derived(view.cuts.section);
 
 	function describe(m: MeasureT) {
@@ -58,13 +60,14 @@
 				<span>
 					<input
 						type="number"
-						min="0.05"
-						max="2"
+						min={THICKNESS.min}
+						max={THICKNESS.max}
 						step="0.05"
 						value={section.thickness}
 						onchange={(e) => {
 							const v = parseFloat(e.currentTarget.value);
-							if (v >= 0.05 && v <= 2) view.setSectionThickness(v);
+							if (v >= THICKNESS.min && v <= THICKNESS.max) view.setSectionThickness(v);
+							else e.currentTarget.value = String(section.thickness);
 						}}
 					/>
 					m
@@ -79,7 +82,7 @@
 	{/if}
 	{#if tools.measures.length > 1}
 		<div class="buttons">
-			<button onclick={() => tools.clearMeasures()}> Clear the measurements </button>
+			<button onclick={() => tools.clearMeasures()}>Clear the measurements</button>
 		</div>
 	{/if}
 	{#if tools.measures.length}

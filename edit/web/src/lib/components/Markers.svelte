@@ -49,7 +49,10 @@
 								value={m.name}
 								aria-label="Marker name"
 								maxlength="60"
-								onchange={(e) => tools.renameMarker(m.id, e.currentTarget.value)}
+								onchange={(e) => {
+									tools.renameMarker(m.id, e.currentTarget.value);
+									e.currentTarget.value = m.name; // an empty name isn't taken
+								}}
 							/>
 							{#if tools.canAddPhotos}
 								<label class="pick" title="Add photos taken here">
