@@ -29,13 +29,13 @@ on the web.
 
 ## The five parts
 
-| Part                       | What it does                                                                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 📸 **Scan**                | A Livox Mid-360S lidar on a battery-powered rig records the place as you walk through it. A waterproof button starts and stops it.              |
-| 🔘 **Feedback**            | A round screen on an ESP32 shows the rig's state: hold still, recording, time left on the SSD, warnings.                                        |
-| ⚙️ **Process**             | At home, [GLIM](https://koide3.github.io/glim/) turns each recording into a map and closes its loops; several sessions can be joined into one. |
-| ✏️ **Edit**                | A browser editor merges maps, cleans them up, makes walls, levels the floor, and adds the place's type, info, markers and photos.               |
-| 🌐 **Publish**             | From the editor, upload a scan to the online library, where anyone can view it in 3D and download it.                                           |
+| Part            | What it does                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 📸 **Scan**     | A Livox Mid-360S lidar on a battery-powered rig records the place as you walk through it. A waterproof button starts and stops it.             |
+| 🔘 **Feedback** | A round screen on an ESP32 shows the rig's state: hold still, recording, time left on the SSD, warnings.                                       |
+| ⚙️ **Process**  | At home, [GLIM](https://koide3.github.io/glim/) turns each recording into a map and closes its loops; several sessions can be joined into one. |
+| ✏️ **Edit**     | A browser editor merges maps, cleans them up, makes walls, levels the floor, and adds the place's type, info, markers and photos.              |
+| 🌐 **Publish**  | From the editor, upload a scan to the online library, where anyone can view it in 3D and download it.                                          |
 
 ## 🚀 Install
 
@@ -46,14 +46,14 @@ M5, Raspberry Pi 4 or 5). Plug the lidar (powered), the button and the display i
 curl -fsSL https://raw.githubusercontent.com/etinaude/Sightline-Scans/main/install.sh | bash
 ```
 
-It installs everything into `~/cave-mapping` and `~/livox`, asking for sudo for apt. On a
-single-board computer it also flashes the display and starts the button and display at boot.
-Re-run it to update. Its settings for this computer (the lidar's port, the button's pins) are in
-`~/.config/cave-mapping/config`.
+It installs everything into `~/cave-mapping` and `~/livox`, and asks for sudo for what goes into
+the system. On a single-board computer it also flashes the display and starts the button and
+display at boot. Re-run it to update. Its settings for this computer (the lidar's port, the
+button's pins) are in `~/.config/cave-mapping/config`.
 
-If the system isn't on the SSD, mount the SSD at `~/cave_maps`: recordings go there. The rig won't record
-onto an SD card or eMMC: if its screen says _SSD not mounted_, check the SSD's cable (or set
-`RIG_ALLOW_SD=1` in the settings to record there anyway).
+If the system isn't on the SSD, mount the SSD at `~/cave_maps`: recordings go there. The rig
+won't record onto an SD card or eMMC: if its screen says _SSD not mounted_, check the SSD's cable
+(or set `RIG_ALLOW_SD=1` in the settings to record there anyway).
 
 ## 🧭 Use
 
@@ -128,11 +128,13 @@ To merge in the terminal instead: `./run.sh edit A/map.pcd B/map.pcd -o ~/cave_m
 ### 🌐 Publish
 
 Sign in as the owner (avatar, top right) and use a scan's **Publish** tab, where you can also pick
-the view it opens on. Published scans appear at **[caves.etinaude.dev](https://caves.etinaude.dev)**
-with their info and a download button.
-Locations are shown to about 1 km unless you choose otherwise, and photos lose their GPS
-position. Tick **Publish the raw recordings** to add the sessions' bags, unprocessed, to the
-download (zstd-compressed, about half their size: several GB for a long trip). To run an online library of your own, see
+the view it opens on. Published scans appear at
+**[caves.etinaude.dev](https://caves.etinaude.dev)** with their info and a download button.
+Locations are shown to about 1 km unless you choose otherwise, and photos lose their GPS position.
+Tick **Publish the raw recordings** to add the sessions' bags, unprocessed, to the download
+(zstd-compressed, about half their size: several GB for a long trip).
+
+To run an online library of your own, see
 [CONTRIBUTING](.github/CONTRIBUTING.md#your-own-online-library).
 
 ## 🔧 Hardware
@@ -156,18 +158,23 @@ download (zstd-compressed, about half their size: several GB for a long trip). T
 The lidar takes 9–27 V through Livox's M12 splitter (sold separately), which also breaks out its
 Ethernet. One NP-F970 lasts about 6.5 h, and the 1 TB SSD holds about 65 h of recording.
 
+The display slides into the tripod's cold shoe in a 3D-printed holder, in
+[`hardware/display-mount/`](hardware/display-mount): print `cover.step` and `body_foot_left.step` or
+`body_foot_right.step`, by the side the foot goes, and screw them together with four M2 × 6–10 mm.
+It hasn't been printed yet, so print `fit_test_foot.step` first to check it fits the shoe.
+
 ## 🩺 Troubleshooting
 
-| Symptom                                    | Fix                                                                                                        |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `No Ethernet link on <port>`               | Power the lidar and plug it in, or set `LIVOX_IFACE` in `~/.config/cave-mapping/config` (`ip -br link`)    |
-| `No lidar found`                           | Wait a few seconds after power-on. With ufw on: `sudo ufw allow in on <port> from 192.168.1.0/24`          |
-| `isn't installed` or `isn't built`         | Re-run `./install.sh`                                                                                      |
-| The map smears, or Process makes no map    | Hold the rig still for the first 10 s and walk more slowly; start where there's detail                     |
-| The power was cut mid-scan                 | Process it as usual: the bag is repaired first, and loses at most its last 10 s                            |
-| The display says _No signal_               | `feedback/setup.sh --check`, then `journalctl -u cave-rig`; check TX goes to the display's RX           |
-| The button does nothing                    | `journalctl -u cave-rig` says why                                                                          |
-| _Sign-in isn't allowed from this address_  | Open the editor at `localhost`, not `127.0.0.1`                                                            |
+| Symptom                                   | Fix                                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `No Ethernet link on <port>`              | Power the lidar and plug it in, or set `LIVOX_IFACE` in `~/.config/cave-mapping/config` (`ip -br link`) |
+| `No lidar found`                          | Wait a few seconds after power-on. With ufw on: `sudo ufw allow in on <port> from 192.168.1.0/24`       |
+| `isn't installed` or `isn't built`        | Re-run `./install.sh`                                                                                   |
+| The map smears, or Process makes no map   | Hold the rig still for the first 10 s and walk more slowly; start where there's detail                  |
+| The power was cut mid-scan                | Process it as usual: the bag is repaired first, and loses at most its last 10 s                         |
+| The display says _No signal_              | `feedback/setup.sh --check`, then `journalctl -u cave-rig`; check TX goes to the display's RX           |
+| The button does nothing                   | `journalctl -u cave-rig` says why                                                                       |
+| _Sign-in isn't allowed from this address_ | Open the editor at `localhost`, not `127.0.0.1`                                                         |
 
 Contributing, development and running your own online library: [CONTRIBUTING](.github/CONTRIBUTING.md).
 Security problems: report them [privately](.github/SECURITY.md).
