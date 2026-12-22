@@ -18,7 +18,7 @@ import time
 import tty
 from pathlib import Path
 
-BASE = {'v': 1, 'mode': 'record', 'hold': 0, 'rate': 0, 'free': 812345, 'total': 953869,
+BASE = {'v': 1, 'hold': 0, 'rate': 0, 'free': 812345, 'total': 953869,
         'left': 3240, 'lidar': 1, 'temp': 47.5, 'n': 2, 'msg': '', 'warn': ''}
 SCREENS = [  # (what you should see, the line's own fields)
     ('READY, last 12:34 3.21 GB', {'state': 'idle', 't': 754, 'size': 3210}),
@@ -26,8 +26,7 @@ SCREENS = [  # (what you should see, the line's own fields)
     ('STARTING, spinner', {'state': 'starting', 't': 4, 'size': 0}),
     ('HOLD STILL 7', {'state': 'rec', 't': 3, 'hold': 7, 'size': 14, 'rate': 4100}),
     ('REC 12:34, 3.21 GB', {'state': 'rec', 't': 754, 'size': 3210, 'rate': 4170}),
-    ('REC 1:15:23, mapping, hot', {'state': 'rec', 'mode': 'slam', 't': 4523, 'size': 18842,
-                                   'rate': 4160, 'temp': 71.0}),
+    ('REC 1:15:23, warm', {'state': 'rec', 't': 4523, 'size': 18842, 'rate': 4160, 'temp': 71.0}),
     ('REC, amber "LiDAR unplugged"', {'state': 'rec', 't': 1325, 'size': 5470, 'lidar': 0,
                                       'warn': 'LiDAR unplugged'}),
     ('SAVING 7.51 GB', {'state': 'stopping', 't': 1802, 'size': 7514}),

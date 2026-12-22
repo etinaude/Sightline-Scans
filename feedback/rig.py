@@ -13,7 +13,7 @@ Enter the button and `--serial /dev/ttyACM0` feeds a display plugged in by USB (
 lines instead).
 
 The line (sizes in MB, rate in kB/s, t and hold in s, left in minutes):
-  {"v":1,"state":"rec","mode":"record","t":754,"hold":0,"size":3210,"rate":4170,"free":812345,
+  {"v":1,"state":"rec","t":754,"hold":0,"size":3210,"rate":4170,"free":812345,
    "total":953869,"left":3245,"lidar":1,"temp":47.5,"n":3,"msg":"","warn":""}
 state   idle, starting, rec, stopping, error, or off (the service stopped: the rig is shutting down)
 t,size  the recording so far; in idle and error, the last one's
@@ -557,7 +557,6 @@ class Rig:
         return {
             'v': 1,
             'state': self.state,
-            'mode': 'record',  # the display's protocol has room for others; recording is the one
             't': int(t),
             'hold': max(0, int(HOLD - (now - self.rec_at) + 0.999)) if self.state == 'rec' else 0,
             'size': int(size / 1e6),

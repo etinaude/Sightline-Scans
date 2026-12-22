@@ -282,7 +282,7 @@ void recording(LGFX_Sprite& c, const Status& s, uint32_t ageMs) {
   quantity(c, Y_SUB, num, unit, LARGE, BODY, WHITE);
 
   char rate[24];
-  snprintf(rate, sizeof rate, "%.1f MB/s%s", s.rateKb / 1e3, s.slam ? "  mapping" : "");
+  snprintf(rate, sizeof rate, "%.1f MB/s", s.rateKb / 1e3);
   note(c, s, rate);
   footer(c, s);
 }

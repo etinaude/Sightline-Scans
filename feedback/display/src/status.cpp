@@ -26,7 +26,6 @@ bool parseStatus(const char* line, Status& out) {
 
   Status s;
   s.state = state;
-  s.slam = doc["mode"] == "slam";
   s.t = doc["t"] | 0u;
   s.hold = doc["hold"] | 0u;
   s.sizeMb = doc["size"] | 0u;

@@ -7,7 +7,6 @@ enum class State : uint8_t { Unknown, Idle, Starting, Rec, Stopping, Error, Off 
 
 struct Status {
   State state = State::Unknown;
-  bool slam = false;       // the old live-map mode; rig.py now only records
   uint32_t t = 0;          // s recorded (in idle and error: the last recording's)
   uint32_t hold = 0;       // s the rig should still be held still
   uint32_t sizeMb = 0;     // the recording's size
