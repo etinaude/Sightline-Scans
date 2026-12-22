@@ -261,9 +261,9 @@ class Publisher {
 		try {
 			const { db, fs } = await firebase();
 			const { storage, st } = await fileStore();
-			// Which online scan is this one's, from the owner's list as it is now: one read as a
-			// visitor, or not read, lacks the hidden scans, and it would be published twice.
-			if (!cloud.loaded || !cloud.asOwner || cloud.error) await cloud.refresh();
+			// Which online scan is this one's, from the owner's list as it is now: without the hidden
+			// scans it would be published twice.
+			await cloud.readAsOwner();
 			if (cloud.error) throw new Error(`Couldn't read the online library: ${cloud.error}`);
 			const existing = separate ? null : (cloud.fromSource(detail.folder) ?? null);
 			// A retry carries on with the new scan it started; never with one published before (once
@@ -558,7 +558,7 @@ class Publisher {
 	#forget() {
 		// A new scan's upload that stopped part way has no document: nothing else would delete it.
 		const dropped = this.#target;
-		if (dropped && !dropped.existing) void removeUnused(dropped.docId, new Set()).catch(() => {});
+		if (dropped && !dropped.existing) void removeUnused(dropped.docId).catch(() => {});
 		this.#target = null;
 		this.#uploaded.clear();
 		this.#photoOf.clear();

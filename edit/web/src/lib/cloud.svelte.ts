@@ -11,8 +11,9 @@ import { assignSlugs, chooseSlug, type SluggableT } from '#lib/slug.ts';
 import { counted, gunzip } from '#lib/streams.ts';
 import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
 
-// The fields the owner edits on a published scan.
-export type EditT = Partial<Pick<CloudScanT, 'name' | 'cave' | 'notes' | 'labels' | 'public'>>;
+// The fields the owner edits on a published scan as they are. A new name goes through
+// updateOnline (info.svelte.ts), which gives it its slug and link picture too.
+export type EditT = Partial<Pick<CloudScanT, 'labels' | 'public'>>;
 
 type TimestampLikeT = { toDate(): Date } | null | undefined;
 
@@ -59,7 +60,7 @@ class Cloud {
 	// The slug to store for a scan the owner publishes (id null: a new one) or updates under this
 	// name, unique among all the scans, hidden ones too.
 	async newSlug(id: string | null, name: string): Promise<string> {
-		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
+		await this.readAsOwner();
 		if (this.error) throw new Error(this.error);
 		return chooseSlug(id, name, this.scans.map(sluggable));
 	}
@@ -71,6 +72,12 @@ class Cloud {
 			if (configured && account.ready && (!this.loaded || this.asOwner !== account.owner))
 				void this.refresh();
 		});
+	}
+
+	// Read the list again unless it's the owner's as it stands: one read as a visitor, or not read,
+	// lacks the hidden scans. `error` says if it failed.
+	async readAsOwner() {
+		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
 	}
 
 	async refresh() {
@@ -95,10 +102,9 @@ class Cloud {
 		}
 	}
 
-	// Give each scan whose card picture is missing or out of date (published before cards, or its
-	// picture changed since) a new one, one at a time, behind the list. Not counted as a change
-	// (updatedAt); one that fails is tried again next time. Each scan as the list has it now: a
-	// refresh meanwhile starts another run, and the two must not both make one.
+	// A card picture for each scan whose card is missing or out of date, one at a time, behind the
+	// list; not counted as a change (updatedAt), and one that fails is tried again next time. Each
+	// scan as the list has it now: a refresh meanwhile starts another run, which mustn't make it too.
 	async #addCards() {
 		const { db, fs } = await firebase();
 		for (const { id } of this.scans) {
@@ -110,9 +116,7 @@ class Cloud {
 			try {
 				const made = await cardFile(source, Boolean(s.files.cover));
 				await fs.updateDoc(fs.doc(db, 'scans', id), { 'files.card': made });
-				this.scans = this.scans.map((o) =>
-					o.id === id ? { ...o, files: { ...o.files, card: made } } : o
-				);
+				this.#patch(id, (o) => ({ files: { ...o.files, card: made } }));
 			} catch {
 				// Offline, or the list changed under it: the card shows the file meanwhile.
 			} finally {
@@ -121,29 +125,35 @@ class Cloud {
 		}
 	}
 
-	// Scans published before slugs and link pictures get them, once a session each: the slug as
-	// worked out now, stored so it stays put however the others change (only the slug changes, not
-	// updatedAt), and share.jpg (#lib/share.ts). One the rules refuse (older than them, or deployed
-	// before slugs) keeps a worked-out slug and shows its picture.
+	// Once a session: store the worked-out slug (only `slug` changes, not updatedAt) and make
+	// share.jpg for scans published before them; one the rules refuse keeps a computed slug.
 	async #backfill() {
 		const { db, fs } = await firebase();
-		const put = (id: string, change: (s: CloudScanT) => Partial<CloudScanT>) =>
-			(this.scans = this.scans.map((o) => (o.id === id ? { ...o, ...change(o) } : o)));
 		for (const s of this.scans) {
 			if (this.#backfilled.has(s.id)) continue;
 			this.#backfilled.add(s.id);
 			if (!s.slug) {
 				const slug = this.slugOf(s);
 				fs.updateDoc(fs.doc(db, 'scans', s.id), { slug }).then(
-					() => put(s.id, () => ({ slug })),
+					() => this.#patch(s.id, () => ({ slug })),
 					() => {}
 				);
 			}
 			if (!s.files.share)
 				refreshShare(s).then(
-					({ files: { share } }) => share && put(s.id, (o) => ({ files: { ...o.files, share } }))
+					({ files: { share } }) =>
+						share && this.#patch(s.id, (o) => ({ files: { ...o.files, share } }))
 				);
 		}
+	}
+
+	#patch(id: string, change: (s: CloudScanT) => Partial<CloudScanT>) {
+		this.scans = this.scans.map((s) => (s.id === id ? { ...s, ...change(s) } : s));
+	}
+
+	// A scan as its document now is, in place of the one listed.
+	put(scan: CloudScanT) {
+		this.scans = this.scans.map((s) => (s.id === scan.id ? scan : s));
 	}
 
 	async get(id: string): Promise<CloudScanT | null> {
@@ -156,7 +166,7 @@ class Cloud {
 	// stored slug is found in the whole list, which also tells its worked-out slug.
 	async find(key: string): Promise<CloudScanT | null> {
 		const known = this.scans.find((s) => this.slugOf(s) === key || s.id === key);
-		if (known) return (await this.get(known.id)) ?? null;
+		if (known) return this.get(known.id);
 		const { db, fs } = await firebase();
 		// Rules aren't filters: visitors must ask only for public scans, or be refused.
 		const filters = [fs.where('slug', '==', key), fs.limit(1)];
@@ -173,7 +183,6 @@ class Cloud {
 		return this.scans.find((s) => this.slugOf(s) === key || s.id === key) ?? byId;
 	}
 
-	// Searched, filtered and sorted as the Scans page asks.
 	shown(look: LookT, sort: SortT): CloudScanT[] {
 		const matches = matcher(look);
 		return this.scans
@@ -194,7 +203,7 @@ class Cloud {
 	async update(id: string, edit: EditT) {
 		const { db, fs } = await firebase();
 		await fs.updateDoc(fs.doc(db, 'scans', id), { ...edit, updatedAt: fs.serverTimestamp() });
-		this.scans = this.scans.map((s) => (s.id === id ? { ...s, ...edit } : s));
+		this.#patch(id, () => edit);
 	}
 
 	// The document first, so nobody is shown a scan whose files are going; then every file under
@@ -203,24 +212,13 @@ class Cloud {
 		const { db, fs } = await firebase();
 		await fs.deleteDoc(fs.doc(db, 'scans', id));
 		this.scans = this.scans.filter((s) => s.id !== id);
-		await removeFiles(`scans/${id}`);
+		await removeUnused(id);
 	}
 }
 
-// Delete every file under a Storage folder, however deep.
-export async function removeFiles(folder: string) {
-	const { storage, st } = await fileStore();
-	const walk = async (ref: ReturnType<typeof st.ref>) => {
-		const list = await st.listAll(ref);
-		await Promise.all(list.items.map((item) => st.deleteObject(item)));
-		for (const sub of list.prefixes) await walk(sub);
-	};
-	await walk(st.ref(storage, folder));
-}
-
-// Delete every file of a scan its document no longer points at (`keep`: their paths): those
-// replaced, and any upload left half done.
-export async function removeUnused(scanId: string, keep: Set<string>) {
+// Delete every file of a scan, however deep, but those its document points at (`keep`: their
+// paths): those replaced, and any upload left half done.
+export async function removeUnused(scanId: string, keep: ReadonlySet<string> = new Set()) {
 	const { storage, st } = await fileStore();
 	const walk = async (ref: ReturnType<typeof st.ref>) => {
 		const list = await st.listAll(ref);
