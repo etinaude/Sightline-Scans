@@ -39,7 +39,7 @@ function numbered(base: string, n: number | string) {
 }
 
 // The name's slug, numbered past those taken.
-export function freeSlug(name: string, taken: Set<string>): string {
+function freeSlug(name: string, taken: Set<string>): string {
 	const base = slugify(name);
 	if (!taken.has(base)) return base;
 	for (let n = 2; ; n++) if (!taken.has(numbered(base, n))) return numbered(base, n);

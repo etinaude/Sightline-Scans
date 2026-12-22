@@ -14,7 +14,7 @@ import { meshBytes, readMesh } from '#lib/viewer/bins.ts';
 
 // One file in the zip: made here (data), fetched as it is (url), or the walls, fetched in the
 // viewer's format and turned into PLY (url and walls).
-export type EntryT = {
+type EntryT = {
 	name: string; // its path in the zip
 	size: number; // its bytes in the zip
 	what: string; // for messages: "every point", "the walls"…
@@ -24,7 +24,7 @@ export type EntryT = {
 	fetches?: number; // bytes fetched for it, when not its size (the walls come gzipped)
 };
 
-export type ZipPlanT = { zip: string; entries: EntryT[] };
+type ZipPlanT = { zip: string; entries: EntryT[] };
 
 // What each file is called in the zip, when the scan has it.
 export type NamesT = {
@@ -110,7 +110,7 @@ const photosOf = (m: CloudScanT['markers'][number]) => filesOf(m.photos, 'photo'
 
 // Its raw recordings that really are, each in a folder of its own named after its session, its
 // files under names with no folder in them.
-export function recordingsOf(scan: CloudScanT): ZipRecordingT[] {
+function recordingsOf(scan: CloudScanT): ZipRecordingT[] {
 	const list: unknown = scan.recordings;
 	if (!Array.isArray(list)) return [];
 	const seen = new Set<string>();
@@ -184,13 +184,13 @@ export function scanJson(scan: CloudScanT, link: string | null, names: NamesT) {
 }
 
 // The markers' photos, each once, in the order the markers have them.
-export const markerPhotos = (scan: CloudScanT): CloudFileT[] => [
+const markerPhotos = (scan: CloudScanT): CloudFileT[] => [
 	...new Map(scan.markers.flatMap(photosOf).map((f) => [f.name, f])).values()
 ];
 
 // The markers as a saved scan has them (markers.json and markers.csv), in the points' frame, their
 // photos named as they are in photos/.
-export function markersJson(scan: CloudScanT) {
+function markersJson(scan: CloudScanT) {
 	return {
 		levelled: scan.levelled,
 		markers: scan.markers.map((m) => ({
@@ -244,8 +244,7 @@ export function wallsHeader(h: MeshHeaderT): string {
 	].join('\n');
 }
 
-export const wallsSize = (h: MeshHeaderT) =>
-	wallsHeader(h).length + h.vertices * 12 + h.triangles * 13;
+const wallsSize = (h: MeshHeaderT) => wallsHeader(h).length + h.vertices * 12 + h.triangles * 13;
 
 // mesh.bin, gunzipped.
 export function wallsPly(h: MeshHeaderT, bin: ArrayBuffer): Uint8Array {

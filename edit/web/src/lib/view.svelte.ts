@@ -24,7 +24,7 @@ import {
 } from '#lib/viewer/viewer.ts';
 
 // The point under the cursor, with what's known about it.
-export type HoverT = PickT & {
+type HoverT = PickT & {
 	intensity: number | null;
 	source: number | null;
 	fit: number | null;
@@ -32,7 +32,7 @@ export type HoverT = PickT & {
 
 const NO_CUTS: CutsT = { above: null, below: null, section: null };
 // Intensities (0-1) hidden above and below; null: none.
-export type IntensityCutsT = { above: number | null; below: number | null };
+type IntensityCutsT = { above: number | null; below: number | null };
 const NO_INTENSITY_CUTS: IntensityCutsT = { above: null, below: null };
 // The colourings on offer: the website's are height and intensity; scan and fit, which show how
 // a merge went, are the editor's.
@@ -42,7 +42,7 @@ export const MODES: ColourModeT[] = EDITOR
 const PROJECTIONS: ProjectionT[] = ['3d', 'plan', 'elevation'];
 const PLAY_SECONDS = 15; // playing a scan, start to end
 // Riding along: times as fast as it was scanned. A walk through a cave goes by at a fast walk.
-export const SPEEDS = [1, 2, 4, 8, 16, 32];
+const SPEEDS = [1, 2, 4, 8, 16, 32];
 
 class View {
 	viewer: Viewer | null = null;

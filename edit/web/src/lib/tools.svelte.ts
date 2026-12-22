@@ -9,7 +9,7 @@ import { view } from '#lib/view.svelte.ts';
 import { split, upFromPoints, vec, type Vec3T } from '#lib/viewer/coords.ts';
 import type { PickT } from '#lib/viewer/viewer.ts';
 
-export type ToolT = 'none' | 'measure' | 'marker' | 'level' | 'section' | 'area';
+type ToolT = 'none' | 'measure' | 'marker' | 'level' | 'section' | 'area';
 export type MeasureT = { id: number; points: Vec3T[] };
 export type MarkerT = { id: number; name: string; note: string; p: Vec3T; photos: string[] };
 

@@ -7,8 +7,7 @@
 import { cleanName, extOf, unreserved } from '#lib/files.ts';
 import type { CloudScanT, ScanDetailT } from '#lib/types/types.ts';
 
-export type TagGroupT =
-	'type' | 'place' | 'built' | 'outside' | 'cave' | 'hazard' | 'access' | 'good';
+type TagGroupT = 'type' | 'place' | 'built' | 'outside' | 'cave' | 'hazard' | 'access' | 'good';
 
 export type TagT = {
 	id: string; // stored in info.json and online: never change one

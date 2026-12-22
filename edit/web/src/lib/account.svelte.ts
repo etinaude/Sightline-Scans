@@ -11,7 +11,7 @@ import { auth, configured, fbCode, fbMessage, firebase } from '#lib/firebase.ts'
 import { EDITOR, EMULATORS } from '#lib/mode.ts';
 import { store, stored } from '#lib/storage.ts';
 
-export type UserT = { email: string | null; name: string | null; photo: string | null };
+type UserT = { email: string | null; name: string | null; photo: string | null };
 
 const SIGNED_IN = 'cave-scans:signed-in'; // localStorage: restore sign-in at load
 const OWNER = 'cave-scans:owner'; // the user id last confirmed as the owner, for when offline

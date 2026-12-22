@@ -2,7 +2,7 @@
 // walls, save). The server runs one task at a time per job; this polls it and loads what it makes.
 // A scan from the library is finished the same way (edit): its job starts from the scan as it is.
 import { replaceState } from '$app/navigation';
-import { api, apiBuffer, apiJson, message, sleep, upload } from '#lib/api.ts';
+import { api, apiBuffer, apiJson, message, putFile, sleep } from '#lib/api.ts';
 import { CLOUD_TYPES, defaultName, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
 import { readHash, writeHash } from '#lib/hash.ts';
 import { tools } from '#lib/tools.svelte.ts';
@@ -218,7 +218,7 @@ class Session {
 		const parts: [string, File][] = [[`jobs/${this.jobId}/files/${f.id}`, f.file!]];
 		if (f.path) parts.push([`jobs/${this.jobId}/files/${f.id}/path`, f.path]);
 		for (const [i, [url, file]] of parts.entries()) {
-			const { done, abort } = upload(url, file, f.label, (p) => {
+			const { done, abort } = putFile(url, file, f.label, (p) => {
 				if (i === 0) f.progress = p;
 			});
 			this.#uploads.set(f.id, abort);

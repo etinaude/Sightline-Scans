@@ -36,8 +36,8 @@ export const NOT_SET_UP = EDITOR
 	? "The online library isn't set up in this copy of the editor: edit/web/.env needs the Firebase config (see edit/web/.env.example)."
 	: 'The online library isn’t set up on this website: it was built without the Firebase config.';
 
-export type SignInT = { auth: AuthSdk.Auth; authSdk: typeof AuthSdk };
-export type BaseT = { app: FirebaseApp; db: StoreSdk.Firestore; fs: typeof StoreSdk };
+type SignInT = { auth: AuthSdk.Auth; authSdk: typeof AuthSdk };
+type BaseT = { app: FirebaseApp; db: StoreSdk.Firestore; fs: typeof StoreSdk };
 export type StorageT = { storage: StorageSdk.FirebaseStorage; st: typeof StorageSdk };
 
 // Loaded on the first call and shared after; a failed load (offline) is tried again next time.

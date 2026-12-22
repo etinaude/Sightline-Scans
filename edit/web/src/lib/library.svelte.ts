@@ -1,7 +1,7 @@
 // The scans on this computer: what's saved in the library folder, and which kinds of it the Scans
 // page shows. Kept here rather than in the page, so coming back from a scan finds the list without
 // waiting for the server.
-import { apiJson, message } from '#lib/api.ts';
+import { apiJson, building, message } from '#lib/api.ts';
 import { localTime, savedText } from '#lib/files.ts';
 import { tagWords } from '#lib/info.ts';
 import { EDITOR } from '#lib/mode.ts';
@@ -101,7 +101,7 @@ class Library {
 			if (!on()) return;
 			if (first || !document.hidden) await this.refresh();
 			if (!on()) return;
-			const busy = this.scans.some((s) => s.building === 'queued' || s.building === 'running');
+			const busy = this.scans.some((s) => building(s.building));
 			timer = setTimeout(tick, busy ? 2000 : 10000);
 		};
 		tick(true);

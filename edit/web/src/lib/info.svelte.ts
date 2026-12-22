@@ -24,13 +24,13 @@ import { refreshShare } from '#lib/share.ts';
 import type { CloudFileT, CloudScanT, InfoAnswerT, InfoStateT, ScanT } from '#lib/types/types.ts';
 import { uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
 
-export type PhotoT = { blob: Blob; url: string; name: string };
+type PhotoT = { blob: Blob; url: string; name: string };
 
 // What the form begins from: the Info as saved, and the scan's name (its place's, library.py),
 // cave and notes as they are.
 export type InfoSourceT = InfoStateT & Pick<ScanT, 'name' | 'cave' | 'notes'>;
 
-export type DraftT = {
+type DraftT = {
 	cave: string;
 	description: string; // with the notes (info.ts aboutText)
 	tags: string[];
@@ -45,7 +45,7 @@ export type DraftT = {
 const SAVE_AFTER_MS = 1000;
 
 // How the scan's last save went, for the form to show.
-export type SaveStateT = { busy: boolean; text: string; failed: boolean };
+type SaveStateT = { busy: boolean; text: string; failed: boolean };
 
 const sameEntrance = (a: EntranceT | null, b: EntranceT | null) =>
 	a === b || (a !== null && b !== null && a.lat === b.lat && a.lon === b.lon && a.alt === b.alt);
@@ -71,7 +71,7 @@ function infoChanged(d: DraftT) {
 	);
 }
 
-export function isDirty(d: DraftT) {
+function isDirty(d: DraftT) {
 	return d.photo !== undefined || !sameFiles(d.files, d.base.info_files) || infoChanged(d);
 }
 

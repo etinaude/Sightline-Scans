@@ -113,7 +113,7 @@ export const scanMarkers = (scanId: string, saved: (markers: MarkerDetailsT) => 
 });
 
 // PUT a file with progress: XMLHttpRequest, because fetch can't report upload progress.
-export function upload(path: string, file: File, label: string, onProgress: (f: number) => void) {
+export function putFile(path: string, file: File, label: string, onProgress: (f: number) => void) {
 	const xhr = new XMLHttpRequest();
 	const done = new Promise<void>((resolve, reject) => {
 		xhr.open('PUT', `/api/${path}`);

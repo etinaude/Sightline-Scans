@@ -24,7 +24,7 @@ export const recordingSize = (r: Pick<RecordingT, 'files'>) =>
 // One file to upload, or a raw recording, before it's compressed into its files. Its key, which
 // what's sent or stays online is found by too, is a copy's part, an Info photo's key online
 // (INFO_PHOTOS), or one of those below.
-export type UploadT = { key: string; name: string; size: number };
+type UploadT = { key: string; name: string; size: number };
 
 const PHOTO = 'photo:';
 const RECORDING = 'rec:';

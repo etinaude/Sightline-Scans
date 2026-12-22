@@ -55,7 +55,7 @@ export type FormT = {
 	recordings: string[];
 };
 
-export type StageT = 'idle' | 'preparing' | 'ready' | 'uploading' | 'done' | 'failed';
+type StageT = 'idle' | 'preparing' | 'ready' | 'uploading' | 'done' | 'failed';
 
 // The prepared PNG picture as WebP, or null to send the PNG as it is (it can't be converted).
 async function webp(png: Blob) {
