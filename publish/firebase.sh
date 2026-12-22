@@ -19,7 +19,6 @@
 # The emulators run as project demo-cave-mapping, which can't reach the real project, with the
 # owner owner@example.test. They need Java 21 and the Firebase CLI (npm install -g firebase-tools).
 # To use the editor on them, start it with MAP_MERGE_EMULATORS=1 edit/edit.sh.
-# DRY_RUN=1 works like --dry-run.
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 web="$(cd "$here/../edit/web" && pwd)"
@@ -125,13 +124,9 @@ EOF
 
 cmd_deploy() {
   local dry="" a
-  [ -n "$DRY_RUN" ] && [ "$DRY_RUN" != 0 ] && dry=--dry-run
   for a in "$@"; do
-    case "$a" in
-      rules) ;;  # the only thing deployed from here (kept for older notes that say "deploy rules")
-      --dry-run) dry=--dry-run ;;
-      *) die "deploy: unknown argument '$a' (only --dry-run; the website is on Cloudflare Pages)" ;;
-    esac
+    [ "$a" = --dry-run ] || die "deploy: unknown argument '$a' (only --dry-run; the website is on Cloudflare Pages)"
+    dry=--dry-run
   done
   need_firebase
   render "$(owner_email)"
