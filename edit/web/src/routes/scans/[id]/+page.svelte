@@ -58,8 +58,6 @@
 			: 'Downloading the scan…';
 	});
 
-	$effect(() => account.start());
-
 	$effect(() => {
 		const t = shownTab;
 		untrack(() => openedTab(t, 'view'));

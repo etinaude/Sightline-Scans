@@ -32,9 +32,8 @@ class Account {
 		return this.owner || (EDITOR && !configured);
 	}
 
-	// Called by every page that shows sign-in or depends on it; only the first call does anything.
+	// Called once, as the app starts.
 	start() {
-		if (this.#listening || this.ready) return;
 		if (!configured || (!EDITOR && !stored(SIGNED_IN))) {
 			this.ready = true;
 			return;

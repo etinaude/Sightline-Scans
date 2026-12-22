@@ -90,11 +90,7 @@
 		untrack(() => open(scanId)); // only a new id opens it again, not what open() reads
 	});
 
-	$effect(() => {
-		account.start();
-		if (configured && account.ready && (!cloud.loaded || cloud.asOwner !== account.owner))
-			cloud.refresh();
-	});
+	cloud.keepListed();
 
 	$effect(() => {
 		const t = shownTab;

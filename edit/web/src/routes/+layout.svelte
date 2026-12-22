@@ -2,7 +2,8 @@
 	import '@fontsource-variable/geist';
 	import '@fontsource-variable/geist-mono';
 	import '#lib/styles/app.scss';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { account } from '#lib/account.svelte.ts';
 	import Account from '#lib/components/Account.svelte';
 	import { EDITOR } from '#lib/mode.ts';
 	import { phone } from '#lib/phone.svelte.ts';
@@ -13,16 +14,15 @@
 		document.documentElement.classList.toggle('mobile', phone.on);
 	});
 
-	// The app has started: app.html's loading logo gives way to it.
-	$effect(() => {
-		document.getElementById('boot')?.remove();
+	onMount(() => {
+		document.getElementById('boot')?.remove(); // app.html's loading logo gives way to the app
+		account.start();
 	});
 </script>
 
 <svelte:head>
-	<!-- The website installs as an app on a phone's home screen. Full screen on an iPhone too: the
-	     phone layout keeps clear of the notch (env(safe-area-inset-*)). The editor runs on the
-	     computer that has the scans, so isn't one. -->
+	<!-- The website installs as a phone app, full screen on iPhones (the phone layout keeps clear of
+	     the notch); the editor doesn't. -->
 	{#if !EDITOR}
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />

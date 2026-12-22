@@ -34,18 +34,12 @@
 	browse.read(page.url.searchParams);
 
 	onMount(() => {
-		account.start();
-		const stop = EDITOR ? library.watch() : () => {};
 		// Back from a scan: where the list was left.
 		tick().then(() => (main.scrollTop = browse.scrollTop));
-		return stop;
+		if (EDITOR) return library.watch();
 	});
 
-	// Read the online list once sign-in is known, and again when the owner signs in or out.
-	$effect(() => {
-		if (!configured || !account.ready) return;
-		if (!cloud.loaded || cloud.asOwner !== account.owner) cloud.refresh();
-	});
+	cloud.keepListed();
 
 	// The address says what's shown, so a link to it shows the same. Once the typing stops for a
 	// moment: browsers refuse a page that changes its address too often.

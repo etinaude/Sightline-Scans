@@ -1,15 +1,12 @@
 <script lang="ts">
 	// The avatar in the top right corner of every page: it signs in, or, signed in, opens a menu to
 	// sign out. Only the owner stays signed in.
-	import { onMount } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
 	import { configured } from '#lib/firebase.ts';
 
 	let open = $state(false);
 	let root = $state<HTMLDivElement>();
 	let avatar = $state<HTMLButtonElement>();
-
-	onMount(() => account.start());
 
 	let who = $derived(account.user?.name || account.user?.email || '');
 
@@ -113,8 +110,6 @@
 		display: grid;
 		place-items: center;
 		overflow: hidden;
-		background: $button;
-		border: 1px solid $button-line;
 		color: $muted;
 
 		svg {

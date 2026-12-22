@@ -5,7 +5,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
 	import { apiJson, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
-	import { cloud, fetchFile, pointsText } from '#lib/cloud.svelte.ts';
+	import { cloud, fetchFile } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
@@ -13,7 +13,7 @@
 	import Progress from '#lib/components/Progress.svelte';
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { fmtDuration, fmtSize, smallPhoto } from '#lib/files.ts';
+	import { countText, fmtDuration, fmtSize, pointsText, smallPhoto } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { INFO_PHOTOS } from '#lib/info.ts';
 	import { drafts } from '#lib/info.svelte.ts';
@@ -42,7 +42,7 @@
 		ScanDetailT
 	} from '#lib/types/types.ts';
 	import { view } from '#lib/view.svelte.ts';
-	import { defaultSlider, type CameraT } from '#lib/viewer/viewer.ts';
+	import { pointSizeFor, type CameraT } from '#lib/viewer/viewer.ts';
 
 	// Fewer points than this look coarse online (each is drawn bigger, so not sparse).
 	const FEW = 10_000;
@@ -204,18 +204,13 @@
 		if (!typing) typed = text;
 	});
 
-	$effect(() => account.start());
-
 	// Markers are changed here, signed in to edit.
 	$effect(() => {
 		const can = account.editing;
 		untrack(() => openedTab('publish', 'publish', can));
 	});
 
-	$effect(() => {
-		if (configured && account.ready && (!cloud.loaded || cloud.asOwner !== account.owner))
-			cloud.refresh();
-	});
+	cloud.keepListed();
 
 	$effect(() => {
 		const scanId = id;
@@ -383,7 +378,7 @@
 			// Another spacing keeps the camera, but its points are drawn the size the website draws
 			// them, from this copy's own spacing.
 			const again = view.header !== null;
-			view.pointSize = defaultSlider(manifest.view.spacing);
+			view.pointSize = pointSizeFor(manifest.view.spacing);
 			view.show({ ...manifest.view, labels }, points, again, form.startView);
 			if (manifest.mesh) {
 				const mesh = await fetchFile(at('mesh.bin.gz'), true);
@@ -466,9 +461,6 @@
 		const n = counts.get(asked);
 		return `${cmText(asked)} keeps ${n ? pointsText(n) : 'too many points'}, over the viewer's ${m.smallMax / 1e6} M: using ${cmText(m.spacing)}.`;
 	}
-
-	// "13,131", "1.8 M".
-	const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n.toLocaleString());
 
 	// Which of the copy online can stay, worked out again as the copies or the Info change.
 	$effect(() => {
@@ -686,7 +678,7 @@
 			</div>
 			{#if guess !== null && options && estimating !== m?.spacing}
 				<p class={guess > options.max ? 'note warn' : 'hint'}>
-					About {short(guess)} points{guess > options.max
+					About {pointsText(guess)}{guess > options.max
 						? `: over the viewer's ${options.max / 1e6} M`
 						: ''}
 				</p>
@@ -700,7 +692,7 @@
 				/>
 				<div class="buttons"><button onclick={() => publisher.cancelPrepare()}>Cancel</button></div>
 			{:else if m && (slid ?? m.spacing) === m.spacing}
-				<p class="hint">Keeps {short(m.smallPoints)} of {short(m.points)} points</p>
+				<p class="hint">Keeps {countText(m.smallPoints)} of {pointsText(m.points)}</p>
 				{#if capNote}<p class="note warn">{capNote}</p>{/if}
 				{#if coarse}
 					<p class="note">Only {m.smallPoints.toLocaleString()} points: may look coarse online.</p>

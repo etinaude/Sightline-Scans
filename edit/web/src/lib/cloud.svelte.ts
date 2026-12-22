@@ -3,7 +3,7 @@
 // here rather than in a page, so coming back to the list doesn't wait for it again.
 import { account } from '#lib/account.svelte.ts';
 import { cardPicture } from '#lib/files.ts';
-import { fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
+import { configured, fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 import { tagWords } from '#lib/info.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
 import { refreshShare } from '#lib/share.ts';
@@ -62,6 +62,15 @@ class Cloud {
 		if (!this.loaded || !this.asOwner || this.error) await this.refresh();
 		if (this.error) throw new Error(this.error);
 		return chooseSlug(id, name, this.scans.map(sluggable));
+	}
+
+	// For a page that shows the list, as it starts: read once sign-in is known, and again when the
+	// owner signs in or out.
+	keepListed() {
+		$effect(() => {
+			if (configured && account.ready && (!this.loaded || this.asOwner !== account.owner))
+				void this.refresh();
+		});
 	}
 
 	async refresh() {
@@ -272,7 +281,3 @@ export async function cardFile(source: CloudFileT, photo: boolean): Promise<Clou
 	});
 	return { name: 'card', size: blob.size, contentType: blob.type, path: source.path, url };
 }
-
-// "1.2 M points", "48,000 points".
-export const pointsText = (n: number) =>
-	n >= 1e6 ? `${(n / 1e6).toFixed(1)} M points` : `${n.toLocaleString()} points`;
