@@ -137,7 +137,7 @@ class Job:
 
     def discard(self, folder):
         """Delete a step's folder: GBs, with a copy of the map. One outside the job's (the view of
-        a library scan opened to edit) isn't its to delete."""
+        a library scan opened to edit, or a scan being saved) isn't its to delete."""
         if os.path.dirname(folder) == self.dir:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -256,18 +256,22 @@ class App:
                             scaninfo.link_or_copy(src, dst)
                 job.stages = [{'kind': 'merge', 'points': points, 'view': view_dir,
                                'info': None, 'walls': []}]
-            self._launch(job, 'merge', cmd, merged)
+            self._launch(job, 'merge', cmd, view_dir, merged)
 
-    def _launch(self, job, task, cmd, on_done):
-        """Run cmd (JSON events on stdout) as job's task; on_done(event) when it succeeds.
-        The caller holds job.lock."""
+    def _launch(self, job, task, cmd, out, on_done):
+        """Run cmd (JSON events on stdout) as job's task, writing the folder out; on_done(event)
+        when it succeeds. The caller holds job.lock."""
         job.proc = _spawn(cmd)
         job.task = task
         job.state, job.log, job.progress, job.error = 'running', [], 0.0, None
-        threading.Thread(target=self._follow, args=(job, job.proc, task, on_done),
-                         daemon=True).start()
+
+        def follow(proc):
+            if not self._follow(job, proc, task, on_done):
+                job.discard(out)
+        threading.Thread(target=follow, args=(job.proc,), daemon=True).start()
 
     def _follow(self, job, proc, task, on_done):
+        """Keep what proc prints for the page, until it ends. Whether it succeeded."""
         done = None
         for line in proc.stdout:
             line = line.rstrip('\n')
@@ -291,19 +295,20 @@ class App:
         code = proc.wait()
         with job.lock:
             if job.proc is not proc or job.state == 'cancelled':
-                return
+                return False
             if code == 0 and done is not None:
                 try:
                     on_done(done)
                 except Exception as e:  # noqa: BLE001 - else the job would show running for ever
                     job.state, job.error = 'failed', f"Couldn't use the result: {e}"
-                    return
+                    return False
                 job.state, job.progress = 'done', 1.0
-            else:
-                job.state = 'failed'
-                if not job.error:
-                    job.error = (f"Couldn't {VERBS[task]}: it stopped unexpectedly (exit code "
-                                 f"{code}). The log may say why.")
+                return True
+            job.state = 'failed'
+            if not job.error:
+                job.error = (f"Couldn't {VERBS[task]}: it stopped unexpectedly (exit code "
+                             f"{code}). The log may say why.")
+            return False
 
     def _finish_cmd(self, step, *args):
         return [sys.executable, os.path.join(HERE, 'finish.py'), step, '--json', *args]
@@ -320,7 +325,7 @@ class App:
                 job.found = {'what': what, 'dir': out}
             self._launch(job, 'find', self._finish_cmd(
                 'find', f'--what={what}', f"--view={stage['view']}", '--', stage['points'], out),
-                made)
+                out, made)
 
     def drop(self, job, level):
         """Remove what find() found, as far as level (finish.py's)."""
@@ -366,7 +371,7 @@ class App:
                                'view': out, 'info': info, 'walls': []})
             job.view = out
             job.found = None
-        self._launch(job, step, cmd, made)
+        self._launch(job, step, cmd, out, made)
 
     def walls(self, job, detail):
         with job.lock:
@@ -379,7 +384,7 @@ class App:
 
             def made(info):
                 stage['walls'].append({'dir': out, 'info': info})
-            self._launch(job, 'walls', cmd, made)
+            self._launch(job, 'walls', cmd, out, made)
 
     def undo(self, job):
         """Take back the latest clean-up or walls."""
@@ -463,7 +468,7 @@ class App:
                 scan = next((s for s in self.library.refresh() if s.rel == name), None)
                 if scan and scan.key:
                     self.prepare(scan, background=True)
-            self._launch(job, 'save', cmd, saved)
+            self._launch(job, 'save', cmd, dest, saved)
 
     def cancel(self, job):
         with job.lock:
