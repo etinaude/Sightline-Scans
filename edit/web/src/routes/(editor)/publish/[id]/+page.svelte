@@ -105,7 +105,7 @@
 	let done = $derived(publisher.scanId === id && publisher.stage === 'done');
 	// The panel says why there'll be no copy to show, as things are.
 	let stopped = $derived(
-		Boolean(error || previewError) ||
+		Boolean(error || (m && previewError)) ||
 			(detail !== null &&
 				!m &&
 				(publisher.stage === 'failed' || (publisher.stage === 'idle' && publisher.scanId === id)))
