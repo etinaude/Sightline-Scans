@@ -5,9 +5,9 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { account } from '#lib/account.svelte.ts';
-	import { tokenUrl } from '#lib/api.ts';
+	import { building, tokenUrl } from '#lib/api.ts';
 	import { browse } from '#lib/browse.svelte.ts';
-	import { cardOf, cloud, cloudText, pointsText } from '#lib/cloud.svelte.ts';
+	import { cardOf, cloud, cloudText } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Filters from '#lib/components/Filters.svelte';
 	import Loader from '#lib/components/Loader.svelte';
@@ -17,7 +17,7 @@
 	import SortMenu from '#lib/components/SortMenu.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import TypeBar from '#lib/components/TypeBar.svelte';
-	import { fmtSize } from '#lib/files.ts';
+	import { fmtSize, plural, pointsText, savedDate } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { SCAN_TYPES } from '#lib/info.ts';
 	import { KINDS, KIND_LABEL, library, localText, when } from '#lib/library.svelte.ts';
@@ -78,10 +78,7 @@
 	// About how many cards show before scrolling (a few rows of a wide window's).
 	const FIRST = 8;
 
-	const extent = (min: number[], max: number[]) =>
-		`${min.map((a, i) => (max[i] - a).toFixed(0)).join(' × ')} m`;
-	const localExtent = (e: [number, number, number]) =>
-		`${e.map((v) => v.toFixed(0)).join(' × ')} m`;
+	const sizeText = (metres: number[]) => `${metres.map((v) => v.toFixed(0)).join(' × ')} m`;
 
 	// In the editor a published scan opens as the scan on this computer it came from, when that's
 	// here: there it can be edited, and published again.
@@ -90,19 +87,16 @@
 		return local ? `/local/${local.id}` : `/scans/${cloud.slugOf(s)}`;
 	}
 
-	// The day it was scanned, or the time too.
-	function cloudWhen(s: CloudScanT, timeStyle?: 'short') {
-		const saved = s.savedAt ? new Date(s.savedAt.replace(' ', 'T')) : null;
-		const date = saved && !isNaN(saved.getTime()) ? saved : s.createdAt;
-		return date?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle }) ?? '';
-	}
+	// The day it was saved, else published; the time too, if asked.
+	const cloudWhen = (s: CloudScanT, timeStyle?: 'short') =>
+		savedDate(s)?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle }) ?? '';
 
-	// What it has beyond its points.
+	// What a published scan has beyond its points.
 	function extras(s: CloudScanT) {
 		const b: string[] = [];
 		if (s.labels.length > 1) b.push(`${s.labels.length} scans`);
 		if (s.mesh) b.push('Walls');
-		if (s.markers.length) b.push(`${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}`);
+		if (s.markers.length) b.push(plural(s.markers.length, 'marker'));
 		return b;
 	}
 
@@ -111,8 +105,13 @@
 		if (s.scans && s.scans > 1) b.push(`${s.scans} scans`);
 		if (s.walls) b.push('Walls');
 		if (s.levelled) b.push('Level');
-		if (s.markers) b.push(`${s.markers} marker${s.markers > 1 ? 's' : ''}`);
+		if (s.markers) b.push(plural(s.markers, 'marker'));
 		return b;
+	}
+
+	function localPlaceholder(s: ScanT) {
+		if (building(s.building)) return 'Making the picture…';
+		return s.viewable ? 'Opens in a moment' : '';
 	}
 
 	async function setPublic(s: CloudScanT, box: HTMLInputElement) {
@@ -152,7 +151,7 @@
 			{#if EMULATORS}<span class="emulators">Emulators: test data</span>{/if}
 		</h1>
 		<div class="find"><SearchBox bind:value={browse.search} /></div>
-		<div class="narrow">
+		<div class="filters">
 			<Filters {present} {counts} found={online.length + here.length} />
 			{#if types.length}<TypeBar {types} {counts} />{/if}
 		</div>
@@ -162,10 +161,7 @@
 		<div class="summary">
 			{#if !EDITOR}
 				<p role="status">
-					{browse.active ? `${online.length} of ` : ''}{cloud.scans.length} scan{cloud.scans
-						.length === 1
-						? ''
-						: 's'}
+					{browse.active ? `${online.length} of ` : ''}{plural(cloud.scans.length, 'scan')}
 				</p>
 			{/if}
 			<!-- The search has its own ×. -->
@@ -192,14 +188,14 @@
 			{#if changeError}<Alert title="Not changed" text={changeError} small />{/if}
 			{#if !cloud.loaded && !cloud.error}
 				<div class="loading"><Loader text="Loading the scans…" /></div>
-			{:else if cloud.loaded && !cloud.error && cloud.scans.length === 0}
+			{:else if !cloud.error && cloud.scans.length === 0}
 				<div class="empty">
 					<p class="big">Nothing published yet</p>
 					{#if account.owner && EDITOR}
 						<p>Publish one from <a href="#local">This computer</a>.</p>
 					{/if}
 				</div>
-			{:else if cloud.loaded && online.length === 0 && cloud.scans.length}
+			{:else if online.length === 0 && cloud.scans.length}
 				{#if EDITOR}
 					<p class="hint">Nothing online matches.</p>
 				{:else}
@@ -221,7 +217,7 @@
 							when={[cloudWhen(s), ...extras(s)].filter(Boolean).join(' · ')}
 							whenTitle={cloudWhen(s, 'short')}
 							facts={[
-								extent(s.view.min, s.view.max),
+								sizeText(s.view.max.map((v, i) => v - s.view.min[i])),
 								pointsText(s.points),
 								...(s.files.raw ? [fmtSize(s.files.raw.size)] : [])
 							]}
@@ -281,16 +277,12 @@
 						<ScanCard
 							href={s.viewable ? `/local/${s.id}` : undefined}
 							thumb={s.ready && s.key ? tokenUrl(`library/${s.id}/thumb.png?k=${s.key}`) : null}
-							placeholder={s.building === 'running' || s.building === 'queued'
-								? 'Making the picture…'
-								: s.viewable
-									? 'Opens in a moment'
-									: ''}
+							placeholder={localPlaceholder(s)}
 							name={s.name}
 							title={s.folder}
 							when={when(s)}
 							facts={[
-								...(s.extent ? [localExtent(s.extent)] : []),
+								...(s.extent ? [sizeText(s.extent)] : []),
 								...(s.points !== null ? [pointsText(s.points)] : []),
 								fmtSize(s.size)
 							]}
@@ -366,7 +358,7 @@
 		// The last column is the avatar's, fixed over the corner with "Editing" beside it.
 		grid-template:
 			'title find .' 48px
-			'narrow narrow narrow' auto / auto minmax(0, 1fr) 84px;
+			'filters filters filters' auto / auto minmax(0, 1fr) 84px;
 		align-items: center;
 		gap: 16px 40px;
 		margin: 0 -32px;
@@ -398,7 +390,7 @@
 			grid-template:
 				'title' var(--title)
 				'find' 48px
-				'narrow' auto / minmax(0, 1fr);
+				'filters' auto / minmax(0, 1fr);
 			gap: 0;
 			margin: 0 -16px;
 			padding: 0 16px 6px;
@@ -420,8 +412,8 @@
 		}
 	}
 
-	.narrow {
-		grid-area: narrow;
+	.filters {
+		grid-area: filters;
 		display: flex;
 		align-items: flex-start;
 		gap: 8px;
@@ -496,14 +488,10 @@
 
 	.path {
 		font-size: 12.5px;
-		font-weight: 400;
-		color: $muted;
 		margin-left: 8px;
-		font-family: $mono;
 	}
 
-	section.part {
-		border-top: 0;
+	.part {
 		padding: 2px 0 16px;
 	}
 
@@ -540,16 +528,8 @@
 	}
 
 	.empty {
+		@include centred-message;
 		margin: 28px auto;
-		max-width: 520px;
-		text-align: center;
-		color: $muted;
-		line-height: 1.5;
-
-		.big {
-			font-size: 22px;
-			color: $text;
-		}
 	}
 
 	ul {

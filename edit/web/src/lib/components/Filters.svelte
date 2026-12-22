@@ -4,6 +4,7 @@
 	// button; on a phone, a sheet at the bottom.
 	import { browse } from '#lib/browse.svelte.ts';
 	import Tag from '#lib/components/Tag.svelte';
+	import { plural } from '#lib/files.ts';
 	import { knownTags, TAG_GROUPS } from '#lib/info.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 
@@ -105,7 +106,7 @@
 						Clear
 					</button>
 					<button type="button" class="primary" onclick={() => dialog?.close()}>
-						Show {found} scan{found === 1 ? '' : 's'}
+						Show {plural(found, 'scan')}
 					</button>
 				</div>
 			</div>

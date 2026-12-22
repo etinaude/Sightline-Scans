@@ -55,6 +55,19 @@
 	}
 }
 
+// What a page says when it has nothing to show: a big line, and smaller ones under it.
+@mixin centred-message {
+	max-width: 520px;
+	text-align: center;
+	color: $muted;
+	line-height: 1.5;
+
+	.big {
+		font-size: 22px;
+		color: $text;
+	}
+}
+
 @mixin popup-menu {
 	background: $panel-solid;
 	border: 1px solid $line;

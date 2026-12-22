@@ -18,19 +18,11 @@
 </main>
 
 <style lang="scss">
-	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	main {
-		max-width: 520px;
+		@include centred-message;
 		margin: 15vh auto 0;
 		padding: 0 24px;
-		text-align: center;
-		color: $muted;
-		line-height: 1.5;
-	}
-
-	.big {
-		font-size: 22px;
-		color: $text;
 	}
 </style>

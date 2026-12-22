@@ -12,7 +12,7 @@
 		<rect x="5" y="10.5" width="14" height="10" rx="2" />
 		<path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
 	</svg>
-	<h1>Signing in is only for editing the scans</h1>
+	<h1 class="big">Signing in is only for editing the scans</h1>
 	<p>
 		{#if account.denied}<strong>{account.denied}</strong> can't edit them.{/if}
 		Everyone can view and download the scans without signing in.
@@ -29,14 +29,13 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	main {
+		@include centred-message;
 		max-width: 460px;
 		margin: 18vh auto 0;
 		padding: 0 24px;
-		text-align: center;
-		color: $muted;
-		line-height: 1.55;
 	}
 
 	svg {
@@ -49,8 +48,6 @@
 	}
 
 	h1 {
-		color: $text;
-		font-size: 21px;
 		margin: 12px 0 14px;
 	}
 
