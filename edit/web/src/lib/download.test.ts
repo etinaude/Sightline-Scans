@@ -364,6 +364,25 @@ describe("the markers' photos", () => {
 		expect(contents(plan)).toContain('the markers and their photos');
 	});
 
+	test('only those that really are files, each under a name with no folder in it', () => {
+		const odd = scan({
+			markers: [
+				{
+					name: 'Duck',
+					note: '',
+					p: [1, 2, 3],
+					photos: [file('../../up.jpg', 5), { name: 'no link', size: 1 }, a]
+				}
+			]
+		});
+		const plan = zipPlan(odd, null);
+		expect(plan.entries.filter((e) => e.what === 'the photos').map((e) => e.name)).toEqual([
+			'Cave 1/photos/_.._up.jpg',
+			'Cave 1/photos/a1.webp'
+		]);
+		expect(markersCsv(odd)).toContain('photos/_.._up.jpg;photos/a1.webp');
+	});
+
 	test('none: no photos/ and no photos column', () => {
 		const plan = zipPlan(scan(), null);
 		expect(plan.entries.some((e) => e.name.includes('/photos/'))).toBe(false);

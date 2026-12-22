@@ -103,17 +103,25 @@ export function infoOf(scan: CloudScanT): InfoT | null {
 	return Object.keys(out).length ? out : null;
 }
 
-// The files added to its Info, that really are files, each under a name with no folder in it.
-function attachmentsOf(scan: CloudScanT): CloudFileT[] {
-	const list = (scan as { attachments?: unknown }).attachments;
+// The files in a list that really are files, each under a name with no folder in it, nor hidden.
+function filesOf(list: unknown, fallback: string): CloudFileT[] {
 	if (!Array.isArray(list)) return [];
-	const seen = new Set<string>();
-	return list
-		.map(fileOf)
-		.filter((f): f is CloudFileT => f !== null)
-		.map((f) => ({ ...f, name: f.name.replace(/[/\\]/g, '_').replace(/^\.+/, '') || 'file' }))
-		.filter((f) => !seen.has(f.name.toLowerCase()) && Boolean(seen.add(f.name.toLowerCase())));
+	return list.flatMap((v) => {
+		const f = fileOf(v);
+		return f ? [{ ...f, name: f.name.replace(/[/\\]/g, '_').replace(/^\.+/, '') || fallback }] : [];
+	});
 }
+
+// The files added to its Info, each once.
+function attachmentsOf(scan: CloudScanT): CloudFileT[] {
+	const seen = new Set<string>();
+	return filesOf((scan as { attachments?: unknown }).attachments, 'file').filter(
+		(f) => !seen.has(f.name.toLowerCase()) && Boolean(seen.add(f.name.toLowerCase()))
+	);
+}
+
+// A marker's photos, named as they are in photos/.
+const photosOf = (m: CloudScanT['markers'][number]) => filesOf(m.photos, 'photo');
 
 // Its raw recordings that really are, each in a folder of its own named after its session, its
 // files under names with no folder in them.
@@ -123,8 +131,9 @@ export function recordingsOf(scan: CloudScanT): ZipRecordingT[] {
 	const seen = new Set<string>();
 	return list.flatMap((v) => {
 		const r = v as Record<string, unknown> | null;
-		const files = Array.isArray(r?.files) ? r.files.map(fileOf) : [];
-		if (!r || typeof r.id !== 'string' || !files.length || files.includes(null)) return [];
+		const files = filesOf(r?.files, 'file');
+		const listed = Array.isArray(r?.files) ? r.files.length : 0;
+		if (!r || typeof r.id !== 'string' || !files.length || files.length < listed) return [];
 		const base = safeName(typeof r.name === 'string' ? r.name : r.id);
 		let folder = base;
 		for (let n = 2; seen.has(folder.toLowerCase()); n++) folder = `${base} (${n})`;
@@ -135,7 +144,7 @@ export function recordingsOf(scan: CloudScanT): ZipRecordingT[] {
 				folder,
 				start: Number.isFinite(ms) ? new Date(ms) : null,
 				duration_s: isNum(r.duration_s) ? r.duration_s : null,
-				files: (files as CloudFileT[]).map((f) => ({ ...f, name: f.name.replace(/[/\\]/g, '_') }))
+				files
 			}
 		];
 	});
@@ -193,7 +202,7 @@ export function scanJson(scan: CloudScanT, link: string | null, names: NamesT) {
 
 // The markers' photos, each once, in the order the markers have them.
 export const markerPhotos = (scan: CloudScanT): CloudFileT[] => [
-	...new Map(scan.markers.flatMap((m) => m.photos ?? []).map((f) => [f.name, f])).values()
+	...new Map(scan.markers.flatMap(photosOf).map((f) => [f.name, f])).values()
 ];
 
 // The markers as a saved scan has them (markers.json and markers.csv), in the points' frame, their
@@ -205,7 +214,7 @@ export function markersJson(scan: CloudScanT) {
 			name: m.name,
 			note: m.note ?? '',
 			p: m.p,
-			...(m.photos?.length ? { photos: m.photos.map((f) => f.name) } : {})
+			...(photosOf(m).length ? { photos: photosOf(m).map((f) => f.name) } : {})
 		}))
 	};
 }
@@ -222,7 +231,13 @@ export function markersCsv(scan: CloudScanT): string {
 			m.name,
 			...m.p,
 			m.note ?? '',
-			...(photos ? [(m.photos ?? []).map((f) => `photos/${f.name}`).join(';')] : [])
+			...(photos
+				? [
+						photosOf(m)
+							.map((f) => `photos/${f.name}`)
+							.join(';')
+					]
+				: [])
 		])
 	];
 	return rows.map((r) => r.map(cell).join(',') + '\r\n').join('');
