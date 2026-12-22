@@ -134,7 +134,7 @@ def test_server_lists_compresses_and_serves_recordings(tmp_path):
         assert zstandard.ZstdDecompressor().decompress(body) == b'ros' * 1000
         # In the publish cache, never in out_root.
         assert sorted(os.listdir(root / 'trip1' / 'bag')) == ['bag_0.mcap', 'metadata.yaml']
-        assert not os.path.realpath(app.publish_cache).startswith(os.path.realpath(root))
+        assert not os.path.realpath(app.builds.publish_cache).startswith(os.path.realpath(root))
         # Only the manifest's files, and only listed recordings.
         for name in ('manifest.json', '..%2F..%2Ftrip1%2Fmap.pcd', 'bag_0.mcap'):
             assert api(app, f'{base}/{name}')[0] == 404, name

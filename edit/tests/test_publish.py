@@ -353,7 +353,7 @@ def test_publish_cache_is_beside_the_views(tmp_path, monkeypatch):
     app = server.App(str(tmp_path / 'maps'))
     app.close()
     assert app.library.cache == str(tmp_path / 'xdg' / 'cave-mapping' / 'views')
-    assert app.publish_cache == str(tmp_path / 'xdg' / 'cave-mapping' / 'publish')
+    assert app.builds.publish_cache == str(tmp_path / 'xdg' / 'cave-mapping' / 'publish')
 
 
 def test_server_prepares_and_serves_the_copies(site, scans):
@@ -394,8 +394,8 @@ def test_server_prepares_and_serves_the_copies(site, scans):
     # Asked again, it's ready at once; the copies are outside out_root.
     again = json.loads(api(site, base, 'POST', {'spacing': 3})[2])
     assert again['state'] == 'done' and again['manifest'] == manifest
-    assert not os.path.realpath(site.publish_cache).startswith(os.path.realpath(root))
-    assert os.path.dirname(site.publish_cache) == os.path.dirname(site.library.cache)
+    assert not os.path.realpath(site.builds.publish_cache).startswith(os.path.realpath(root))
+    assert os.path.dirname(site.builds.publish_cache) == os.path.dirname(site.library.cache)
     # Another spacing is another set of copies, not made yet.
     assert json.loads(api(site, f'{base}?spacing=8')[2]) == {'state': 'none'}
     assert api(site, f'{base}/raw.laz?spacing=8')[0] == 404
@@ -407,7 +407,7 @@ def test_server_prepares_and_serves_the_copies(site, scans):
     assert state['state'] == 'done' and state['manifest']['spacing'] == 2.5, state
     assert api(site, f'{base}/raw.laz?spacing=2.5')[2] == got['raw.laz']
     scan = site.library.get(big['id'])
-    linked = [os.stat(os.path.join(site._publish_folder(scan, cm), 'raw.laz')).st_ino
+    linked = [os.stat(os.path.join(site.builds.publish_folder(scan, cm), 'raw.laz')).st_ino
               for cm in (3, 2.5)]
     assert linked[0] == linked[1]
     for bad in ('2.55', '0.4', '101', 'x'):
@@ -433,9 +433,9 @@ def test_old_copies_are_made_again(site):
     aren't served as current: the next publish makes them again."""
     merge = listing(site)['merged_20261201_100000']
     scan = site.library.get(merge['id'])
-    older = [os.path.join(site.publish_cache, f'{scan.key}-p3'),  # the names before format 2
-             os.path.join(site.publish_cache, f'{scan.key}-f2-p3')]  # and before format 3
-    current = site._publish_folder(scan, 3)
+    older = [os.path.join(site.builds.publish_cache, f'{scan.key}-p3'),  # the names before format 2
+             os.path.join(site.builds.publish_cache, f'{scan.key}-f2-p3')]  # and before format 3
+    current = site.builds.publish_folder(scan, 3)
     assert current.endswith(f'-f{publish.FORMAT}-s3') and current not in older
     for folder in older + [current]:  # current: as if publish.py's format moved on alone
         os.makedirs(folder)

@@ -22,7 +22,6 @@ import contextlib
 import hashlib
 import os
 import re
-import shutil
 import threading
 import time
 
@@ -32,8 +31,6 @@ import track
 import viewdata
 
 SAVING_FOR = 120        # seconds a folder with <name>.pcd but no report.json is still being saved
-CACHE_LIMIT = 5 << 30   # bytes of view caches kept, least recently opened go first
-BACKGROUND_MAX = 1 << 30  # clouds bigger than this are only prepared when opened
 VIEW_FILES = ('view.json', 'view.bin', 'mesh.json', 'mesh.bin', 'thumb.png')
 
 
@@ -343,13 +340,17 @@ class Library:
                 scan = self.scans.get(scan_id)
         return scan
 
+    def view_folder(self, scan):
+        """Where the scan's view files are, once made; None if it has no cloud to show."""
+        key = scan.key
+        return os.path.join(self.cache, key) if key else None
+
     def view_file(self, scan, name):
         """A file of the scan's view cache, if it has been made; touched, so the cache keeps the
         scans opened most recently."""
-        key = scan.key
-        if name not in VIEW_FILES or not key:
+        folder = self.view_folder(scan)
+        if name not in VIEW_FILES or not folder:
             return None
-        folder = os.path.join(self.cache, key)
         path = os.path.join(folder, name)
         if not os.path.isfile(path):
             return None
@@ -369,31 +370,3 @@ class Library:
         """One of its markers' photos, to show: its path, or None."""
         path = scaninfo.marker_photo(scan.place, name)
         return path if path and self.inside(path) else None
-
-
-def prune(cache, limit, keep=()):
-    """Remove the least recently used folders in cache (by their modified time) past limit
-    bytes, except those named in keep and builds in progress."""
-    try:
-        entries = [e for e in os.scandir(cache) if e.is_dir()]
-    except OSError:
-        return
-    sized = []
-    for e in entries:
-        build = e.name.rpartition('.part')
-        if build[1] and build[2].isdigit() and not cloudio.running(int(build[2])):
-            shutil.rmtree(e.path, ignore_errors=True)  # left by a server that was killed
-            continue
-        try:  # a build being moved into place, or another server pruning
-            size = sum(f.stat().st_size for f in os.scandir(e.path) if f.is_file())
-            sized.append((e.stat().st_mtime, size, e))
-        except OSError:
-            continue
-    total = sum(s for _, s, _ in sized)
-    for _, size, e in sorted(sized, key=lambda x: x[0]):
-        if total <= limit:
-            break
-        if e.name in keep or '.part' in e.name:
-            continue
-        shutil.rmtree(e.path, ignore_errors=True)
-        total -= size

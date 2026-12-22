@@ -36,7 +36,6 @@ import itertools
 import json
 import math
 import os
-import queue
 import re
 import secrets
 import shutil
@@ -57,6 +56,7 @@ import publish
 import recordings
 import steps
 import track
+from builds import Builds
 from info import HttpError
 from steps import Step, command
 from walls import DETAILS as WALL_DETAILS
@@ -75,7 +75,6 @@ PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is abo
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
 PUBLISH_FILES = ('raw.laz', 'small.laz', 'view.json', 'view.bin.gz', 'mesh.json', 'mesh.bin.gz',
                  'thumb.png', 'manifest.json')
-PUBLISH_LIMIT = 10 << 30  # bytes of publish copies kept, least recently used go first
 FOREVER = 'private, max-age=31536000, immutable'  # for a file whose address changes when it does
 
 
@@ -139,23 +138,6 @@ class Job(Step):
         return self.stages[-1]
 
 
-class Build(Step):
-    """Making one library scan's view files (viewdata.py build) or its copies to publish
-    (publish.py prepare) in the cache. Queued: one runs at a time, a scan someone is waiting for
-    before the background ones."""
-
-    def __init__(self, key, cmd, tmp, folder, priority, task='prepare', made='view.json'):
-        super().__init__('queued', task)
-        self.key, self.cmd, self.tmp, self.folder = key, cmd, tmp, folder
-        self.priority = priority  # 0: someone opened the scan; 1: a thumbnail for the list
-        self.made = made          # the file that's there once the folder is complete
-
-    def status(self):
-        with self.lock:
-            return {'state': self.state, 'progress': self.progress, 'error': self.error,
-                    'log': self.log[-1] if self.log else None}
-
-
 class App:
     def __init__(self, out_root, cache=None):
         self.out_root = os.path.expanduser(out_root or '~/cave_maps')
@@ -166,12 +148,7 @@ class App:
         self.library = library.Library(self.out_root, cache)
         self.tmp = _work_dir(os.path.join(os.path.dirname(self.library.cache), 'work'))
         cloudio.remove_parts(self.out_root)  # saves and merges cut off by a crash
-        self.publish_cache = os.path.join(os.path.dirname(self.library.cache), 'publish')
-        self.builds = {}          # cache key (or publish:<folder name>, recording:<id>) -> Build
-        self.recordings = {}      # id -> recording (recordings.find), from the latest listing
-        self.build_queue = queue.PriorityQueue()
-        self.build_seq = itertools.count()
-        self.builder = None
+        self.builds = Builds(self.library, self.jobs)
         self.out_dirs = set()     # merge folders handed out, made only once a merge gets there
 
     def new_job(self):
@@ -405,7 +382,7 @@ class App:
                 # Its thumbnail and view files, so it opens at once from the Scans page.
                 scan = next((s for s in self.library.refresh() if s.rel == name), None)
                 if scan and scan.key:
-                    self.prepare(scan, background=True)
+                    self.builds.prepare(scan, background=True)
             self._launch(job, 'save', cmd, dest, saved)
 
     def cancel(self, job):
@@ -421,11 +398,11 @@ class App:
         if not scan.cloud or scan.kind == 'saving':
             raise HttpError(409, 'This scan has no point cloud to edit' if not scan.cloud
                             else "This scan is still being saved; open it when it's done")
-        build = self.builds.get(scan.key)
+        build = self.builds.view(scan)
         view = self.library.view_file(scan, 'view.json')
         if view is None:
             raise HttpError(409, 'Its view is still being prepared; edit it when it opens'
-                            if build and build.state in ('queued', 'running')
+                            if build and build.under_way
                             else "Its view isn't prepared yet: prepare it, then edit it")
         folder = os.path.dirname(view)
         final = scan.kind == 'final'
@@ -481,264 +458,12 @@ class App:
             if free(name):
                 return name
 
-    def _live_views(self):
-        """The view cache folders jobs show (scans opened to edit), which pruning must keep."""
-        cache = os.path.realpath(self.library.cache)
-        keep = set()
-        for job in list(self.jobs.values()):
-            with job.lock:
-                folders = [s['view'] for s in job.stages]
-            keep.update(os.path.basename(f) for f in folders
-                        if f and os.path.dirname(os.path.realpath(f)) == cache)
-        return keep
-
-    def prepare(self, scan, background=False):
-        """Queue making scan's view files, or join the build already queued. None when they're
-        made already (or, in the background, when the scan is too big to do unasked)."""
-        key = scan.key
-        if not key:
-            raise HttpError(409, 'This scan has no point cloud to show')
-        folder = os.path.join(self.library.cache, key)
-        priority = 1 if background else 0
-        with self.lock:
-            build = self.builds.get(key)
-            if build and build.state in ('queued', 'running'):
-                if priority < build.priority:
-                    build.priority = priority
-                    self.build_queue.put((priority, next(self.build_seq), build))
-                return build
-            if os.path.isfile(os.path.join(folder, 'view.json')):
-                return None
-            if background and (build or os.path.getsize(scan.cloud) > library.BACKGROUND_MAX):
-                return build  # a failed one isn't tried again unasked
-            shutil.rmtree(folder, ignore_errors=True)  # half there: it would stop the rename
-            tmp = f'{folder}.part{os.getpid()}'
-            cmd = command('viewdata.py', 'build', '--json', *_scan_args(scan), '--', scan.cloud,
-                          tmp)
-            build = Build(key, cmd, tmp, folder, priority)
-            self._queue(build)
-        return build
-
-    def _queue(self, build):
-        """The caller holds self.lock."""
-        self.builds[build.key] = build
-        self.build_queue.put((build.priority, next(self.build_seq), build))
-        if self.builder is None:
-            self.builder = threading.Thread(target=self._builder, daemon=True)
-            self.builder.start()
-
-    def _publish_folder(self, scan, spacing):
-        """The copies' cache folder: named by the scan's view key, publish.py's format (so copies
-        made by an older publish.py are made again, not served) and the spacing asked for (the
-        manifest says the one used, coarser if that kept too many points)."""
-        key = scan.key
-        if not key:
-            raise HttpError(409, 'This scan has no point cloud to publish')
-        return os.path.join(self.publish_cache, f'{key}-f{publish.FORMAT}-s{spacing}')
-
-    @staticmethod
-    def _manifest(folder):
-        """The folder's manifest.json if it's complete and of the current format, else None."""
-        try:
-            with open(os.path.join(folder, 'manifest.json'), encoding='utf-8') as f:
-                manifest = json.load(f)
-        except (OSError, ValueError):
-            return None
-        if not isinstance(manifest, dict) or manifest.get('format') != publish.FORMAT:
-            return None
-        return manifest
-
-    def publish(self, scan, spacing):
-        """Queue making scan's copies to publish (publish.py prepare), ahead of the view builds,
-        or join the one already queued. None when they're made already."""
-        folder = self._publish_folder(scan, spacing)
-        key = 'publish:' + os.path.basename(folder)
-        with self.lock:
-            build = self.builds.get(key)
-            if build and build.state in ('queued', 'running'):
-                return build
-            if self._manifest(folder) is not None:
-                return None
-            # Anything else there (an older format's copies) is made again.
-            shutil.rmtree(folder, ignore_errors=True)
-            raw = self._raw_made(scan, folder)
-            raw = [f'--raw-from={raw}'] if raw else []
-            tmp = f'{folder}.part{os.getpid()}'
-            cmd = command('publish.py', 'prepare', '--json', f'--spacing={spacing}',
-                          *_scan_args(scan), *raw, '--', scan.cloud, tmp)
-            build = Build(key, cmd, tmp, folder, 0, 'publish', 'manifest.json')
-            self._queue(build)
-        return build
-
-    def _raw_made(self, scan, folder):
-        """raw.laz made already for another spacing of the same scan (the same cloud, so every
-        point is the same), for publish.py to reuse; None if there's none."""
-        prefix = os.path.basename(folder).rsplit('-s', 1)[0] + '-s'
-        try:
-            names = sorted(os.listdir(self.publish_cache))
-        except OSError:
-            return None
-        for name in names:
-            other = os.path.join(self.publish_cache, name)
-            raw = os.path.join(other, 'raw.laz')
-            if (name.startswith(prefix) and '.part' not in name and other != folder
-                    and os.path.isfile(raw) and self._manifest(other) is not None):
-                return raw
-        return None
-
-    def publish_state(self, scan, spacing):
-        """The preparation's status, with the manifest once it's made, or {'state': 'none'}."""
-        folder = self._publish_folder(scan, spacing)
-        build = self.builds.get('publish:' + os.path.basename(folder))
-        if build and build.state in ('queued', 'running'):
-            return build.status()
-        manifest = self._manifest(folder)
-        if manifest is not None:
-            manifest = publish.with_md5(folder, manifest)
-            with contextlib.suppress(OSError):
-                os.utime(folder)  # so the cache keeps the copies used most recently
-            return {'state': 'done', 'progress': 1.0, 'error': None,
-                    'log': build.status()['log'] if build else None, 'manifest': manifest}
-        if build is None or build.state == 'done':  # done, then pruned
-            return {'state': 'none'}
-        return build.status()
-
-    def publish_file(self, scan, spacing, name):
-        """One of the files made to publish scan, or None if it hasn't been made (by this
-        publish.py's format)."""
-        folder = self._publish_folder(scan, spacing)
-        path = os.path.join(folder, name)
-        if not os.path.isfile(path):  # the name is one of PUBLISH_FILES: _publish checks it
-            return None
-        if self._manifest(folder) is None:
-            return None
-        with contextlib.suppress(OSError):
-            os.utime(folder)  # being uploaded: the last copies another publish's prune removes
-        return path
-
-    def cancel_publish(self, scan, spacing):
-        self.cancel_build('publish:' + os.path.basename(self._publish_folder(scan, spacing)))
-
-    def list_recordings(self, scan):
-        """Every raw recording in out_root, and the ids of those scan was made from."""
-        found = recordings.find(self.out_root)
-        with self.lock:
-            self.recordings = {r['id']: r for r in found}
-        listed = [{k: r[k] for k in ('id', 'name', 'folder', 'duration_s', 'files')}
-                  for r in found]
-        linked = recordings.made_from(self.out_root, scan.dir, scan.report)
-        return {'recordings': listed, 'linked': [i for i in linked if i in self.recordings]}
-
-    def _recording(self, rid):
-        """(the recording with this id, from the latest listing, listed again if it's new; its
-        cache folder)."""
-        with self.lock:
-            rec = self.recordings.get(rid)
-        if rec is None:
-            found = {r['id']: r for r in recordings.find(self.out_root)}
-            with self.lock:
-                self.recordings = found
-            rec = found.get(rid)
-        if rec is None:
-            raise HttpError(404, 'No such recording: it may have been moved or deleted')
-        return rec, os.path.join(self.publish_cache, f'rec-{rid}-f{publish.FORMAT}')
-
-    def compress(self, rid):
-        """Queue compressing a recording to publish (publish.py recording), or join the one
-        queued. None when it's done already."""
-        rec, folder = self._recording(rid)
-        key = 'recording:' + rid
-        with self.lock:
-            build = self.builds.get(key)
-            if build and build.state in ('queued', 'running'):
-                return build
-            if self._manifest(folder) is not None:
-                return None
-            shutil.rmtree(folder, ignore_errors=True)
-            tmp = f'{folder}.part{os.getpid()}'
-            cmd = command('publish.py', 'recording', '--json', '--', rec['bag'], tmp)
-            build = Build(key, cmd, tmp, folder, 0, 'recording', 'manifest.json')
-            self._queue(build)
-        return build
-
-    def recording_state(self, rid):
-        """The compression's status, with the manifest once it's done, or {'state': 'none'}."""
-        _, folder = self._recording(rid)
-        build = self.builds.get('recording:' + rid)
-        if build and build.state in ('queued', 'running'):
-            return build.status()
-        manifest = self._manifest(folder)
-        if manifest is not None:
-            with contextlib.suppress(OSError):
-                os.utime(folder)
-            return {'state': 'done', 'progress': 1.0, 'error': None, 'log': None,
-                    'manifest': manifest}
-        if build is None or build.state == 'done':
-            return {'state': 'none'}
-        return build.status()
-
-    def recording_file(self, rid, name):
-        """One of a compressed recording's files (as its manifest lists them), or None."""
-        _, folder = self._recording(rid)
-        manifest = self._manifest(folder)
-        if manifest is None or name not in [f.get('name') for f in manifest.get('files', [])]:
-            return None
-        path = os.path.join(folder, name)
-        return path if os.path.isfile(path) else None
-
-    def _builder(self):
-        while True:
-            priority, _, build = self.build_queue.get()
-            try:
-                self._build(priority, build)
-            except Exception as e:  # noqa: BLE001 - the one builder thread must outlive any build
-                with build.lock:
-                    if build.state in ('queued', 'running'):
-                        build.state, build.error = 'failed', f"Couldn't build it: {e}"
-                shutil.rmtree(build.tmp, ignore_errors=True)
-
-    def _build(self, priority, build):
-        """One build from the queue: run it, then prune its cache."""
-        if build.state != 'queued' or priority != build.priority:
-            return  # cancelled, or queued again sooner
-        if priority and any(j.state == 'running' for j in list(self.jobs.values())):
-            # Thumbnails wait while a merge or finishing step needs the computer.
-            time.sleep(2)
-            self.build_queue.put((priority, next(self.build_seq), build))
-            return
-        shutil.rmtree(build.tmp, ignore_errors=True)  # left by a crash
-        with build.lock:
-            if build.state != 'queued':
-                return
-            nice = ['nice', '-n', '10'] if shutil.which('nice') else []
-            proc = build.begin(build.task, nice + build.cmd)
-        if build.follow(proc, lambda done: _place(build.tmp, build.folder, build.made)):
-            keep = {os.path.basename(build.folder)}
-            if build.task in ('publish', 'recording'):
-                library.prune(self.publish_cache, PUBLISH_LIMIT, keep)
-            else:
-                library.prune(self.library.cache, library.CACHE_LIMIT,
-                              keep | self._live_views())
-        else:
-            shutil.rmtree(build.tmp, ignore_errors=True)
-
-    def cancel_build(self, key):
-        with self.lock:
-            build = self.builds.get(key)
-        if build is None:
-            return
-        with build.lock:
-            build.stop()
-
     def close(self):
-        for build in list(self.builds.values()):
-            with build.lock:
-                if build.state == 'queued':  # else the builder would start it as another ends
-                    build.state = 'cancelled'
-        steps.close([*self.jobs.values(), *self.builds.values()])
-        for build in self.builds.values():  # half-made: GBs for a publish
-            if build.state in ('queued', 'running'):
-                shutil.rmtree(build.tmp, ignore_errors=True)
+        self.builds.close()
+        builds = self.builds.latest.values()
+        steps.close([*self.jobs.values(), *builds])
+        for build in builds:  # half-made: GBs for a publish
+            shutil.rmtree(build.tmp, ignore_errors=True)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -752,22 +477,6 @@ def _work_dir(root):
         if pid.isdigit() and not cloudio.running(int(pid)):
             shutil.rmtree(entry.path, ignore_errors=True)
     return tempfile.mkdtemp(prefix=f'{os.getpid()}-', dir=root)
-
-
-def _place(tmp, folder, made='view.json'):
-    """Move a finished build into place (another server may have made the same one)."""
-    try:
-        os.rename(tmp, folder)
-    except OSError:
-        if not os.path.isfile(os.path.join(folder, made)):
-            raise
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def _scan_args(scan):
-    """viewdata.py's and publish.py's arguments for a library scan's walls and source labels."""
-    return (([f'--walls={scan.walls}'] if scan.walls else [])
-            + ([f'--label={label}' for label in scan.labels()] if scan.report else []))
 
 
 def _reveal(folder):
@@ -1083,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = scan.summary(lib.cache)
                 if s['viewable'] and not s['ready']:
                     try:  # one scan that can't be read (vanished, a dead link) isn't the list's
-                        build = app.prepare(scan, background=True)
+                        build = app.builds.prepare(scan, background=True)
                     except (HttpError, OSError):
                         build = None
                     s['building'] = build.state if build else None
@@ -1094,20 +803,20 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(404, 'No such scan: it may have been moved or deleted')
         rest = rest[1:]
         if rest == [] and get:
-            build = app.builds.get(scan.key)
+            build = app.builds.view(scan)
             return self._send(200, {**scan.details(lib.cache),
                                     'build': build.status() if build else None})
         if rest == ['prepare'] and self.command == 'POST':
-            build = app.prepare(scan)
+            build = app.builds.prepare(scan)
             return self._send(200, build.status() if build else {'state': 'done'})
         if rest == ['build'] and get:
-            build = app.builds.get(scan.key)
+            build = app.builds.view(scan)
             if build is None:
                 ready = lib.view_file(scan, 'view.json') is not None
                 return self._send(200, {'state': 'done' if ready else 'none'})
             return self._send(200, build.status())
         if rest == ['cancel'] and self.command == 'POST':
-            app.cancel_build(scan.key)
+            app.builds.cancel_view(scan)
             return self._send(200, {'ok': True})
         if rest == ['edit'] and self.command == 'POST':
             job, suggested = app.edit(scan)
@@ -1137,7 +846,7 @@ class Handler(BaseHTTPRequestHandler):
         if rest[:1] == ['publish']:
             return self._publish(scan, rest[1:], query, get)
         if rest == ['recordings'] and get:
-            return self._send(200, app.list_recordings(scan))
+            return self._send(200, app.builds.list_recordings(scan))
         if rest[:1] == ['info']:
             return self._info(scan, rest[1:], get)
         if rest == ['reveal'] and self.command == 'POST':
@@ -1147,21 +856,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _publish(self, scan, rest, query, get):
         """Making a scan's copies for the online library, in the publish cache (not out_root)."""
-        app = self.app
+        builds = self.app.builds
         if rest == [] and self.command == 'POST':
             spacing = _spacing(self._json_body().get('spacing', publish.SPACING))
-            build = app.publish(scan, spacing)
-            return self._send(200, build.status() if build else app.publish_state(scan, spacing))
+            builds.publish(scan, spacing)
+            return self._send(200, builds.publish_state(scan, spacing))
         spacing = _spacing(query.get('spacing', [str(publish.SPACING)])[0], text=True)
         if rest == [] and get:
-            return self._send(200, app.publish_state(scan, spacing))
+            return self._send(200, builds.publish_state(scan, spacing))
         if rest == ['cancel'] and self.command == 'POST':
-            app.cancel_publish(scan, spacing)
+            builds.cancel_publish(scan, spacing)
             return self._send(200, {'ok': True})
         if len(rest) == 1 and get:
             if rest[0] not in PUBLISH_FILES:
                 raise HttpError(404, 'No such file to publish')
-            path = app.publish_file(scan, spacing, rest[0])
+            path = builds.publish_file(scan, spacing, rest[0])
             if path is None:
                 raise HttpError(404, 'No walls to publish' if rest[0].startswith('mesh.')
                                 else 'Not prepared yet')
@@ -1171,17 +880,17 @@ class Handler(BaseHTTPRequestHandler):
     def _recordings(self, rid, rest, get):
         """Compressing a raw recording to publish (by its id from the latest listing), in the
         publish cache."""
-        app = self.app
+        builds = self.app.builds
         if rest == [] and self.command == 'POST':
-            build = app.compress(rid)
-            return self._send(200, build.status() if build else app.recording_state(rid))
+            builds.compress(rid)
+            return self._send(200, builds.recording_state(rid))
         if rest == [] and get:
-            return self._send(200, app.recording_state(rid))
+            return self._send(200, builds.recording_state(rid))
         if rest == ['cancel'] and self.command == 'POST':
-            app.cancel_build('recording:' + rid)
+            builds.cancel_recording(rid)
             return self._send(200, {'ok': True})
         if len(rest) == 1 and get:
-            path = app.recording_file(rid, rest[0])
+            path = builds.recording_file(rid, rest[0])
             if path is None:
                 raise HttpError(404, 'Not compressed yet')
             return self._send_file(path)

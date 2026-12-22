@@ -9,6 +9,7 @@ import time
 import numpy as np
 import pytest
 
+import builds
 import cloudio
 import library
 import server
@@ -247,7 +248,7 @@ def test_a_saved_scans_view_is_made_when_out_root_is_a_link(root, tmp_path):
         job = call(app, f'library/{sid}/edit', 'POST')[1]['id']
         assert call(app, f'jobs/{job}/save', 'POST', {'name': 'saved'})[0] == 200
         finished(app, job)
-        assert app.library.get(scan_id('saved')).key in app.builds
+        assert app.builds.view(app.library.get(scan_id('saved')))
 
 
 def test_a_saved_edit_takes_the_scans_markers_as_they_are_then(site, root):
@@ -304,7 +305,7 @@ def test_pruning_keeps_the_view_an_edit_shows(site, root, monkeypatch):
     prepared(site, 'Migovec/trip4')
     other = os.path.join(site.library.cache, site.library.get(scan_id('Migovec/trip4')).key)
     assert os.path.isdir(shown) and os.path.isdir(other)
-    monkeypatch.setattr(library, 'CACHE_LIMIT', 0)  # the next build prunes all it may
+    monkeypatch.setattr(builds, 'VIEWS_LIMIT', 0)  # the next build prunes all it may
     prepared(site, 'merged_20261201_100000')
     end = time.time() + 20
     while os.path.isdir(other) and time.time() < end:

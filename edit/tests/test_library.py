@@ -9,9 +9,9 @@ import stat
 import numpy as np
 import pytest
 
+import builds
 import cloudio
 import library
-import server
 from serving import api, running, wait
 from walls import write_ply
 
@@ -211,11 +211,13 @@ def test_a_view_left_half_made_is_made_again(site, scans):
 def test_a_view_another_server_made_first_is_kept(tmp_path):
     """Two editors can build the same view at once: the one there first stays, and the other's
     copy doesn't."""
-    tmp, folder = tmp_path / 'key.part1', tmp_path / 'key'
-    for d in (tmp, folder):
-        d.mkdir()
-        (d / 'view.json').write_text(d.name)
-    server._place(str(tmp), str(folder), 'view.json')
+    folder = tmp_path / 'key'
+    build = builds.Build('prepare', str(folder), [], builds.WANTED)
+    for d in (build.tmp, folder):
+        os.mkdir(d)
+        with open(os.path.join(d, 'view.json'), 'w') as f:
+            f.write(os.path.basename(d))
+    build.place(None)
     assert os.listdir(tmp_path) == ['key'] and (folder / 'view.json').read_text() == 'key'
 
 
@@ -294,5 +296,5 @@ def test_prune_keeps_the_newest_within_the_limit(tmp_path):
         (d / 'f').write_bytes(b'.' * 1000)
         os.utime(d, (1000 + i, 1000 + i))
     (tmp_path / 'y.part999999999').mkdir()  # a killed server's build: removed
-    library.prune(str(tmp_path), 3000, keep={'old'})
+    builds.prune(str(tmp_path), 3000, keep={str(tmp_path / 'old')})
     assert sorted(os.listdir(tmp_path)) == ['new', 'old', 'x.part1']
