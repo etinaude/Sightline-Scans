@@ -1,9 +1,7 @@
 <script lang="ts">
-	// The timeline along the bottom of the view, styled after the side bar (RangeBar): the map as it was
-	// made, by the recording's clock when the scanner's path was saved, else in the order its
-	// points were recorded. Click or drag to jump; the button plays from there.
-	// While the scan is edited, its ends drag in to be cut off (cleanup.svelte.ts). With a path,
-	// the eye rides along it: the scan seen from the scanner as it played, at a speed beside the end.
+	// The timeline under the view, styled like the side bar (RangeBar): the scan by the recording's
+	// clock when its path was saved, else in the order its points were recorded. While editing, its
+	// ends drag in to be cut off (cleanup.svelte.ts).
 	import { cleanup } from '#lib/cleanup.svelte.ts';
 	import { tip } from '#lib/keys.ts';
 	import { phone } from '#lib/phone.svelte.ts';

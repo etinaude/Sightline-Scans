@@ -1,6 +1,6 @@
 <script lang="ts">
-	// A scan on this computer's name (its place's, else as saved), whether it has changes not saved
-	// or not yet online, then what it is and when, for the panel's heading.
+	// The panel heading of a scan on this computer: its name, Unsaved/Unpublished badges, its kind
+	// and date.
 	import { cloud } from '#lib/cloud.svelte.ts';
 	import { configured } from '#lib/firebase.ts';
 	import { drafts, onlineBehind } from '#lib/info.svelte.ts';

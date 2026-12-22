@@ -25,8 +25,6 @@
 		footer?: Snippet; // stays at the bottom of the panel, over what scrolls
 	} = $props();
 
-	// On a phone it's a sheet over the bottom of the map, folded down to the heading until it's
-	// tapped or pulled up. It covers none of the map's width.
 	let measured = $state(0);
 	// The scrolling part's scrollbar, taken out of its right padding so its content keeps the
 	// same margin on both sides.
@@ -36,6 +34,8 @@
 	let pull = $state<number | null>(null); // CSS px the sheet is dragged by
 	let grabbed: { y: number; id: number } | null = null;
 
+	// On a phone it's a sheet over the bottom of the map, folded down to the heading until it's
+	// tapped or pulled up: it covers none of the map's width.
 	$effect(() => {
 		width = phone.on ? 0 : measured;
 	});

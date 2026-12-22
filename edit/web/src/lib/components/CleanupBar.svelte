@@ -18,7 +18,6 @@
 
 	let { inset }: { inset: number } = $props();
 
-	let working = $derived(cleanup.busy); // any step: nothing can change meanwhile
 	let task = $derived(session.busy ? session.job.task : null);
 	let deleting = $derived(DELETES.includes(task));
 	let amounts = $derived(
@@ -49,7 +48,7 @@
 					max={amounts.max}
 					step={amounts.step}
 					value={cleanup.amount}
-					disabled={working}
+					disabled={cleanup.busy}
 					aria-label="How much to take"
 					oninput={(e) => cleanup.setAmount(e.currentTarget.valueAsNumber)}
 				/>
@@ -62,7 +61,7 @@
 					aria-pressed={!cleanup.taking}
 					aria-label="Add to the area"
 					title="Draw to add"
-					disabled={working}
+					disabled={cleanup.busy}
 					onclick={() => (cleanup.taking = false)}
 				>
 					<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" /></svg>
@@ -72,7 +71,7 @@
 					aria-pressed={cleanup.taking}
 					aria-label="Take away from the area"
 					title="Draw to take away (Alt)"
-					disabled={working}
+					disabled={cleanup.busy}
 					onclick={() => (cleanup.taking = true)}
 				>
 					<svg viewBox="0 0 16 16"><path d="M3 8h10" /></svg>
@@ -80,7 +79,7 @@
 				<button
 					aria-label="Everything else instead"
 					title="Everything else instead"
-					disabled={working || !cleanup.count}
+					disabled={cleanup.busy || !cleanup.count}
 					onclick={() => cleanup.invert()}
 				>
 					<svg viewBox="0 0 16 16">
@@ -93,7 +92,7 @@
 		{#if !cleanup.looking}
 			<button
 				class="delete"
-				disabled={working || !cleanup.count}
+				disabled={cleanup.busy || !cleanup.count}
 				title={tip('delete')}
 				onclick={() => cleanup.delete()}
 			>

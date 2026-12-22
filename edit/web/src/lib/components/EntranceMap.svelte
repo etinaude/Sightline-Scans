@@ -70,7 +70,7 @@
 		if (status === 'ready') untrack(() => draw(p, a));
 	});
 
-	// Tiles that never load, on any layer shown so far: offline, or the tile server is down.
+	// Sets `offline` while none of this layer's tiles has loaded (offline, or the server is down).
 	function tiles(url: string, attribution: string, maxZoom: number) {
 		const layer = L!.tileLayer(url, { attribution, maxZoom, subdomains: 'abc' });
 		let loaded = 0;

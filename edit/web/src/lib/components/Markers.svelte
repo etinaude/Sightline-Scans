@@ -7,9 +7,6 @@
 	import { CAMERA, tools, type MarkerT } from '#lib/tools.svelte.ts';
 	import { view } from '#lib/view.svelte.ts';
 
-	let editable = $derived(tools.canMark);
-	let photos = $derived(tools.canAddPhotos);
-
 	function go(m: MarkerT) {
 		view.lookAt(m.p);
 		phone.fold();
@@ -18,7 +15,7 @@
 
 <section>
 	<h2>Markers</h2>
-	{#if editable}
+	{#if tools.canMark}
 		<div class="buttons">
 			<button
 				aria-pressed={tools.tool === 'marker'}
@@ -29,7 +26,7 @@
 				{tools.tool === 'marker' ? 'Adding (Esc stops)' : 'Add a marker'}
 			</button>
 		</div>
-		{#if photos && tools.markers.length}
+		{#if tools.canAddPhotos && tools.markers.length}
 			<p class="hint">The camera on a marker adds photos taken there.</p>
 		{/if}
 	{/if}
@@ -46,7 +43,7 @@
 						>
 							◎
 						</button>
-						{#if editable}
+						{#if tools.canMark}
 							<input
 								type="text"
 								value={m.name}
@@ -54,7 +51,7 @@
 								maxlength="60"
 								onchange={(e) => tools.renameMarker(m.id, e.currentTarget.value)}
 							/>
-							{#if photos}
+							{#if tools.canAddPhotos}
 								<label class="pick" title="Add photos taken here">
 									<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 										<path d={CAMERA} />
@@ -92,7 +89,7 @@
 									>
 										<img src={tools.photoUrl(name)} alt="" loading="lazy" />
 									</button>
-									{#if editable}
+									{#if tools.canMark}
 										<button
 											class="off"
 											title="Take this photo off"
