@@ -304,15 +304,7 @@
 	}
 
 	.end {
-		font-size: 11.5px;
-		color: $muted;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-		text-shadow: 0 0 3px $bg;
-
-		&.faded {
-			opacity: 0.45;
-		}
+		@include bar-end;
 
 		// Room for the track: the handle says where it is while it's moved.
 		&.start {
@@ -323,19 +315,12 @@
 	}
 
 	.track {
-		position: relative;
+		@include bar-track(right);
 		flex: 1;
 		min-width: 0;
 		height: 8px;
-		border-radius: 4px;
-		background: linear-gradient(to right, #3d4654, #6b7686);
-		box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
-		cursor: pointer;
 
 		&::before {
-			// A wider target than the visible track.
-			content: '';
-			position: absolute;
 			inset: -10px -6px;
 		}
 
@@ -401,11 +386,6 @@
 			background: $removed;
 		}
 
-		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 2px;
-		}
-
 		.value {
 			position: absolute;
 			bottom: calc(100% + 4px);
@@ -460,43 +440,19 @@
 
 	.tick span,
 	.value {
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-		background: $panel-solid;
-		border: 1px solid $line;
-		border-radius: 4px;
-		padding: 1px 6px;
-		line-height: 16px;
+		@include bar-label;
 	}
 
 	.handle {
-		position: absolute;
+		@include bar-handle;
 		top: 50%;
 		width: 10px;
 		height: 22px;
 		margin: -11px 0 0 -5px;
-		border-radius: 5px;
-		background: $button-l;
-		border: 2px solid $muted;
 		cursor: ew-resize;
-		z-index: 1;
 
-		&.on {
-			background: $accent;
-			border-color: #fff;
-		}
-
-		// A finger-sized target around the slim handle.
 		&::before {
-			content: '';
-			position: absolute;
 			inset: -12px -16px;
-		}
-
-		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 2px;
 		}
 
 		.value {

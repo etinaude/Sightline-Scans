@@ -268,15 +268,7 @@
 	}
 
 	.end {
-		font-size: 11.5px;
-		color: $muted;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-		text-shadow: 0 0 3px $bg;
-
-		&.faded {
-			opacity: 0.45;
-		}
+		@include bar-end;
 	}
 
 	.tilt {
@@ -289,18 +281,11 @@
 	}
 
 	.track {
-		position: relative;
+		@include bar-track(top);
 		flex: 1;
 		width: 8px;
-		border-radius: 4px;
-		background: linear-gradient(to top, #3d4654, #6b7686);
-		box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
-		cursor: pointer;
 
 		&::before {
-			// A wider target than the visible track.
-			content: '';
-			position: absolute;
 			inset: -6px -10px;
 		}
 	}
@@ -335,43 +320,19 @@
 
 	.tick span,
 	.value {
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-		background: $panel-solid;
-		border: 1px solid $line;
-		border-radius: 4px;
-		padding: 1px 6px;
-		line-height: 16px;
+		@include bar-label;
 	}
 
 	.handle {
-		position: absolute;
+		@include bar-handle;
 		left: 50%;
 		width: 22px;
 		height: 10px;
 		margin: -5px 0 0 -11px;
-		border-radius: 5px;
-		background: $button-l;
-		border: 2px solid $muted;
 		cursor: ns-resize;
-		z-index: 1;
 
-		&.on {
-			background: $accent;
-			border-color: #fff;
-		}
-
-		// A finger-sized target around the slim handle.
 		&::before {
-			content: '';
-			position: absolute;
 			inset: -14px -12px;
-		}
-
-		&:focus-visible {
-			outline: 2px solid $accent;
-			outline-offset: 2px;
 		}
 
 		.value {
