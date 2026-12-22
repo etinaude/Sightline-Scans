@@ -13,13 +13,18 @@ export const online = {
 	log: [] as string[], // what was written, in order
 	// Called as each file starts to upload: may wait, or throw to fail it.
 	uploading: async (_path: string) => {},
+	// Called once a document is written: may throw, as if the answer was lost.
+	written: () => {},
 	reset() {
 		this.docs.clear();
 		this.files.clear();
 		this.log = [];
 		this.uploading = async () => {};
+		this.written = () => {};
 	}
 };
+
+let made = 0; // new documents, for an id each
 
 const timestamp = (d: Date) => ({ toDate: () => d });
 const read = (id: string) => {
@@ -29,7 +34,7 @@ const read = (id: string) => {
 
 const fs = {
 	collection: (): QueryT => ({ filters: [] }),
-	doc: (_from: unknown, _name?: string, id: string = `new${online.docs.size + 1}`) => ({ id }),
+	doc: (_from: unknown, _name?: string, id: string = `new${++made}`) => ({ id }),
 	query: (q: QueryT, ...filters: QueryT['filters']): QueryT => ({
 		filters: [...q.filters, ...filters]
 	}),
@@ -48,6 +53,7 @@ const fs = {
 			createdAt: createdAt instanceof Date ? timestamp(createdAt) : createdAt
 		});
 		online.log.push(`doc ${id}`);
+		online.written();
 	},
 	async updateDoc({ id }: { id: string }, changes: DocT) {
 		const d = online.docs.get(id);

@@ -127,6 +127,12 @@ function facts(d: ScanDetailT, m: ManifestT, photo: (name: string) => CloudFileT
 	};
 }
 
+// Delete what was sent for a new scan whose publish stopped part way: nothing else would, as it has
+// no document. Unless it has: the answer to writing it can be lost.
+async function removeUnpublished(docId: string) {
+	if (!(await cloud.get(docId))) await removeUnused(docId);
+}
+
 class Publisher {
 	scanId = $state(''); // the local scan's library id
 	// The point spacing asked for (cm), which names the copies on the server: the manifest's is the
@@ -253,6 +259,9 @@ class Publisher {
 				this.#photoOf.clear();
 			}
 			const { folder } = this.#target;
+			// The scan may have changed since an earlier try, on this computer: mapped again, say.
+			for (const part of ORDER)
+				if (this.#uploaded.get(part)?.md5 !== m.files[part]?.md5) this.#uploaded.delete(part);
 			const photoNow = (p: (typeof INFO_PHOTOS)[number]) => {
 				const local = detail[p.local];
 				const name = detail.info?.[p.key];
@@ -501,9 +510,8 @@ class Publisher {
 	}
 
 	#forget() {
-		// A new scan's upload that stopped part way has no document: nothing else would delete it.
 		const dropped = this.#target;
-		if (dropped && !dropped.existing) void removeUnused(dropped.docId).catch(() => {});
+		if (dropped && !dropped.existing) void removeUnpublished(dropped.docId).catch(() => {});
 		this.#target = null;
 		this.#uploaded.clear();
 		this.#photoOf.clear();

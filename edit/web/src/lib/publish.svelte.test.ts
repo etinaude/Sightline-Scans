@@ -207,3 +207,40 @@ test('nothing else changes the online scan while it is being published', async (
 	await cloud.update(id, { public: false }); // and once it's done, as before
 	expect(doc().public).toBe(false);
 });
+
+test('a scan mapped again between two tries has its new copies sent', async () => {
+	online.uploading = async (path) => {
+		if (path.endsWith('raw.laz')) throw new Error('No connection');
+	};
+	await publisher.publish(detail, form, false);
+	online.uploading = async () => {};
+	online.log = [];
+	local.made = { ...manifest, files: { ...manifest.files, view: copy('view.bin.gz', 21) } };
+	await publisher.prepare('local1', 5);
+	await publisher.publish(detail, form, false);
+	expect(sent()).toEqual(['view.bin.gz', 'raw.laz', 'entrance.webp', 'Survey.pdf', 'a1.webp']);
+	expect(doc().files.view.size).toBe(21);
+});
+
+test('files are left alone if their document was written but the answer lost', async () => {
+	online.written = () => {
+		throw new Error('No connection');
+	};
+	await publisher.publish(detail, form, false);
+	expect(publisher.stage).toBe('failed');
+	await publisher.prepare('local1', 4); // drops what was sent for a scan not published
+	await Bun.sleep(0);
+	expect(online.files.size).toBe(7);
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+});
+
+test('what was sent for a scan that is not published after all is deleted', async () => {
+	online.uploading = async (path) => {
+		if (path.endsWith('raw.laz')) throw new Error('No connection');
+	};
+	await publisher.publish(detail, form, false);
+	expect(online.files.size).toBe(3);
+	await publisher.prepare('local1', 4);
+	await Bun.sleep(0);
+	expect(online.files.size).toBe(0);
+});
