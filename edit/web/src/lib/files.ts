@@ -1,6 +1,10 @@
 // Dropped files and folders, and small formatting helpers.
 
 export const EXTENSIONS = ['.pcd', '.ply', '.xyz', '.xyzn', '.xyzrgb', '.pts'];
+// "PCD, PLY, … or PTS", for messages.
+export const CLOUD_TYPES = EXTENSIONS.map((e) => e.slice(1).toUpperCase())
+	.join(', ')
+	.replace(/, (\w+)$/, ' or $1');
 
 export const extOf = (name: string) => (name.match(/\.[^./]+$/) || [''])[0].toLowerCase();
 export const isCloud = (name: string) => EXTENSIONS.includes(extOf(name));

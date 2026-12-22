@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	CLOUD_TYPES,
 	countText,
 	disposition,
 	fmtSize,
@@ -74,6 +75,10 @@ test('sizes: kB (at least 1), MB and GB to one place', () => {
 	expect(fmtSize(48_200)).toBe('48 kB');
 	expect(fmtSize(1536 * 1024)).toBe('1.6 MB');
 	expect(fmtSize(2.54e9)).toBe('2.5 GB');
+});
+
+test('the clouds the editor reads, for messages', () => {
+	expect(CLOUD_TYPES).toBe('PCD, PLY, XYZ, XYZN, XYZRGB or PTS');
 });
 
 test('counts, and words for one or more', () => {

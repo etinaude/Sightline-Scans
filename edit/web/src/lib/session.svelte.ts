@@ -3,7 +3,7 @@
 // from the library can be finished the same way (edit): its job starts from the scan as it is.
 import { replaceState } from '$app/navigation';
 import { api, apiBuffer, apiJson, message, upload } from '#lib/api.ts';
-import { defaultName, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
+import { CLOUD_TYPES, defaultName, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
 import { writeHash } from '#lib/hash.ts';
 import { tools } from '#lib/tools.svelte.ts';
 import type {
@@ -146,7 +146,7 @@ class Session {
 			};
 			if (!isCloud(file.name)) {
 				f.status = 'error';
-				f.msg = `Can't read ${extOf(file.name) || 'this'} files; use PCD, PLY, XYZ or PTS`;
+				f.msg = `Can't read ${extOf(file.name) || 'this'} files; use ${CLOUD_TYPES}`;
 			} else if (file.size === 0) {
 				f.status = 'error';
 				f.msg = 'The file is empty';
