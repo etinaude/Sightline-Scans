@@ -53,6 +53,9 @@ export const BINDINGS: Record<string, KeyIdT> = {
 // "Measure (M)": what a control does, with its key.
 export const tip = (id: KeyIdT, what: string = KEYS[id].what) => `${what} (${KEYS[id].keys})`;
 
-// Typing in a field must never trigger a shortcut.
+// Typing in a field must never trigger a shortcut. Sliders, tick boxes and file pickers, which keep
+// the focus once used, aren't typed in.
 export const typing = (e: KeyboardEvent) =>
-	!!(e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]');
+	!!(e.target as Element | null)?.closest?.(
+		'input:not([type="range"], [type="checkbox"], [type="file"]), textarea, select, [contenteditable]'
+	);

@@ -146,11 +146,13 @@
 			return;
 		}
 		if (view.flying || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
-		// Enter or Space on a button or link presses it, rather than finishing a measurement or
-		// playing the scan.
+		// Enter or Space on a button, a link or a tick box presses it, rather than finishing a
+		// measurement or playing the scan.
 		if (
 			(e.key === 'Enter' || e.key === ' ') &&
-			(e.target as Element | null)?.closest?.('button, a[href], summary, [role="button"]')
+			(e.target as Element | null)?.closest?.(
+				'button, a[href], summary, [role="button"], [type="checkbox"], [type="file"]'
+			)
 		)
 			return;
 		if (e.key === '[' || e.key === ']') {
