@@ -792,6 +792,17 @@ export class Viewer {
 
 	getCamera(): CameraT | null {
 		if (!this.frame) return null;
+		// Flying and riding along don't move the orbit's target: give the point ahead they'd orbit
+		// once ended, and the height at which setCamera puts the camera back where it is.
+		if (this.flying || this.ride) {
+			const ahead = this.aheadDistance();
+			return {
+				position: this.frame.toMap(this.persp.position),
+				target: this.frame.toMap(this.ahead()),
+				projection: '3d',
+				height: 2 * ahead * Math.tan(THREE.MathUtils.degToRad(FOV / 2))
+			};
+		}
 		return {
 			position: this.frame.toMap(this.camera.position),
 			target: this.frame.toMap(this.orbit.target),
@@ -1099,14 +1110,21 @@ export class Viewer {
 
 	// Orbit about a point just ahead of the camera, from where it is.
 	private orbitAhead() {
-		const dir = new THREE.Vector3();
-		this.persp.getWorldDirection(dir);
-		this.orbit.target
-			.copy(this.persp.position)
-			.addScaledVector(dir, Math.min(3, Math.max(0.5, this.radius / 10)));
+		this.orbit.target.copy(this.ahead());
 		this.orbit.enabled = true;
 		this.orbit.update();
 		this.dirty = true;
+	}
+
+	// Metres ahead of the camera that orbitAhead turns about: a step in a small map, more in a big one.
+	private aheadDistance() {
+		return Math.min(3, Math.max(0.5, this.radius / 10));
+	}
+
+	private ahead() {
+		const dir = new THREE.Vector3();
+		this.persp.getWorldDirection(dir);
+		return this.persp.position.clone().addScaledVector(dir, this.aheadDistance());
 	}
 
 	get following() {
