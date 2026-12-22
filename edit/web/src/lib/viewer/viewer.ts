@@ -528,13 +528,12 @@ export class Viewer {
 	// A line drawn round part of the view (CSS px), or everything turned about without one, with
 	// what's hidden now: what isn't shown is never chosen. null: too small to be meant.
 	outline(op: OutlineT['op'], line: [number, number][] = []): OutlineT | null {
-		if (!this.frame) return null;
-		const back = this.frame.rotation.clone().invert();
+		const f = this.frame;
+		if (!f) return null;
 		const seen = {
-			planes: this.planes.map((p) => {
-				const n = p.normal.clone().applyQuaternion(back);
-				return [n.x, n.y, n.z, p.constant] as [number, number, number, number];
-			}),
+			planes: this.planes.map(
+				(p) => [...f.dirToMap(p.normal), p.constant] as [number, number, number, number]
+			),
 			shades: this.u.uKeep.value.toArray() as [number, number],
 			shown: this.revealed
 		};
@@ -732,7 +731,7 @@ export class Viewer {
 				this.planes.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y(c.below)));
 			if (c.section) {
 				const p = f.toWorld(c.section.centre);
-				const n = vec(c.section.normal).applyQuaternion(f.rotation).normalize();
+				const n = f.dirToWorld(c.section.normal).normalize();
 				const t = c.section.thickness / 2;
 				this.planes.push(
 					new THREE.Plane(n.clone(), t - n.dot(p)),
@@ -753,16 +752,14 @@ export class Viewer {
 			// Looking down: across the screen's up instead.
 			dir.set(0, 1, 0).applyQuaternion(this.camera.quaternion).setY(0);
 		}
-		dir.normalize();
-		const normal = dir.applyQuaternion(this.frame.rotation.clone().invert());
-		return { centre: p, normal: [normal.x, normal.y, normal.z], thickness };
+		return { centre: p, normal: this.frame.dirToMap(dir.normalize()), thickness };
 	}
 
 	// Look at the section face on, in an orthographic elevation.
 	faceSection(s: SectionT) {
 		if (!this.frame) return;
 		this.stopFollowing();
-		const n = vec(s.normal).applyQuaternion(this.frame.rotation);
+		const n = this.frame.dirToWorld(s.normal);
 		const height = Math.max(4, Math.min(this.visibleHeight(), 30));
 		this.place('elevation', this.frame.toWorld(s.centre), n.negate(), height);
 	}

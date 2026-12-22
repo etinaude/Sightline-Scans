@@ -35,6 +35,14 @@ describe('Frame', () => {
 		close(f.levelledOf([0, 1, 0]), [0, 1, 0]);
 	});
 
+	test('directions turn as points do, without moving with the centre', () => {
+		const f = new Frame([1.5, -2, 0.3], [0.1, -0.2, 0.97]);
+		const d: Vec3T = [0.3, -0.4, 2];
+		const origin = f.toWorld([0, 0, 0]);
+		close(f.dirToWorld(d).toArray(), f.toWorld(d).sub(origin).toArray());
+		close(f.dirToMap(f.dirToWorld(d)), d);
+	});
+
 	test('world y is height less the centre height', () => {
 		const f = new Frame([3, 1, 2], [0, 0.6, 0.8]);
 		const p: Vec3T = [5, -1, 4];

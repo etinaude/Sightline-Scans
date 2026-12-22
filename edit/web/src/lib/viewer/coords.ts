@@ -31,6 +31,7 @@ export class Frame {
 	readonly levelled: boolean;
 	readonly #toWorld = new THREE.Matrix4();
 	readonly #toMap = new THREE.Matrix4();
+	readonly #back: THREE.Quaternion; // view -> map
 
 	constructor(centre: Vec3T, up: Vec3T | null = null) {
 		this.centre = vec(centre);
@@ -38,6 +39,7 @@ export class Frame {
 		this.up = up ? vec(up).normalize() : Z.clone();
 		this.level = levelRotation(up);
 		this.rotation = Z_UP.clone().multiply(this.level);
+		this.#back = this.rotation.clone().invert();
 		// world = rotation * (p - centre)
 		const c = this.centre;
 		this.#toWorld
@@ -52,6 +54,15 @@ export class Frame {
 
 	toMap(v: THREE.Vector3): Vec3T {
 		return arr(v.clone().applyMatrix4(this.#toMap));
+	}
+
+	// A direction, which only turns.
+	dirToWorld(d: Vec3T) {
+		return vec(d).applyQuaternion(this.rotation);
+	}
+
+	dirToMap(v: THREE.Vector3): Vec3T {
+		return arr(v.clone().applyQuaternion(this.#back));
 	}
 
 	// Levelled coordinates: turned about the map's origin, where the first scan started.
