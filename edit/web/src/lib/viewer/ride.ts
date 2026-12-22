@@ -16,7 +16,7 @@ const LOOK_BACK = 0.35; // ...before easing back ahead
 const PLAYING = 0.2; // the scanner moved this many seconds ago or less: it's playing
 
 // A finger or the mouse, as its events tell of it.
-type PointerT = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>;
+export type PointerT = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>;
 
 // Angles in radians: yaw about the vertical (0 along +z), pitch up from level.
 export class Ride {

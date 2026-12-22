@@ -5,11 +5,11 @@
 // something changed.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
 import { Frame, vec, type LevelT, type Vec3T, type ViewCameraT } from './coords';
 import { simplify, type OutlineT } from './area';
 import { Edl } from './edl';
+import { Fly, HeldFinger } from './fly';
 import { Gizmo } from './gizmo';
 import { Picker } from './pick';
 import { MapPoints, disposeObject, makeWalls, type WallsT } from './points';
@@ -63,8 +63,6 @@ const GO_SECONDS = 0.35; // going there
 // A press that moves further (CSS px) or lasts longer (ms) than these is a drag, not a click.
 const CLICK_PX = 4;
 const CLICK_MS = 400;
-const HOLD_MS = 300; // a finger held still this long moves the camera forward (phones)
-const HOLD_PX = 10; // how far it may wander before it's a drag that turns the view instead
 const START = new THREE.Vector3(0.55, 0.6, 0.6).normalize(); // the reset view's direction
 const FOV = 60; // degrees, top to bottom
 const RIDE_FOV = 75; // riding along the scanner's path: wider, as from inside
@@ -85,7 +83,6 @@ export class Viewer {
 	projection: ProjectionT = '3d';
 	frame: Frame | null = null;
 
-	private flying = false;
 	private toolActive = false;
 	private readonly renderer: THREE.WebGLRenderer;
 	private readonly scene = new THREE.Scene();
@@ -95,7 +92,7 @@ export class Viewer {
 	private camera: ViewCameraT = this.persp;
 	private orthoHeight = 10;
 	private readonly orbit: OrbitControls;
-	private readonly fly: PointerLockControls;
+	private readonly fly: Fly;
 	private readonly timer = new THREE.Timer();
 	private readonly u = sharedUniforms();
 	private readonly planes: THREE.Plane[] = []; // the cuts, shared by every material
@@ -117,10 +114,8 @@ export class Viewer {
 	private dirty = true;
 	private moving = false;
 	private radius = 10;
-	private speed = 2;
 	private leftInset = 0;
 	private gizmoShown = true;
-	private keys = new Set<string>();
 	// Going to a point: the target, and the camera's offset from it, over a moment.
 	private targetAnim: {
 		from: THREE.Vector3;
@@ -132,9 +127,7 @@ export class Viewer {
 	private down: { x: number; y: number; t: number } | null = null;
 	private pointer: { x: number; y: number } | null = null;
 	private holdToMove = false; // phones: a finger held still moves the camera forward
-	private readonly touches = new Set<number>(); // fingers on the screen, by pointer id
-	// A finger held down that may move the camera forward: since when, and whether it is yet.
-	private hold: { id: number; x: number; y: number; t: number; going: boolean } | null = null;
+	private readonly finger = new HeldFinger();
 	private hoverStale = false; // the cursor or the camera moved since onHover was told
 
 	constructor(
@@ -157,10 +150,24 @@ export class Viewer {
 		this.orbit.screenSpacePanning = true;
 		this.orbit.addEventListener('change', () => (this.dirty = true));
 
-		this.fly = new PointerLockControls(this.persp, canvas);
-		this.fly.addEventListener('change', () => (this.dirty = true));
-		this.fly.addEventListener('lock', () => this.flyStarted());
-		this.fly.addEventListener('unlock', () => this.flyStopped());
+		this.fly = new Fly(this.persp, canvas, {
+			onStart: () => {
+				this.orbit.enabled = false;
+				this.targetAnim = null;
+				this.events.onFly?.(true);
+			},
+			onStop: () => {
+				this.orbitAhead();
+				this.moving = true; // turned by the mouse alone, it has moved too: onRest once still
+				this.events.onFly?.(false);
+			},
+			onTurn: () => (this.dirty = true),
+			onRefused: () =>
+				this.events.onError?.(
+					"Couldn't start flying",
+					'Click "Fly through" to start (the browser needs a click).'
+				)
+		});
 
 		// The walls are lit from above and by a lamp at the camera, so their shape shows.
 		this.scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f47, 1.2));
@@ -191,37 +198,13 @@ export class Viewer {
 		canvas.addEventListener('pointercancel', (e) => this.letGo(e), { signal });
 		canvas.addEventListener('pointerleave', () => this.pointerLeave(), { signal });
 		canvas.addEventListener('wheel', (e) => this.wheel(e), { signal, passive: false });
-		window.addEventListener(
-			'keydown',
-			(e) => {
-				if (!this.flying) return;
-				this.keys.add(e.code);
-				e.preventDefault(); // Space must not press the focused button, and so on
-			},
-			{ signal }
-		);
-		window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
-		window.addEventListener('blur', () => this.keys.clear(), { signal });
-		document.addEventListener(
-			'pointerlockerror',
-			() =>
-				this.events.onError?.(
-					"Couldn't start flying",
-					'Click "Fly through" to start (the browser needs a click).'
-				),
-			{ signal }
-		);
 	}
 
 	dispose() {
 		this.renderer.setAnimationLoop(null);
 		this.listening.abort();
-		if (this.flying) {
-			this.fly.unlock();
-			this.flyStopped(); // the unlock event comes too late to be heard
-		}
-		this.orbit.dispose();
 		this.fly.dispose();
+		this.orbit.dispose();
 		this.clearMesh();
 		if (this.points) disposeObject(this.points.object);
 		this.picker.dispose();
@@ -292,7 +275,7 @@ export class Viewer {
 		this.persp.near = Math.min(0.03, this.radius / 100);
 		this.persp.far = Math.max(100, this.radius * 20);
 		this.persp.updateProjectionMatrix();
-		this.speed = Math.min(20, Math.max(0.5, this.radius / 15));
+		this.fly.speed = Math.min(20, Math.max(0.5, this.radius / 15));
 
 		this.setFrame(new Frame(header.centre, options.level?.up ?? null), !keepView);
 		this.setPointSize(options.pointSize);
@@ -538,7 +521,7 @@ export class Viewer {
 		if (!this.frame) return null;
 		// Flying and riding along don't move the orbit's target: give the point ahead they'd orbit
 		// once ended, and the height at which setCamera puts the camera back where it is.
-		if (this.flying || this.ride) {
+		if (this.fly.active || this.ride) {
 			const ahead = this.aheadDistance();
 			return {
 				position: this.frame.toMap(this.persp.position),
@@ -565,13 +548,9 @@ export class Viewer {
 	}
 
 	private place({ projection, target, dir, height }: PoseT) {
-		if (this.flying) {
-			this.fly.unlock();
-			// Now: the unlock event comes later, and orbiting ahead then would undo this.
-			this.flyStopped();
-		}
+		this.fly.stop();
 		this.targetAnim = null;
-		this.hold = null;
+		this.finger.drop();
 		this.projection = projection;
 		height = Math.max(0.2, height);
 		const d = dir.clone().normalize();
@@ -635,7 +614,7 @@ export class Viewer {
 
 	// Go to map point p: look at it, and in 3D come within GO_NEAR of it.
 	lookAt(p: Vec3T) {
-		if (!this.frame || this.flying) return;
+		if (!this.frame || this.fly.active) return;
 		this.stopFollowing();
 		const offset = this.orbit.object.position.clone().sub(this.orbit.target);
 		const offsetTo = offset.clone();
@@ -667,28 +646,30 @@ export class Viewer {
 	}
 
 	private pointerDown(e: PointerEvent) {
-		if (e.button === 0 && !this.flying) this.down = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+		if (e.button === 0 && !this.fly.active)
+			this.down = { x: e.clientX, y: e.clientY, t: e.timeStamp };
 		if (this.ride) {
 			this.ride.press(e);
 			this.canvas.setPointerCapture(e.pointerId);
 		}
-		if (e.pointerType === 'touch') this.touchDown(e);
+		if (e.pointerType === 'touch') {
+			const moves = this.holdToMove && !this.toolActive && this.projection === '3d';
+			this.finger.press(e, moves && this.points !== null);
+		}
 	}
 
 	private pointerMove(e: PointerEvent) {
 		this.pointer = { x: e.clientX, y: e.clientY };
 		this.hoverStale = true;
 		this.ride?.dragTo(e);
-		const h = this.hold;
-		if (h && !h.going && h.id === e.pointerId)
-			if (Math.hypot(e.clientX - h.x, e.clientY - h.y) > HOLD_PX) this.hold = null;
+		this.finger.moveTo(e);
 	}
 
 	private pointerUp(e: PointerEvent) {
 		this.letGo(e);
 		const d = this.down;
 		this.down = null;
-		if (!d || e.button !== 0 || this.flying) return;
+		if (!d || e.button !== 0 || this.fly.active) return;
 		if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_PX || e.timeStamp - d.t > CLICK_MS)
 			return;
 		if (this.onGizmo(e)) {
@@ -707,7 +688,7 @@ export class Viewer {
 	private wheel(e: WheelEvent) {
 		const closer = e.deltaY < 0;
 		if (this.ride) this.zoomRide(closer);
-		else if (this.flying) this.speed *= closer ? 1.25 : 0.8;
+		else if (this.fly.active) this.fly.speed *= closer ? 1.25 : 0.8;
 		else return;
 		e.preventDefault();
 	}
@@ -720,45 +701,26 @@ export class Viewer {
 	// A tool takes the clicks: no recentring on a double-click, and no moving on a finger held.
 	setToolActive(on: boolean) {
 		this.toolActive = on;
+		if (on) this.finger.drop();
 	}
 
 	setHoldToMove(on: boolean) {
 		this.holdToMove = on;
-		if (!on) this.hold = null;
-	}
-
-	// One finger may be held to move forward; a second one is a pinch or a pan.
-	private touchDown(e: PointerEvent) {
-		this.touches.add(e.pointerId);
-		const alone = this.touches.size === 1;
-		this.hold =
-			alone && this.holdToMove && !this.toolActive && this.projection === '3d' && this.points
-				? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), going: false }
-				: null;
+		if (!on) this.finger.drop();
 	}
 
 	private letGo(e: PointerEvent) {
 		this.ride?.release(e);
-		this.touches.delete(e.pointerId);
-		if (this.hold?.id === e.pointerId) this.hold = null;
+		this.finger.release(e);
 	}
 
-	// Move the camera and what it turns about along the view, faster the longer the finger stays.
-	// The speed follows how far off the camera turns about, so it suits close up and far away.
+	// A finger held still: the camera, and what it turns about, go forward.
 	private moveHeld(dt: number) {
-		const h = this.hold;
-		if (!h || this.toolActive || this.projection !== '3d') return false;
-		const held = (performance.now() - h.t) / 1000;
-		if (held < HOLD_MS / 1000) return false;
-		if (!h.going) {
-			h.going = true;
-			this.down = null; // lifting it is no tap
-			this.targetAnim = null;
-		}
-		const dir = new THREE.Vector3();
-		this.persp.getWorldDirection(dir);
-		const away = this.persp.position.distanceTo(this.orbit.target);
-		const step = Math.max(0.5, away * 0.4) * Math.min(3, held) * Math.min(dt, 0.1);
+		const step = this.finger.step(dt, this.persp.position.distanceTo(this.orbit.target));
+		if (!step) return false;
+		this.down = null; // lifting it is no tap
+		this.targetAnim = null;
+		const dir = this.persp.getWorldDirection(new THREE.Vector3());
 		this.persp.position.addScaledVector(dir, step);
 		this.orbit.target.addScaledVector(dir, step);
 		return true;
@@ -766,7 +728,7 @@ export class Viewer {
 
 	// Double-click: orbit around the point under the cursor.
 	private centreOn(e: MouseEvent) {
-		if (this.toolActive || this.flying || this.ride || this.onGizmo(e)) return;
+		if (this.toolActive || this.fly.active || this.ride || this.onGizmo(e)) return;
 		const hit = this.pick(e.clientX, e.clientY);
 		if (hit) this.lookAt(hit.map);
 	}
@@ -775,23 +737,7 @@ export class Viewer {
 		if (!this.points) return;
 		this.stopFollowing(false);
 		if (this.projection !== '3d') this.setProjection('3d');
-		this.fly.lock();
-	}
-
-	private flyStarted() {
-		this.flying = true;
-		this.orbit.enabled = false;
-		this.targetAnim = null;
-		this.events.onFly?.(true);
-	}
-
-	private flyStopped() {
-		if (!this.flying) return;
-		this.flying = false;
-		this.keys.clear();
-		this.orbitAhead();
-		this.moving = true; // turned by the mouse alone, it has moved too: onRest once still
-		this.events.onFly?.(false);
+		this.fly.start();
 	}
 
 	// Orbit about a point just ahead of the camera, from where it is.
@@ -820,7 +766,7 @@ export class Viewer {
 	// Ride along the scanner's path: the camera at the scanner, looking the way it went (follow()
 	// moves it), turned by dragging, zoomed by scrolling.
 	startFollowing() {
-		if (!this.points || this.ride || this.flying) return;
+		if (!this.points || this.ride || this.fly.active) return;
 		this.targetAnim = null;
 		this.beforeRide = {
 			projection: this.projection,
@@ -870,24 +816,6 @@ export class Viewer {
 		this.dirty = true;
 	}
 
-	private moveFly(dt: number) {
-		const k = this.keys;
-		const dir = new THREE.Vector3();
-		this.persp.getWorldDirection(dir);
-		const right = new THREE.Vector3().crossVectors(dir, this.persp.up).normalize();
-		const move = new THREE.Vector3();
-		if (k.has('KeyW') || k.has('ArrowUp')) move.add(dir);
-		if (k.has('KeyS') || k.has('ArrowDown')) move.sub(dir);
-		if (k.has('KeyD') || k.has('ArrowRight')) move.add(right);
-		if (k.has('KeyA') || k.has('ArrowLeft')) move.sub(right);
-		if (k.has('KeyE') || k.has('Space')) move.y += 1;
-		if (k.has('KeyQ') || k.has('KeyC')) move.y -= 1;
-		if (move.lengthSq() === 0) return false;
-		const fast = k.has('ShiftLeft') || k.has('ShiftRight') ? 4 : 1;
-		this.persp.position.addScaledVector(move.normalize(), this.speed * fast * Math.min(dt, 0.1));
-		return true;
-	}
-
 	// The view as an image, without the part under the panel.
 	capture() {
 		this.render();
@@ -906,8 +834,8 @@ export class Viewer {
 		this.timer.update(time);
 		const dt = this.timer.getDelta();
 		let moved = false;
-		if (this.flying) {
-			moved = this.moveFly(dt);
+		if (this.fly.active) {
+			moved = this.fly.move(dt);
 		} else if (this.ride) {
 			moved = this.ride.move(this.persp, dt);
 		} else {
