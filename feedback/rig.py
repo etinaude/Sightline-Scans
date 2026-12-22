@@ -311,7 +311,8 @@ class Recorder:
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             start_new_session=True, text=True, errors='replace', bufsize=1)
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
         for line in self.proc.stdout:
@@ -476,6 +477,9 @@ class Rig:
         return (self.state, self.msg) != before
 
     def _ended(self, now, code):
+        # Its last lines, which say why, may still be in the pipe. Not for ever: a process it left
+        # behind can hold the pipe open.
+        self.recorder.reader.join(timeout=1)
         lines = list(self.recorder.lines)
         self.recorder = None
         log(f'Recorder exited with {code}')
