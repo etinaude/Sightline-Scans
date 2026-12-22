@@ -12,6 +12,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
 import { Frame, vec, type LevelT, type Vec3T } from './coords';
 import { simplify, type OutlineT } from './area';
+import { readMesh, readView } from './bins';
 import { EDL_FRAGMENT, EDL_VERTEX } from './edl';
 import { Gizmo } from './gizmo';
 import { segmentsTo } from './route';
@@ -416,22 +417,14 @@ export class Viewer {
 	}
 
 	show(header: ViewHeaderT, buf: ArrayBuffer, options: ShowOptionsT) {
-		const n = header.shown;
-		const pos = new Float32Array(buf, 0, n * 3);
-		const intensity = new Uint8Array(buf, n * 12, n);
-		const source = new Uint8Array(buf, n * 13, n);
+		const { pos, intensity, source, fit } = readView(header, buf);
 		const keepView = options.keepView && this.points !== null;
 		if (this.points) disposeObject(this.points);
 		const geometry = new THREE.BufferGeometry();
 		geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
 		geometry.setAttribute('intensity', new THREE.BufferAttribute(intensity, 1, true));
 		geometry.setAttribute('source', new THREE.BufferAttribute(source, 1));
-		if (header.fit) {
-			geometry.setAttribute(
-				'fit',
-				new THREE.BufferAttribute(new Uint8Array(buf, n * 14, n), 1, true)
-			);
-		}
+		if (fit) geometry.setAttribute('fit', new THREE.BufferAttribute(fit, 1, true));
 		geometry.computeBoundingSphere();
 		this.points = new THREE.Points(geometry, pointsMaterial(this.u, this.planes));
 		this.map.add(this.points);
@@ -551,21 +544,14 @@ export class Viewer {
 
 	setMesh(header: MeshHeaderT, buf: ArrayBuffer) {
 		this.clearMesh();
-		const v = header.vertices;
-		const t = header.triangles;
+		const { pos, index, intensity, source } = readMesh(header, buf);
 		const geometry = new THREE.BufferGeometry();
-		geometry.setAttribute(
-			'position',
-			new THREE.BufferAttribute(new Float32Array(buf, 0, v * 3), 3)
-		);
-		geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, v * 12, t * 3), 1));
-		const at = v * 12 + t * 12;
-		geometry.setAttribute(
-			'intensity',
-			new THREE.BufferAttribute(new Uint8Array(buf, at, v), 1, true)
-		);
-		geometry.setAttribute('source', new THREE.BufferAttribute(new Uint8Array(buf, at + v, v), 1));
+		geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+		geometry.setIndex(new THREE.BufferAttribute(index, 1));
+		geometry.setAttribute('intensity', new THREE.BufferAttribute(intensity, 1, true));
+		geometry.setAttribute('source', new THREE.BufferAttribute(source, 1));
 		// The walls weren't compared between scans: grey when colouring by fit.
+		const v = header.vertices;
 		geometry.setAttribute('fit', new THREE.BufferAttribute(new Uint8Array(v).fill(255), 1, true));
 		geometry.computeVertexNormals();
 		geometry.computeBoundingSphere();

@@ -9,6 +9,7 @@ import { makeZip, predictLength } from 'client-zip';
 import { extOf, fmtDuration } from '#lib/files.ts';
 import { counted, gunzip } from '#lib/streams.ts';
 import type { CloudFileT, CloudScanT, MeshHeaderT } from '#lib/types/types.ts';
+import { meshBytes, readMesh } from '#lib/viewer/bins.ts';
 
 // The scan's Info (description, tags, the entrance in WGS84 degrees and metres). Older scans have
 // none, and every part is optional.
@@ -264,18 +265,17 @@ export function wallsHeader(h: MeshHeaderT): string {
 export const wallsSize = (h: MeshHeaderT) =>
 	wallsHeader(h).length + h.vertices * 12 + h.triangles * 13;
 
-// mesh.bin (gunzipped): float32 xyz per vertex, then uint32 corners per triangle, then colours.
+// mesh.bin, gunzipped.
 export function wallsPly(h: MeshHeaderT, bin: ArrayBuffer): Uint8Array {
 	const { vertices: v, triangles: t, centre } = h;
-	if (bin.byteLength < v * 12 + t * 12) throw new Error("The walls' file is incomplete.");
+	if (bin.byteLength < meshBytes(h)) throw new Error("The walls' file is incomplete.");
+	const { pos, index: tri } = readMesh(h, bin);
 	const head = encode(wallsHeader(h));
 	const out = new Uint8Array(wallsSize(h));
 	out.set(head);
 	const dv = new DataView(out.buffer);
-	const pos = new Float32Array(bin, 0, v * 3);
 	let at = head.length;
 	for (let i = 0; i < v * 3; i++, at += 4) dv.setFloat32(at, pos[i] + centre[i % 3], true);
-	const tri = new Uint32Array(bin, v * 12, t * 3);
 	for (let i = 0; i < t * 3; i += 3) {
 		out[at++] = 3;
 		for (let k = 0; k < 3; k++, at += 4) dv.setUint32(at, tri[i + k], true);
