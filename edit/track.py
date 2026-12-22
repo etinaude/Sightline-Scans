@@ -38,7 +38,7 @@ class Path:
 
     @property
     def end(self):
-        return float(self.time.max()) if len(self.time) else 0.0
+        return float(self.time.max())
 
     def moved(self, rot=None, shift=None, delay=0.0, first_segment=0):
         """The path turned by rot (3x3), then shifted, its times delayed by `delay` and its
@@ -60,7 +60,8 @@ def has_path(cloud):
 
 
 def read(cloud, warn=None):
-    """cloud's path, or None if it has none (or, after warn(message), one that can't be read)."""
+    """cloud's path, or None if it has none, or an empty one (or, after warn(message), one that
+    can't be read)."""
     name = file_for(cloud)
     if not os.path.isfile(name):
         return None
@@ -77,12 +78,15 @@ def read(cloud, warn=None):
             # or zeros after it: read the whole lines.
             rows = f.read().split('\0', 1)[0]
             rows = rows[:rows.rfind('\n') + 1].splitlines()
-            data = np.loadtxt(rows, delimiter=',', usecols=use, ndmin=2, dtype=np.float64)
+            data = (np.loadtxt(rows, delimiter=',', usecols=use, ndmin=2, dtype=np.float64)
+                    if rows else np.empty((0, len(use))))
     except (OSError, ValueError, UnicodeDecodeError) as e:
         if warn:
             warn(f"{os.path.basename(name)} can't be read ({e}), so the scan has no path")
         return None
     data = data[np.isfinite(data).all(1)]
+    if len(data) == 0:
+        return None
     seg = data[:, 4].astype(np.int32) if seg_col is not None else np.zeros(len(data), np.int32)
     return Path(data[:, 0].copy(), data[:, 1:4].copy(), seg)
 
@@ -97,10 +101,7 @@ def write(cloud, path):
 
 
 def join(parts):
-    """One path of several (already moved and renumbered), or None if there are none."""
-    parts = [p for p in parts if p is not None and len(p)]
-    if not parts:
-        return None
+    """One path of several, already moved and renumbered."""
     return Path(np.concatenate([p.time for p in parts]), np.vstack([p.xyz for p in parts]),
                 np.concatenate([p.segment for p in parts]).astype(np.int32))
 
@@ -124,7 +125,7 @@ def for_view(path, times, centre):
     of the points (in order, with these times) had been scanned by then. (header, bytes) or
     None: float32 x y z per row, float32 time, uint32 count; header {count, breaks: rows where a
     segment starts, start, end: seconds}."""
-    if path is None or times is None or len(path) == 0:
+    if path is None or times is None:
         return None
     t = filled(times)
     if not np.isfinite(t).any():

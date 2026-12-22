@@ -144,6 +144,15 @@ def read_cloud(path, label=None, with_source=False, with_time=False):
     return (xyz, intensity) + ((source,) if with_source else ()) + ((time,) if with_time else ())
 
 
+def read_with_path(path, label=None, warn=None):
+    """A cloud and where the scanner went: (xyz, intensity, source, times, route), as read_cloud
+    and track.read give them, but with the last two None unless both are known. warn(message):
+    why the path file there is can't be read."""
+    xyz, intensity, source, times = read_cloud(path, label, with_source=True, with_time=True)
+    route = None if times is None else track.read(path, warn)
+    return xyz, intensity, source, None if route is None else times, route
+
+
 def o3d():
     """Open3D, quiet but for errors. Imported only when needed: the server imports this module,
     and Open3D takes about a second to load."""

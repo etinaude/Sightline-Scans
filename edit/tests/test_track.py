@@ -4,6 +4,7 @@ save, to the view. Run: scripts/test.sh -k track"""
 import json
 import os
 import shutil
+import warnings as python_warnings
 
 import numpy as np
 import pytest
@@ -73,6 +74,13 @@ def test_path_files(tmp_path):
             f.write('time,x,y,z\n1,2,3,4\n' + tail)
         back = track.read(cloud, warnings.append)
         assert len(warnings) == 2 and back.time.tolist() == [1, 2][:1 + tail.endswith('\0')]
+
+    # One with no rows is no path, without a warning (numpy's would show in the editor's log).
+    for rows in ('', 'nan,5,6,7\n'):
+        with open(tmp_path / 'scan.path.csv', 'w') as f:
+            f.write('time,x,y,z\n' + rows)
+        with python_warnings.catch_warnings(action='error'):
+            assert track.read(cloud, warnings.append) is None and len(warnings) == 2
 
     # Turned, shifted, delayed, segments renumbered in order.
     rot = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.0]])

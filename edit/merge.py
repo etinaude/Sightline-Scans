@@ -153,17 +153,16 @@ def load(paths, labels, opts, log=progress.text, warnings=None):
             continue
         seen[digest] = label
         try:
-            xyz, intensity, times = cloudio.read_cloud(path, label, with_time=True)
+            xyz, intensity, _, times, route = cloudio.read_with_path(path, label, warn)
         except cloudio.CloudError as e:
             raise MergeError(str(e)) from e
-        route = track.read(path, warn) if times is not None else None
         keep = cloudio.thin(xyz, opts.resolution)
         scans.append(Scan(label, path, xyz[keep],
                           None if intensity is None else intensity[keep], digest, len(xyz),
-                          time=times[keep] if route else None, route=route or None))
+                          time=None if route is None else times[keep], route=route))
         log(f'  {len(xyz):,} points' + (f', {len(keep):,} after thinning to '
                                          f'{opts.resolution * 100:g} cm' if opts.resolution else '')
-            + (f'; its path: {route.end:.0f} s' if route else ''))
+            + ('' if route is None else f'; its path: {route.end:.0f} s'))
     return scans
 
 
@@ -374,7 +373,7 @@ def register(src, src_fpfh, tgt, tgt_fpfh, v, tick=lambda done, total: None):
 
 def _path_ends(scan, T):
     """Where scan's path starts and ends, moved by T; None if it has no path."""
-    if scan.route is None or not len(scan.route):
+    if scan.route is None:
         return None
     order = np.argsort(scan.route.time, kind='stable')
     ends = scan.route.xyz[[order[0], order[-1]]]

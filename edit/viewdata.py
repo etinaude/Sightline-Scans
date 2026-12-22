@@ -266,10 +266,8 @@ def scan_arguments(parser):
 def run_build(args, log):
     """Everything the Scans page needs of one saved scan, into args.out."""
     log(f'Reading {os.path.basename(args.cloud)}', 0.02)
-    xyz, intensity, source, times = cloudio.read_cloud(args.cloud, with_source=True,
-                                                       with_time=True)
+    xyz, intensity, source, times, path = cloudio.read_with_path(args.cloud, warn=log)
     log(f'Read {len(xyz):,} points', 0.4)
-    path = track.read(args.cloud, log) if times is not None else None
     labels = scan_labels(args.cloud, args.label, source)
     header = write(args.out, xyz, intensity, source, labels, log=lambda m, p=None: log(m, 0.45),
                    time=times, path=path)

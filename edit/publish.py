@@ -57,7 +57,6 @@ import numpy as np
 import cloudio
 import info as scaninfo
 import progress
-import track
 import viewdata
 
 SPACINGS = (2, 3, 5, 8, 10)  # the small copy's point spacings counted for the page (cm)
@@ -221,11 +220,9 @@ def run_prepare(args, log):
     """Both copies of one saved scan, into args.out."""
     out = args.out
     log(f'Reading {os.path.basename(args.cloud)}', 0.02)
-    xyz, intensity, source, times = cloudio.read_cloud(args.cloud, with_source=True,
-                                                       with_time=True)
+    xyz, intensity, source, times, route = cloudio.read_with_path(args.cloud, warn=log)
     n = len(xyz)
     log(f'Read {n:,} points', 0.2)
-    route = track.read(args.cloud, log) if times is not None else None
     labels = viewdata.scan_labels(args.cloud, args.label, source)
     name = args.name or os.path.splitext(os.path.basename(args.cloud))[0]
     os.makedirs(out, exist_ok=True)
@@ -249,7 +246,7 @@ def run_prepare(args, log):
 
     view, data = viewdata.build(s_xyz, s_inten, s_source, labels, max_points=len(s_xyz),
                                 log=lambda m, p=None: log(m, 0.7),
-                                time=times[keep] if route else None, path=route)
+                                time=None if route is None else times[keep], path=route)
     view['total'] = n
     with open(os.path.join(out, 'view.json'), 'w') as f:
         json.dump(view, f)

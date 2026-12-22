@@ -231,17 +231,6 @@ def trim(xyz, strength='normal', log=progress.quiet, spread=None):
     return keep, info
 
 
-def _read(path, log=progress.quiet):
-    """(xyz, intensity, source, times, route): the points, and where the scanner went (track.py)
-    and when it scanned each point, or None, None."""
-    try:
-        xyz, intensity, source, times = cloudio.read_cloud(path, with_source=True, with_time=True)
-    except cloudio.CloudError as e:
-        raise FinishError(str(e)) from e
-    route = track.read(path, log) if times is not None else None
-    return xyz, intensity, source, (times if route else None), (route or None)
-
-
 def _base_view(directory):
     with open(os.path.join(directory, 'view.json')) as f:
         return json.load(f)
@@ -259,7 +248,7 @@ def cut(n, times, route, start=None, end=None):
     if not 0 <= lo < hi <= 1:
         raise FinishError('The cut must leave some of the timeline.')
     info = {'by': 'order', 'from': start, 'to': end}
-    timed = route is not None and times is not None and np.isfinite(times).any()
+    timed = route is not None and np.isfinite(times).any()
     if not timed:
         i = np.arange(n)
         keep = (i >= np.floor(lo * n)) & (i < np.ceil(hi * n))
@@ -335,8 +324,8 @@ def _within(x, y, polygon):
 
 
 def _write_stage(args, cloud, keep, info, log):
-    """A new stage of the map into args.out: the kept points of cloud (_read's; points.pcd, with
-    their path), their view, and info with the counts added."""
+    """A new stage of the map into args.out: the kept points of cloud (as cloudio.read_with_path
+    gives it) and its path as points.pcd, their view, and info with the counts added."""
     xyz, intensity, source, times, path = cloud
     n = len(xyz)
     info.update(points=n, kept=int(keep.sum()), removed=int(n - keep.sum()))
@@ -349,7 +338,7 @@ def _write_stage(args, cloud, keep, info, log):
     times = None if times is None else times[keep]
     points = os.path.join(args.out, 'points.pcd')
     cloudio.write_pcd(points, xyz[keep], inten[keep], src[keep], times)
-    if path:
+    if path is not None:
         track.write(points, path)
     base = _base_view(args.base_view)
     viewdata.write(args.out, xyz[keep], inten[keep], src[keep], base['labels'],
@@ -371,7 +360,7 @@ def _shown_points(directory, xyz):
 
 
 def run_find(args, log):
-    xyz, _, _, times, route = _read(args.map, log)
+    xyz, _, _, times, route = cloudio.read_with_path(args.map, warn=log)
     log(f'Read {len(xyz):,} points', 0.05)
     if args.what == 'strays':
         found = np.zeros(len(xyz), np.uint8)
@@ -398,7 +387,7 @@ def run_find(args, log):
 
 
 def run_drop(args, log):
-    cloud = _read(args.map, log)
+    cloud = cloudio.read_with_path(args.map, warn=log)
     found = np.load(os.path.join(args.found, 'found.npy'))
     with open(os.path.join(args.found, 'found.json')) as f:
         kind = json.load(f)
@@ -419,7 +408,7 @@ def run_drop(args, log):
 
 
 def run_area(args, log):
-    cloud = _read(args.map, log)
+    cloud = cloudio.read_with_path(args.map, warn=log)
     xyz, intensity = cloud[:2]
     with open(args.outlines) as f:
         outlines = json.load(f)
@@ -434,13 +423,13 @@ def run_area(args, log):
 
 
 def run_cut(args, log):
-    *points, times, route = _read(args.map, log)
+    *points, times, route = cloudio.read_with_path(args.map, warn=log)
     keep, route, info = cut(len(points[0]), times, route, args.start, args.end)
     return _write_stage(args, (*points, times, route), keep, info, log)
 
 
 def run_walls(args, log):
-    xyz, intensity, source, _, _ = _read(args.map)
+    xyz, intensity, source = cloudio.read_cloud(args.map, with_source=True)
     log(f'Read {len(xyz):,} points', 0.03)
     vertices, triangles, info = walls.make(xyz, args.detail, log)
     os.makedirs(args.out, exist_ok=True)
@@ -471,7 +460,7 @@ def run_save(args, log):
     dest = os.path.abspath(args.dest)
     if os.path.exists(dest) and (not os.path.isdir(dest) or os.listdir(dest)):
         raise FinishError(f'{dest} already exists; choose another name.')
-    xyz, intensity, source, times, route = _read(args.map, log)
+    xyz, intensity, source, times, route = cloudio.read_with_path(args.map, warn=log)
     n = len(xyz)
     inten = intensity if intensity is not None else np.zeros(n, np.float32)
     src = source if source is not None else np.zeros(n, np.uint8)
@@ -479,7 +468,7 @@ def run_save(args, log):
     rot = level_rotation(args.up) if args.up else None
     if rot is not None:
         xyz = xyz @ rot.T
-        if route:
+        if route is not None:
             route = route.moved(rot)
     markers = []
     if args.markers:
@@ -503,7 +492,7 @@ def run_save(args, log):
             for ext, writer in (('.pcd', cloudio.write_pcd), ('.ply', cloudio.write_ply)):
                 writer(os.path.join(out, args.name + ext), xyz, inten, src, times)
                 files.append(args.name + ext)
-            if route:
+            if route is not None:
                 files.append(track.write(os.path.join(out, args.name + '.pcd'), route))
             if args.walls:
                 log('Writing the walls', 0.6)
@@ -604,7 +593,8 @@ def main(argv=None):
     args = _parser().parse_args(argv)
     run = {'find': run_find, 'drop': run_drop, 'area': run_area, 'cut': run_cut,
            'walls': run_walls, 'save': run_save}[args.step]
-    return progress.run(run, args, (FinishError, walls.WallsError), errors_to=sys.stderr)
+    return progress.run(run, args, (FinishError, cloudio.CloudError, walls.WallsError),
+                        errors_to=sys.stderr)
 
 
 if __name__ == '__main__':
