@@ -101,8 +101,6 @@ def read_cloud(path, label=None, with_source=False, with_time=False):
     with_source adds an item: the `source` field of a merged map (uint8), or None. with_time
     adds the last: when each point was scanned (float32 seconds, NaN if unknown), for a cloud
     with a path file (track.py), from its `time` field or FAST-LIO's curvature; else None."""
-    import open3d as o3d
-
     label = label or os.path.basename(path)
     ext = os.path.splitext(path)[1].lower()
     if ext not in EXTENSIONS:
@@ -113,7 +111,7 @@ def read_cloud(path, label=None, with_source=False, with_time=False):
     if os.path.getsize(path) == 0:
         raise CloudError(f'{label} is empty')
     try:
-        pc = o3d.t.io.read_point_cloud(path)
+        pc = o3d().t.io.read_point_cloud(path)
     except RuntimeError as e:
         raise CloudError(f"{label}: couldn't read it ({e})") from e
     if 'positions' not in pc.point or pc.point.positions.shape[0] == 0:

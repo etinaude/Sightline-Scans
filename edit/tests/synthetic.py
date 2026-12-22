@@ -144,10 +144,10 @@ def write_pcd(path, p, intensity=None):
 
 
 def walk(cave, start, end, speed=0.5, ahead=6.0, behind=1.5, per_scan=1500, noise=0.01, seed=0):
-    """Walking the passage from arc length start to end as a session's map would have it, in the cave's
-    frame: (points, times, path times, path positions). Once a second FAST-LIO's map takes the
-    latest scan, here the walls near the rig, stamped with its time (s since the first scan);
-    the path has where the rig was ten times a second."""
+    """Walking the passage from arc length start to end as a session's map would have it, in the
+    cave's frame: (points, times, path times, path positions). Every second the map gains the
+    walls near the rig, stamped with that time (s since the first scan); the path has the rig's
+    position ten times a second."""
     rng = np.random.default_rng(seed)
     duration = (end - start) / speed
 

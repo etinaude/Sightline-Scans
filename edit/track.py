@@ -1,9 +1,9 @@
 """Where the scanner went: a cloud's path file, and when its points were scanned.
 
-process.sh (GLIM, through process/glim.py) saves map.path.csv beside map.pcd:
-where the lidar was at each scan (10 a second), with columns time,x,y,z,qx,qy,qz,qw (seconds since
-the first scan, metres, the body's orientation), and keeps each map point's scan time in
-map.pcd's curvature field.
+process/glim.py export saves map.path.csv beside map.pcd: where the lidar was at each scan (10 a
+second), with columns time,x,y,z,qx,qy,qz,qw,segment (seconds since the first scan, metres, the
+lidar's orientation, and which session). map.pcd's `time` field holds when each point was scanned.
+Maps from the older FAST-LIO pipeline have no segment column, and the time in the curvature field.
 
 The merge, a trim and a save write the same beside their clouds (merged.path.csv,
 points.path.csv, <name>.path.csv: the cloud's name with .path.csv for its extension), with columns

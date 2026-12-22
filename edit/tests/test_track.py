@@ -1,5 +1,5 @@
-"""Where the scanner went (track.py): from a processed session's map.path.csv, through the merge, a trim and a
-save, to the view. Run: scripts/test.sh -k track"""
+"""Where the scanner went (track.py): from a processed session's map.path.csv, through the merge, a
+trim and a save, to the view. Run: scripts/test.sh -k track"""
 
 import json
 import os
@@ -143,7 +143,7 @@ def test_merge_brings_the_paths(sessions, tmp_path):
 
     main.write_outputs(str(tmp_path), result, merge.Options())
     merged = str(tmp_path / 'merged.pcd')
-    xyz, _, src, times = cloudio.read_cloud(merged, with_source=True, with_time=True)
+    xyz, _, times = cloudio.read_cloud(merged, with_time=True)
     assert np.allclose(times, result.time) and len(xyz) == len(result.xyz)
     assert len(track.read(merged)) == len(result.path)
 

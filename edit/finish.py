@@ -8,14 +8,8 @@ Cleaning up takes points out in one of four ways, each shown in the interface be
     window;
   - a stretch of time, cut(): the end of a scan where the tracking went bad, or its start.
 
-The interface runs each step as a subprocess (so it can be cancelled):
-    finish.py find  MAP OUT_DIR --what strays|ghosts --view VIEW_DIR --json
-    finish.py drop  MAP OUT_DIR --found FIND_DIR --level LEVEL --base-view VIEW_DIR --json
-    finish.py area  MAP OUT_DIR --outlines outlines.json --view VIEW_DIR --base-view VIEW_DIR --json
-    finish.py cut   MAP OUT_DIR [--from SHARE] [--to SHARE] --base-view VIEW_DIR --json
-    finish.py walls MAP OUT_DIR --detail normal --base-view VIEW_DIR --json
-    finish.py save  MAP DEST_DIR --name NAME [--walls walls.ply] [--report report.json]
-                    [--markers markers.json [--photos PHOTO_DIR]] --json
+The interface runs each step as a subprocess, so it can be cancelled; `finish.py STEP --help` lists
+its arguments.
 
 find only looks: found.bin has a byte for each point the view shows, for the page to colour them
 by, and found.npy one for every point, for drop. For ghosts it's how surely each is one (0-255);
@@ -51,20 +45,16 @@ class FinishError(Exception):
 
 STRENGTHS = ('light', 'normal', 'strong')
 
-# Trim settings. A point is a stray if it has
-#   fewer than far_n other points within far_r m (at least 3 point spacings): alone in the air,
-#   or a typical distance to its NEIGHBOURS nearest points `ratio` times theirs: it floats just off
-#     a surface they lie on. Relative, so a sparse but real surface (a floor far from the lidar)
-#     stays, as its points are as far apart as their neighbours are.
-# A clump is a piece of the map holding under `clump` of the points; the biggest piece always
-# stays. Pieces join where points are within about `link` m, but (with `core` set) only through
-# points with at least `core` others that close, as in DBSCAN: a thin trail of ghost points can't
-# tie a floating clump to a wall. Points short of that follow a piece within `link`, or form their
-# own. Calibrated on synthetic caves with dust, floating blobs and edge streaks, and on the
-# 2026-12-05 bench maps. On the bench maps light removes 0-0.03% of the points, normal
-# 0.15-0.55% and strong 0.6-2%. On synthetic caves normal removes 75-85% of the dust in the air,
-# about 60% of edge streaks and every clump more than 0.75 m clear of the walls, and no wall
-# points; strong removes 90%+, 85%+ and every clump more than 0.3 m clear.
+# Trim settings. A point is a stray if it has fewer than far_n others within far_r m (at least 3
+# point spacings), or, with ratio, a typical distance to its NEIGHBOURS nearest points `ratio` times
+# theirs: it floats just off a surface they lie on. Relative, so a sparse but real surface (a floor
+# far from the lidar) stays. A clump (clumps()) is a piece holding under `clump` of the points,
+# joined within `link` m through points with `core` others that close.
+# Calibrated on synthetic caves with dust, floating blobs and edge streaks, and on the 2026-12-05
+# bench maps. On the bench maps light removes 0-0.03% of the points, normal 0.15-0.55% and strong
+# 0.6-2%. On synthetic caves normal removes 75-85% of the dust, about 60% of edge streaks and every
+# clump more than 0.75 m clear of the walls, and no wall points; strong removes 90%+, 85%+ and
+# every clump more than 0.3 m clear.
 TRIM = {
     'light':  dict(far_r=0.5, far_n=2, ratio=None, link=0.5, core=None, clump=0.002),
     'normal': dict(far_r=0.3, far_n=2, ratio=3.0, link=0.3, core=4, clump=0.005),
@@ -122,11 +112,9 @@ def _roots(a, b, n):
 
 def pieces(xyz, cell):
     """Label of the connected piece each point is in (points join when their cells touch)."""
-    c = np.floor(xyz / cell).astype(np.int64)
-    c -= c.min(0) - 1          # a margin of one cell, so a neighbour's key never wraps
-    dims = c.max(0) + 2
-    keys = (c[:, 0] * dims[1] + c[:, 1]) * dims[2] + c[:, 2]
-    occupied, inverse = np.unique(keys, return_inverse=True)
+    c, span = cloudio.cells(xyz, cell)
+    dims = span + 2            # a margin of one cell, so a neighbour's key never wraps
+    occupied, inverse = np.unique(cloudio.cell_keys(c + 1, dims), return_inverse=True)
     a, b = [], []
     for dx, dy, dz in _HALF:
         k = occupied + (dx * dims[1] + dy) * dims[2] + dz
@@ -142,7 +130,7 @@ def _small(label, weight, share):
     counts = np.bincount(label, weights=weight)
     small = counts < share * weight.sum()
     small[counts.argmax()] = False
-    return small, counts
+    return small
 
 
 def clumps(points, weight, link, core, share):
@@ -154,12 +142,11 @@ def clumps(points, weight, link, core, share):
     points go with a dense piece within link, or else are judged by plain joining, so a sparse
     but real surface hanging off the map (a far wall) stays."""
     plain = pieces(points, link / 2)
-    small_plain, _ = _small(plain, weight, share)
+    out = _small(plain, weight, share)[plain]
     if not core or len(points) <= core:
-        return small_plain[plain]
+        return out
     is_core = _neighbour_counts(points, link, core + 1) > core
     ci, others = np.nonzero(is_core)[0], np.nonzero(~is_core)[0]
-    out = small_plain[plain]
     if len(ci) == 0:
         return out
     dense = pieces(points[ci], link / 2)
@@ -170,17 +157,16 @@ def clumps(points, weight, link, core, share):
         owner[attach] = dense[near[attach, 0]]
     label = np.concatenate([dense, owner[owner >= 0]])
     w = np.concatenate([weight[ci], weight[others[owner >= 0]]])
-    small_dense, _ = _small(label, w, share)
+    small_dense = _small(label, w, share)
     out[ci] = small_dense[dense]
     out[others[owner >= 0]] = small_dense[owner[owner >= 0]]
     return out
 
 
 def _spread(xyz, log=progress.quiet):
-    """What trim() judges by, the same for every strength: one point per TEST_CELL cube, the cube
+    """What trim() judges by, the same for every strength: one point per TEST_CELL cube (raw lidar
+    maps bunch points along scan lines, which would make neighbour distances meaningless), the cube
     each point is in, and those points' nearest neighbours and how far they are (or None, None)."""
-    # The tests run on one point per TEST_CELL cube, and every point goes with its cube: raw
-    # lidar maps bunch points along scan lines, which would make neighbour distances meaningless.
     first, cube = _cubes(xyz, TEST_CELL)
     rep = xyz[first]
     log('Measuring how far apart the points are', 0.1)
@@ -483,8 +469,6 @@ def run_save(args, log):
         if os.path.basename(p) != p or not args.photos or not os.path.isfile(
                 os.path.join(args.photos, p)):
             raise FinishError(f"A marker's photo, {p}, isn't in --photos.")
-    # Written beside it, then moved into place: a cancel, crash or power cut leaves no half-saved
-    # scan, and of two saves to one name the second fails.
     try:
         with cloudio.staged(dest) as out:
             files = []
@@ -562,7 +546,8 @@ def _parser():
     c.add_argument('--from', dest='start', type=float, metavar='SHARE')
     c.add_argument('--to', dest='end', type=float, metavar='SHARE')
     for q in (f, a):
-        q.add_argument('--view', metavar='DIR', required=True, help='what the page shows of the map')
+        q.add_argument('--view', metavar='DIR', required=True,
+                       help='what the page shows of the map')
     for q in (d, a, c):
         q.add_argument('map')
         q.add_argument('out')

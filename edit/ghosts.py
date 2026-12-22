@@ -23,8 +23,8 @@ import progress
 
 CELL = 0.10          # metres: the cubes patches are cut to
 VISIT_S = 20.0       # seconds without a point in a cube: what comes after is another visit's
-AROUND = 0.30        # metres: patches this near are judged together (half as far is half as long
-                     # apart as a visit: see _Patches)
+AROUND = 0.30        # metres: patches this near, in space and time (see _Patches), are judged
+                     # together
 NEIGHBOURS = 24
 FLAT = 0.15          # a surface's thickness (variance) over its width, at most
 ON_PLANE = 0.04      # metres off a patch's plane that its surface still carries on
@@ -119,7 +119,7 @@ class _Patches:
 
     def _key(self, xyz):
         c = np.floor((xyz - self._low) / CELL).astype(np.int64)
-        return (c[:, 0] * self._dims[1] + c[:, 1]) * self._dims[2] + c[:, 2]
+        return cloudio.cell_keys(c, self._dims)
 
     def at(self, xyz, cube_before=None):
         """The patches at positions, as (position's index, patch) pairs, and each position's cube

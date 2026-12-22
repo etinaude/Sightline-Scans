@@ -76,7 +76,7 @@ def fit_distances(pos, source, n_scans, log=progress.quiet):
     normals = np.zeros_like(pos)
     for i in present:
         mine = source == i
-        pc = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pos[mine]))
+        pc = cloudio.cloud(pos[mine])
         pc.estimate_normals(o3d.geometry.KDTreeSearchParamKNN(16))
         normals[mine] = np.asarray(pc.normals)
     dist = np.full(len(pos), np.nan, np.float32)
@@ -112,9 +112,7 @@ def fit_summary(pos, source, dist, n_scans, centre):
     worst = worst_cm = None
     if ok.sum() >= WORST_MIN:
         p, v = np.asarray(pos, np.float64)[ok], dist[ok]
-        cell = np.floor(p / WORST_CELL).astype(np.int64)
-        cell -= cell.min(0)
-        span = cell.max(0) + 1
+        cell, span = cloudio.cells(p, WORST_CELL)
         keys = cell[:, 0] + span[0] * (cell[:, 1] + span[1] * cell[:, 2])
         _, inv, counts = np.unique(keys, return_inverse=True, return_counts=True)
         order = np.lexsort((v, inv))

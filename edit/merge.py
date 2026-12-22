@@ -22,8 +22,9 @@ started, facing whichever way the rig faced. So the maps are lined up from their
    If nothing fits at the first voxel size, the maps are tried again at half the size before
    giving up.
 
-Maps are added best fit first, starting from the one with the most points, and each is fitted to
-everything placed so far. The result is in the frame of the first file given.
+The map with the most points comes first. Then, in rounds, every map that fits what's placed so far
+is added, and the rest are tried again on the bigger map. The result is in the frame of the first
+file given.
 
 Maps with a path file (track.py) bring their paths and their points' times along: moved with
 their maps, and laid end to end in the order the files were given.
@@ -54,6 +55,10 @@ AMBIGUOUS = 0.85            # another placement scoring this close to the best i
 MAX_CONFLICT = 0.04         # true fits: 0; two different box rooms: 0.14
 MIN_COVERAGE = 0.45         # true fits: 0.62-1; a desk map laid on a cave wall: 0.25-0.31
 COVERAGE_REACH = 10         # voxels
+ENCLOSED_REACH = 20.0       # m that _enclosed looks for a wall
+CONFLICT_SAMPLE = 3000      # points clear of the other map that are checked for lying inside it
+MIN_POINTS = 100            # in a map, to fit it
+MIN_PART_POINTS = 300       # in a part of a map, to match it by itself
 MIN_VOXEL = 0.05
 RANSAC_SEEDS = (1, 2, 3)
 MAX_PARTS = 12
@@ -228,9 +233,9 @@ _DIRS = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1
 _DIRS /= np.linalg.norm(_DIRS, axis=1, keepdims=True)
 
 
-def _enclosed(points, walls, v, max_range=20.0):
+def _enclosed(points, walls, v):
     """Which of `points` have `walls` around them in nearly every direction (25 of 26 rays hit
-    within max_range). Such a point is in the empty space the walls' map was made from."""
+    within ENCLOSED_REACH). Such a point is in the empty space the walls' map was made from."""
     cell = 2 * v
     lo = walls.min(0) - cell
     dims = np.ceil((walls.max(0) + cell - lo) / cell).astype(np.int64) + 1
@@ -238,11 +243,10 @@ def _enclosed(points, walls, v, max_range=20.0):
     def keys(p):
         c = np.floor((p - lo) / cell).astype(np.int64)
         inside = np.all((c >= 0) & (c < dims), axis=1)
-        k = (c[:, 0] * dims[1] + c[:, 1]) * dims[2] + c[:, 2]
-        return np.where(inside, k, -1)
+        return np.where(inside, cloudio.cell_keys(c, dims), -1)
 
     occupied = np.unique(keys(walls))
-    steps = np.arange(v, max_range, v)
+    steps = np.arange(v, ENCLOSED_REACH, v)
     hits = np.zeros(len(points), int)
     for d in _DIRS:
         k = keys((points[:, None, :] + steps[None, :, None] * d).reshape(-1, 3))
@@ -251,7 +255,7 @@ def _enclosed(points, walls, v, max_range=20.0):
     return hits >= len(_DIRS) - 1
 
 
-def free_space_conflict(src, tgt, T, v, sample=3000):
+def free_space_conflict(src, tgt, T, v):
     """Points of either map lying well clear of the other map's surfaces but enclosed by them,
     as a fraction of src's points. If the maps are of the same place that can't happen: one
     session saw a wall where the other saw through. It catches look-alikes such as two
@@ -270,8 +274,9 @@ def free_space_conflict(src, tgt, T, v, sample=3000):
         clear = p[dist > margin]
         if len(clear) == 0:
             continue
-        pick = clear if len(clear) <= sample else clear[rng.choice(len(clear), sample, False)]
-        count += _enclosed(pick, q, v).mean() * len(clear)
+        sample = clear if len(clear) <= CONFLICT_SAMPLE else \
+            clear[rng.choice(len(clear), CONFLICT_SAMPLE, False)]
+        count += _enclosed(sample, q, v).mean() * len(clear)
     return count / len(a)
 
 
@@ -334,7 +339,7 @@ def _parts(pts, v):
         seeds.append(int(np.argmax(dist)))
         dist = np.minimum(dist, np.linalg.norm(pts - pts[seeds[-1]], axis=1))
     parts = [np.flatnonzero(np.linalg.norm(pts - pts[s], axis=1) < spacing) for s in seeds]
-    return [p for p in parts if len(p) >= 300]
+    return [p for p in parts if len(p) >= MIN_PART_POINTS]
 
 
 def _ransac(src, src_fpfh, tgt, tgt_fpfh, v, seed):
@@ -349,8 +354,9 @@ def _ransac(src, src_fpfh, tgt, tgt_fpfh, v, seed):
         reg.RANSACConvergenceCriteria(200000, 0.9995)).transformation
 
 
-def register(src, src_fpfh, tgt, tgt_fpfh, v, tick=lambda done, total: None):
-    """The best fit of src onto tgt (downsampled clouds with features)."""
+def register(src, src_fpfh, tgt, tgt_fpfh, v, tick):
+    """The best fit of src onto tgt (downsampled clouds with features). tick(done, total) is called
+    after each proposal."""
     o3d = cloudio.o3d()
     pts = np.asarray(src.points)
     parts = _parts(pts, v)
@@ -425,7 +431,7 @@ def register_handover(src, tgt, pairs, v):
     return fit
 
 
-def problems(fit, opts, onto='the map'):
+def problems(fit, opts, onto):
     """Why a fit can't be trusted, in words; empty if it can."""
     if fit.agreeing == 0:
         return [f'no part of it lines up with {onto}']
@@ -471,7 +477,7 @@ def merge(paths, labels=None, opts=None, log=progress.text):
     scans = load(paths, labels, opts, log, warnings)
     if len(scans) > 1:
         for s in scans:
-            if len(s.xyz) < 100:
+            if len(s.xyz) < MIN_POINTS:
                 raise MergeError(f'{s.label} has only {len(s.xyz)} points, too few to fit')
 
     v = opts.voxel or (choose_voxel(scans) if len(scans) > 1 else 0.1)
@@ -482,7 +488,6 @@ def merge(paths, labels=None, opts=None, log=progress.text):
         for i, s in enumerate(scans):
             log(f'Describing the shape of {s.label}', 0.12 + 0.1 * i / len(scans))
             features(s, v)
-        # Start from the map with the most points; fit the rest to it, then to the growing map.
         anchor = max(range(len(scans)), key=lambda i: len(features(scans[i], v)[0].points))
         placed = {anchor: np.eye(4)}
         remaining = [i for i in range(len(scans)) if i != anchor]
@@ -492,7 +497,6 @@ def merge(paths, labels=None, opts=None, log=progress.text):
             names = ', '.join(placed_labels)
             onto = names if len(placed) <= 2 else 'the merged map'
             fits, why = {}, {}
-            # Only when nothing fits at the usual voxel, look harder at a finer one.
             for vv in voxels:
                 if vv != v:
                     log(f'Nothing more fits at {v * 100:g} cm; looking harder, at '
