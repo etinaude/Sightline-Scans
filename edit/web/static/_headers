@@ -1,5 +1,10 @@
-# Cloudflare Pages' response headers for the website (copied into build/ as is). The hashed files
-# under /_app/immutable/ never change, so browsers keep them; pages are checked every time.
+# Cloudflare Pages' response headers for the website (copied into build/ as is).
+#
+# Don't let browsers keep /_app/immutable/ for good, though its hashed files never change: Pages
+# answers a file it doesn't have (one of a deploy still going out) with the app's page and a 200, and
+# Cloudflare would then give everyone that page as the file for as long. Returning visitors have the
+# files from the service worker anyway.
+#
 # No page may be framed by another site: a signed-in owner could be tricked into clicking through
 # to a delete or a Public box. X-Frame-Options is for browsers without frame-ancestors.
 /*
@@ -7,9 +12,6 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Content-Security-Policy: frame-ancestors 'none'
   X-Frame-Options: DENY
-
-/_app/immutable/*
-  Cache-Control: public, max-age=31536000, immutable
 
 # A new service worker must be seen on the next visit, or a deploy waits behind the old one.
 /service-worker.js
