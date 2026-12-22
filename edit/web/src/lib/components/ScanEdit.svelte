@@ -10,11 +10,10 @@
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { disposition, extOf, takeFiles } from '#lib/files.ts';
 	import { fmtSize } from '#lib/format.ts';
-	import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
+	import { fbMessage } from '#lib/firebase.ts';
 	import { toThumb } from '#lib/images.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
-	import { refreshShare } from '#lib/share.ts';
 	import type { TabIdT } from '#lib/tabs.ts';
 	import type { AlertT, CloudFileT, CloudScanT } from '#lib/types/types.ts';
 	import { sendFile, uploadFolder } from '#lib/upload.ts';
@@ -136,13 +135,8 @@
 		);
 	};
 
-	// The link picture is made from the scan's picture, unless it has a cover photo instead.
-	const withShare = (part: string, next: CloudScanT) =>
-		part === 'thumb' && !next.files.cover ? refreshShare(next) : next;
-
 	// Put a new file in place of one of the scan's (or where it had none). It goes in an upload
-	// folder of its own, so links to the old one never give the new; the document is changed
-	// once it's up, and then the old file deleted.
+	// folder of its own, so links to the old one never give the new.
 	async function replace(
 		s: CloudScanT,
 		part: 'raw' | 'thumb',
@@ -150,13 +144,10 @@
 		name: string,
 		contentType: string
 	) {
-		const { storage, st } = await fileStore();
-		const { db, fs } = await firebase();
-		const path = `${uploadFolder(s.id)}/${name}`;
 		let file: CloudFileT;
 		try {
 			file = await sendFile(
-				path,
+				`${uploadFolder(s.id)}/${name}`,
 				blob,
 				// Downloads are saved under the scan's name; the picture is only ever shown.
 				{
@@ -174,13 +165,7 @@
 			uploadTask = null;
 			upload = null;
 		}
-		await fs.updateDoc(fs.doc(db, 'scans', s.id), {
-			[`files.${part}`]: file,
-			updatedAt: fs.serverTimestamp()
-		});
-		const old = s.files[part]?.path;
-		changed(await withShare(part, { ...s, files: { ...s.files, [part]: file } }));
-		if (old && old !== path) await st.deleteObject(st.ref(storage, old)).catch(() => {});
+		changed(await cloud.change(s, {}, { [part]: file }));
 	}
 
 	// The full-resolution copy from another file (say one processed elsewhere).
@@ -244,8 +229,7 @@
 		});
 	}
 
-	// Delete one of the files the scan can do without. The document first, so nobody is given a
-	// link to a file that's going.
+	// Delete one of the files the scan can do without.
 	function removeFile(part: PartT) {
 		const f = FILES.find((f) => f.part === part)!;
 		const file = scan.files[part];
@@ -255,20 +239,12 @@
 		)
 			return;
 		return run(`remove-${part}`, async (s) => {
-			const { db, fs } = await firebase();
-			const changes: Partial<CloudScanT> = part === 'mesh' ? { mesh: null, walls: null } : {};
-			await fs.updateDoc(fs.doc(db, 'scans', s.id), {
-				[`files.${part}`]: null,
-				...changes,
-				updatedAt: fs.serverTimestamp()
-			});
-			changed(await withShare(part, { ...s, ...changes, files: { ...s.files, [part]: null } }));
+			const fields = part === 'mesh' ? { mesh: null, walls: null } : {};
+			changed(await cloud.change(s, fields, { [part]: null }));
 			if (part === 'mesh' && !left) {
 				view.clearMesh();
 				view.setShow('points');
 			}
-			const { storage, st } = await fileStore();
-			await st.deleteObject(st.ref(storage, file.path)).catch(() => {});
 		});
 	}
 </script>

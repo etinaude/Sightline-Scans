@@ -6,10 +6,11 @@ import { account } from '#lib/account.svelte.ts';
 import { cardFile, cardOf } from '#lib/cards.ts';
 import { configured, fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
-import { refreshShare } from '#lib/share.ts';
+import { refreshShare, sameShare } from '#lib/share.ts';
 import { assignSlugs, chooseSlug, type SluggableT } from '#lib/slug.ts';
 import { tagWords } from '#lib/tags.ts';
 import type { AlertT, CloudFileT, CloudScanT } from '#lib/types/types.ts';
+import { deleteReplaced } from '#lib/upload.ts';
 
 // The fields the owner edits on a published scan as they are. A new name goes through
 // updateOnline (info.svelte.ts), which gives it its slug and link picture too.
@@ -152,18 +153,18 @@ class Cloud {
 					// The rules refuse it, say: the worked-out slug still does.
 				}
 			}
-			if (!s.files.share) await this.makeShare(s.id);
+			if (!s.files.share) await this.#makeShare(s);
 		}
 	}
 
-	// Make a scan's link picture, once those asked for before are made: after two quick changes to a
-	// scan, the last one's stays. One that can't be made is left to a later session's #backfill.
-	makeShare(id: string): Promise<void> {
+	// Make a scan's link picture, once those asked for before are made, from the scan as the list
+	// then has it: after two quick changes, the last one's stays. One that can't be made is left to
+	// a later session's #backfill.
+	#makeShare(scan: CloudScanT): Promise<void> {
 		this.#sharing = this.#sharing.then(async () => {
-			const s = this.scans.find((o) => o.id === id);
-			if (!s) return;
-			const { share } = (await refreshShare(s)).files;
-			if (share) this.#patch(id, (o) => ({ files: { ...o.files, share } }));
+			const now = this.scans.find((s) => s.id === scan.id) ?? scan;
+			const { share } = (await refreshShare(now)).files;
+			if (share) this.#patch(scan.id, (s) => ({ files: { ...s.files, share } }));
 		});
 		return this.#sharing;
 	}
@@ -234,6 +235,40 @@ class Cloud {
 		const { db, fs } = await firebase();
 		await fs.updateDoc(fs.doc(db, 'scans', id), { ...edit, updatedAt: fs.serverTimestamp() });
 		this.#patch(id, () => edit);
+	}
+
+	// Give a published scan these fields, and these files in place of its own (null: none); answers
+	// the scan with them. Done once visitors get it: making its link picture again, if it shows
+	// something else now, and deleting the files replaced go on behind.
+	async change(
+		scan: CloudScanT,
+		fields: Partial<Omit<CloudScanT, 'files'>>,
+		files: Partial<CloudScanT['files']>
+	): Promise<CloudScanT> {
+		this.checkNotPublishing(scan.id);
+		const next = { ...scan, ...fields, files: { ...scan.files, ...files } };
+		const reshare = !sameShare(scan, next);
+		// Taken off with the change: a link shows the scan's picture meanwhile, and one that doesn't
+		// get made (no connection, this tab closed) is seen to be missing (#backfill).
+		if (reshare) {
+			files = { ...files, share: null };
+			next.files.share = null;
+		}
+		const { db, fs } = await firebase();
+		await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
+			...fields,
+			...Object.fromEntries(Object.entries(files).map(([part, f]) => [`files.${part}`, f])),
+			updatedAt: fs.serverTimestamp()
+		});
+		this.put(next);
+		if (reshare) void this.#makeShare(next);
+		const kept = new Set(
+			[...Object.values(files), ...(next.attachments ?? [])].map((f) => f?.path)
+		);
+		const parts = Object.keys(files) as (keyof typeof files)[];
+		const before = [...parts.map((part) => scan.files[part]), ...(scan.attachments ?? [])];
+		void deleteReplaced(before.filter((f) => f && !kept.has(f.path)));
+		return next;
 	}
 
 	// The document first, so nobody is shown a scan whose files are going; then every file under

@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'bun:test';
 import { online } from '../test-firebase.ts';
 import { account } from './account.svelte.ts';
 import { cloud } from './cloud.svelte.ts';
+import type { CloudFileT } from './types/types.ts';
 
 const scan = (name: string, isPublic: boolean) => ({
 	name,
@@ -52,6 +53,22 @@ test('a scan from before slugs is found, though the list could not be read befor
 	online.listing = async () => {};
 	expect((await cloud.find('shown'))?.id).toBe('a');
 	expect(cloud.error).toBeNull();
+});
+
+test('a new picture takes the place of the old one, and of the link picture made from it', async () => {
+	const file = (name: string) => ({ name, path: `scans/a/1/${name}` }) as CloudFileT;
+	const files = { raw: file('raw.laz'), thumb: file('thumb.webp'), share: file('share.jpg') };
+	online.docs.set('a', { ...scan('Shown', true), files });
+	for (const f of Object.values(files)) online.files.set(f.path, new Blob());
+	await cloud.refresh();
+	const thumb = { ...file('thumb.webp'), path: 'scans/a/2/thumb.webp' };
+	const changed = await cloud.change(cloud.scans[0], { labels: ['one'] }, { thumb });
+	const now = { labels: ['one'], files: { raw: files.raw, thumb, share: null } };
+	expect(changed).toMatchObject(now);
+	expect(cloud.scans[0]).toMatchObject(now);
+	expect(online.docs.get('a')).toMatchObject(now);
+	await Bun.sleep(0); // the old files go behind
+	expect([...online.files.keys()]).toEqual([files.raw.path]);
 });
 
 test('a scan taken off the library says so when files of it are left', async () => {
