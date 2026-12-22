@@ -276,12 +276,16 @@ def make_button(spec):
 def open_serial(port, baud=None):
     """A raw, non-blocking file descriptor on a serial port, at baud if given (USB ignores it)."""
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-    attrs = termios.tcgetattr(fd)
-    tty.cfmakeraw(attrs)
-    attrs[2] |= termios.CLOCAL | termios.CREAD
-    if baud:
-        attrs[4] = attrs[5] = getattr(termios, f'B{baud}')
-    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    try:
+        attrs = termios.tcgetattr(fd)
+        tty.cfmakeraw(attrs)
+        attrs[2] |= termios.CLOCAL | termios.CREAD
+        if baud:
+            attrs[4] = attrs[5] = getattr(termios, f'B{baud}')
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    except termios.error as e:  # not an OSError: it's no serial port, or was unplugged meanwhile
+        os.close(fd)
+        raise OSError(*e.args) from e
     return fd
 
 
@@ -635,8 +639,17 @@ def main(argv=None):
         f'lidar on {rig.iface}')
 
     quit_ = threading.Event()
+
+    def on_signal(sig, _frame):
+        if sig == signal.SIGHUP:
+            # The terminal is gone: printing to it would raise, and leave the recording running.
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, sys.__stdout__.fileno())
+            os.dup2(nowhere, sys.__stderr__.fileno())
+        quit_.set()
+
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, lambda *_: quit_.set())
+        signal.signal(sig, on_signal)
 
     next_send = 0.0
     quitting = False

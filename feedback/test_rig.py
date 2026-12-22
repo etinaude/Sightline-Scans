@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import pty
 import signal
 import subprocess
 import sys
@@ -47,6 +48,13 @@ STUCK = textwrap.dedent('''\
 ''')
 
 
+def write_fake(folder):
+    path = folder / 'scan.sh'
+    path.write_text(FAKE)
+    path.chmod(0o755)
+    return path
+
+
 def alive(pid):
     try:
         return Path(f'/proc/{pid}/stat').read_text().split(') ')[1][0] != 'Z'
@@ -57,9 +65,7 @@ def alive(pid):
 class RigTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.fake = root / 'scan.sh'
-        self.fake.write_text(FAKE)
-        self.fake.chmod(0o755)
+        self.fake = write_fake(root)
         self.maps = root / 'maps'
         for name, value in (('DATA_BYTES', 1 << 19), ('MEASURE_EVERY', 0.1), ('REPEAT', 0),
                             ('log', lambda *a: None), ('on_sd_card', lambda path: False)):
@@ -293,6 +299,12 @@ class LinkTest(unittest.TestCase):
             rig.Link('-').send({'v': 1, 'state': 'idle'})
         self.assertEqual(out.getvalue(), '{"v":1,"state":"idle"}\n')
 
+    def test_a_port_that_goes_bad_is_retried(self):
+        logs = []
+        self.enterContext(mock.patch.object(rig, 'log', logs.append))
+        rig.Link('/dev/null').send({'v': 1})  # opens, but isn't a serial port
+        self.assertIn('Retrying', logs[0])
+
 
 class MainTest(unittest.TestCase):
     def test_command(self):
@@ -302,9 +314,7 @@ class MainTest(unittest.TestCase):
 
     def test_stopping_the_service_closes_the_bag_then_says_off(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        fake = root / 'scan.sh'
-        fake.write_text(FAKE)
-        fake.chmod(0o755)
+        fake = write_fake(root)
         maps = root / 'maps'
 
         class Button:  # pressed once; then SIGTERM, as systemd stops the service, once it records
@@ -337,6 +347,31 @@ class MainTest(unittest.TestCase):
         [session] = maps.glob('livox_*')
         self.assertTrue((session / 'bag' / 'metadata.yaml').exists())
         self.assertIn('lidar on enx9', logs[0])
+
+
+    def test_closing_the_terminal_closes_the_bag(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fake = write_fake(root)
+        script = textwrap.dedent(f'''\
+            import pathlib, sys
+            sys.path.insert(0, {str(Path(rig.__file__).parent)!r})
+            import rig
+            rig.SCAN = pathlib.Path({str(fake)!r})
+            rig.on_sd_card = lambda path: False
+            rig.stay_awake = lambda: None
+            sys.exit(rig.main(['--maps', {str(root)!r}, '--serial', '-', '--button', 'key']))
+        ''')
+        terminal, side = pty.openpty()
+        service = subprocess.Popen(['setsid', '--ctty', sys.executable, '-c', script],
+                                   stdin=side, stdout=side, stderr=side)
+        os.close(side)
+        os.write(terminal, b'\n')  # Enter: the button
+        end = time.monotonic() + 10
+        while not any(root.glob('*/bag/*.mcap')) and time.monotonic() < end:
+            os.read(terminal, 4096)
+        os.close(terminal)
+        self.assertEqual(service.wait(timeout=10), 0)
+        self.assertEqual(len(list(root.glob('*/bag/metadata.yaml'))), 1)
 
 
 if __name__ == '__main__':
