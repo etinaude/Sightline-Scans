@@ -8,7 +8,14 @@ import { cloud, removeUnused } from '#lib/cloud.svelte.ts';
 import { disposition, toThumb } from '#lib/files.ts';
 import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 import { INFO_PHOTOS, toCloud } from '#lib/info.ts';
-import { infoPhotos, ORDER, recordingsToSend, sameOnline, uploadList } from '#lib/publish.ts';
+import {
+	infoPhotos,
+	ORDER,
+	recordingSize,
+	recordingsToSend,
+	sameOnline,
+	uploadList
+} from '#lib/publish.ts';
 import { refreshShare } from '#lib/share.ts';
 import { SPACING } from '#lib/spacing.ts';
 import type {
@@ -161,6 +168,7 @@ class Publisher {
 	// The local Info photo each uploaded one was of, so one changed or taken off since is not
 	// published from an earlier try.
 	#photoOf = new Map<string, string>();
+	#recorded = new Map<string, CloudRecordingT>(); // recordings sent whole, by id
 
 	get manifest(): ManifestT | null {
 		return this.build?.manifest ?? null;
@@ -254,11 +262,8 @@ class Publisher {
 			const retry = this.#target && !this.#target.existing ? this.#target.docId : null;
 			const docId = existing?.id ?? retry ?? fs.doc(fs.collection(db, 'scans')).id;
 			cloud.publishing = docId;
-			if (this.#target?.docId !== docId) {
-				this.#target = { docId, folder: uploadFolder(docId), existing: Boolean(existing) };
-				this.#uploaded.clear();
-				this.#photoOf.clear();
-			}
+			if (this.#target?.docId !== docId) this.#letGo();
+			this.#target ??= { docId, folder: uploadFolder(docId), existing: Boolean(existing) };
 			const { folder } = this.#target;
 			// The scan may have changed since an earlier try, on this computer: mapped again, say.
 			for (const part of ORDER)
@@ -375,11 +380,14 @@ class Publisher {
 				const r = toSend.find((l) => l.id === id);
 				if (was) recordings.push(was);
 				if (!r) continue; // online already, or no longer on this computer
+				const before = this.#recorded.get(id);
+				if (before) {
+					recordings.push(before);
+					resize(`rec:${id}`, recordingSize(before));
+					continue;
+				}
 				const made = await this.#compress(r);
-				resize(
-					`rec:${r.id}`,
-					made.reduce((n, f) => n + f.size, 0)
-				);
+				resize(`rec:${r.id}`, recordingSize({ files: made }));
 				let from = at(`rec:${r.id}`);
 				const files: CloudFileT[] = [];
 				for (const f of made) {
@@ -390,7 +398,9 @@ class Publisher {
 					files.push(this.#uploaded.get(key)!);
 					from += f.size;
 				}
-				recordings.push({ id: r.id, name: r.name, duration_s: r.duration_s, files });
+				const whole = { id: r.id, name: r.name, duration_s: r.duration_s, files };
+				this.#recorded.set(id, whole);
+				recordings.push(whole);
 			}
 			this.sent = this.total;
 			this.current = '';
@@ -438,8 +448,7 @@ class Publisher {
 			await removeUnused(docId, new Set(used.flatMap((f) => (f ? [f.path] : [])))).catch(() => {});
 			await refreshShare({ id: docId, name: data.name, cave: data.cave, files });
 			this.#target = null;
-			this.#uploaded.clear();
-			this.#photoOf.clear();
+			this.#letGo();
 			// Only now: publishing again before the clean-up ended would have it delete the new
 			// run's files, and forget what that run had sent.
 			this.published = docId;
@@ -512,12 +521,18 @@ class Publisher {
 	}
 
 	#forget() {
+		this.#letGo();
+		this.published = null;
+	}
+
+	// What the last publish sent, and where to, isn't carried on with.
+	#letGo() {
 		const dropped = this.#target;
 		if (dropped && !dropped.existing) void removeUnpublished(dropped.docId).catch(() => {});
 		this.#target = null;
 		this.#uploaded.clear();
 		this.#photoOf.clear();
-		this.published = null;
+		this.#recorded.clear();
 	}
 }
 

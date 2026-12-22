@@ -60,17 +60,20 @@ const recording: RecordingT = {
 };
 
 // The local server: the scan's copies made already as `made` says, its files, and its recording
-// compressed to 50 bytes. `reading` is called as each file is asked for, and may wait.
-const local = { made: manifest, reading: async (_file: string) => {} };
+// compressed to 50 bytes, `compressed` times. `reading` is called as each file is asked for, and
+// may wait.
+const local = { made: manifest, reading: async (_file: string) => {}, compressed: 0 };
 
 globalThis.fetch = (async (url: string, req?: RequestInit) => {
 	const path = url.replace(/^\/api\//, '').replace(/\?.*/, '');
 	const bytes = (n: number) => new Response(new Uint8Array(n));
-	if (path === `recordings/${recording.id}`)
+	if (path === `recordings/${recording.id}`) {
+		if (req?.method === 'POST') local.compressed++;
 		return Response.json({
 			state: 'done',
 			manifest: { format: 2, files: [copy('metadata.yaml', 10), copy('a.mcap.zst', 40)] }
 		});
+	}
 	if (path === 'library/local1/publish')
 		return Response.json({ state: 'done', manifest: local.made });
 	const name = decodeURIComponent(path.split('/').pop()!);
@@ -86,6 +89,7 @@ beforeEach(async () => {
 	online.reset();
 	local.made = manifest;
 	local.reading = async () => {};
+	local.compressed = 0;
 	account.owner = true;
 	await cloud.refresh();
 	await publisher.prepare('local1', 7.5); // another spacing: nothing left of the test before
@@ -258,4 +262,35 @@ test('a cancel that is slow to answer leaves the copies asked for since alone', 
 	expect(publisher.stage).toBe('preparing');
 	await preparing;
 	expect(publisher.stage).toBe('ready');
+});
+
+test('a separate scan given up for the one online leaves none of its files behind', async () => {
+	await publisher.publish(detail, form, false);
+	const [first] = online.docs.keys();
+	online.uploading = async (path) => {
+		if (path.endsWith('raw.laz')) throw new Error('No connection');
+	};
+	await publisher.publish(detail, form, true);
+	expect(publisher.stage).toBe('failed');
+	online.uploading = async () => {};
+	await publisher.publish(detail, form, false);
+	await Bun.sleep(0);
+	expect([...online.docs.keys()]).toEqual([first]);
+	expect([...online.files.keys()].sort()).toEqual(pathsIn(doc()).sort());
+});
+
+test('a recording already sent is not compressed again by the next try', async () => {
+	online.written = () => {
+		online.docs.clear(); // refused
+		throw new Error('No connection');
+	};
+	const withRecording = { ...form, recordings: [recording.id] };
+	await publisher.publish(detail, withRecording, false, [recording]);
+	expect(publisher.stage).toBe('failed');
+	online.written = () => {};
+	await publisher.publish(detail, withRecording, false, [recording]);
+	expect(publisher.stage).toBe('done');
+	expect(local.compressed).toBe(1);
+	expect(doc().recordings).toHaveLength(1);
+	expect(publisher.sent).toBe(publisher.total);
 });
