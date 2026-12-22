@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PACKED, sameOnline, uploadList } from './publish.ts';
+import { PACKED, recordingsToSend, sameOnline, uploadList, uploadText } from './publish.ts';
 import type { CloudFileT, CloudScanT, ManifestT, ScanDetailT } from './types/types.ts';
 
 const online = (name: string, size: number): CloudFileT => ({
@@ -74,4 +74,30 @@ test('published before: what is online the same, by name and size, stays', () =>
 		'file:notes.txt:8',
 		'photo:b2.jpg'
 	]);
+});
+
+test('the recordings sent: those chosen that are here and not online yet', () => {
+	const other = { ...recording, id: '1765000001000000000' };
+	const existing = { recordings: [{ id: recording.id }] } as unknown as CloudScanT;
+	const chosen = [recording.id, other.id, 'gone'];
+	expect(recordingsToSend(chosen, [other, recording], null)).toEqual([recording, other]);
+	expect(recordingsToSend(chosen, [other, recording], existing)).toEqual([other]);
+});
+
+test('the list in words: the markers photos together, a recording about its size', () => {
+	const size = 2e6;
+	expect(
+		uploadText([
+			{ key: 'raw', name: 'raw.laz', size },
+			{ key: 'cover', name: 'cover.webp', size },
+			{ key: 'file:Survey.pdf:7', name: 'Survey.pdf', size },
+			{ key: 'photo:a1.webp', name: 'a1.webp', size },
+			{ key: 'photo:b2.jpg', name: 'b2.jpg', size },
+			{ key: 'rec:1765000000000000000', name: 'trip1', size }
+		])
+	).toBe(
+		'Every point 2.0 MB · Cover photo 2.0 MB · Survey.pdf 2.0 MB · Marker photos 4.0 MB · ' +
+			'trip1 (about) 2.0 MB'
+	);
+	expect(uploadText([])).toBe('');
 });

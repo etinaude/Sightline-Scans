@@ -1,5 +1,6 @@
 // What publishing a local scan uploads, from what's here and what's online already: one list for
 // the Publish page's estimate and the progress of the publish itself, so the two agree.
+import { fmtSize } from '#lib/files.ts';
 import { INFO_PHOTOS } from '#lib/info.ts';
 import type {
 	CloudFileT,
@@ -54,6 +55,20 @@ export function sameOnline(d: ScanDetailT, existing: CloudScanT): Map<string, Cl
 	return kept;
 }
 
+// Of the raw recordings chosen, those to send: here, and not online with the scan already (a
+// recording never changes).
+export function recordingsToSend(
+	ids: readonly string[],
+	local: readonly RecordingT[],
+	existing: CloudScanT | null
+): RecordingT[] {
+	const online = new Set(existing?.recordings?.map((r) => r.id));
+	return ids.flatMap((id) => {
+		const r = local.find((l) => l.id === id);
+		return r && !online.has(id) ? [r] : [];
+	});
+}
+
 // In the order they go: the copies, the Info's photos and files, the markers' photos, then the
 // raw recordings to send (about PACKED of their size); less what can stay online (`kept`).
 export function uploadList(
@@ -75,4 +90,27 @@ export function uploadList(
 	for (const p of d.marker_photos) add(`photo:${p.name}`, p.name, p.size);
 	for (const r of recordings) add(`rec:${r.id}`, r.name, Math.round(recordingSize(r) * PACKED));
 	return list;
+}
+
+const LABELS: Record<string, string> = {
+	thumb: 'Picture',
+	view: 'Viewer points',
+	mesh: 'Viewer walls',
+	small: 'Small copy',
+	raw: 'Every point',
+	...Object.fromEntries(INFO_PHOTOS.map((p) => [p.online, p.label]))
+};
+
+// An upload list in words, the markers' photos together: "Picture 12 kB · Every point 1.2 GB".
+export function uploadText(list: readonly UploadT[]): string {
+	const sizes = new Map<string, number>();
+	for (const { key, name, size } of list) {
+		const label = key.startsWith('photo:')
+			? 'Marker photos'
+			: key.startsWith('rec:')
+				? `${name} (about)`
+				: (LABELS[key] ?? name);
+		sizes.set(label, (sizes.get(label) ?? 0) + size);
+	}
+	return [...sizes].map(([label, size]) => `${label} ${fmtSize(size)}`).join(' · ');
 }

@@ -8,7 +8,7 @@ import { cloud, removeUnused } from '#lib/cloud.svelte.ts';
 import { disposition, toThumb } from '#lib/files.ts';
 import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 import { INFO_PHOTOS, toCloud } from '#lib/info.ts';
-import { infoPhotos, ORDER, sameOnline, uploadList } from '#lib/publish.ts';
+import { infoPhotos, ORDER, recordingsToSend, sameOnline, uploadList } from '#lib/publish.ts';
 import { refreshShare } from '#lib/share.ts';
 import { SPACING } from '#lib/spacing.ts';
 import type {
@@ -32,8 +32,6 @@ import {
 	uploadRecordingFile
 } from '#lib/upload.ts';
 import type { CameraT } from '#lib/viewer/viewer.ts';
-
-export { PACKED, recordingSize } from '#lib/publish.ts'; // where the page should import them from
 
 // What the Publish page asks (the name, cave and notes are the Info tab's). recordings: the ids
 // of the raw recordings to publish with it, none unless asked.
@@ -262,13 +260,7 @@ class Publisher {
 				if (this.#photoOf.get(p.online) !== photoNow(p)) this.#uploaded.delete(p.online);
 			const kept = await this.kept(detail, m, existing);
 			const file = (key: string) => this.#uploaded.get(key) ?? kept.get(key);
-			// The raw recordings: each one online already stays as it is (a recording never
-			// changes); the rest are sent.
-			const online = new Map((existing?.recordings ?? []).map((r) => [r.id, r]));
-			const toSend = form.recordings.flatMap((id) => {
-				const r = local.find((l) => l.id === id);
-				return r && !online.has(id) ? [r] : [];
-			});
+			const toSend = recordingsToSend(form.recordings, local, existing);
 			// The bytes of each upload in order, for the bar: a copy sent by an earlier try as it went
 			// (the picture as WebP). The picture and the recordings change as they're made.
 			const isPart = (key: string) => (ORDER as string[]).includes(key);
@@ -365,7 +357,7 @@ class Publisher {
 			}
 			const recordings: CloudRecordingT[] = [];
 			for (const id of form.recordings) {
-				const was = online.get(id);
+				const was = existing?.recordings?.find((r) => r.id === id);
 				const r = toSend.find((l) => l.id === id);
 				if (was) recordings.push(was);
 				if (!r) continue; // online already, or no longer on this computer

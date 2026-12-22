@@ -17,10 +17,10 @@
 	import SpacingControl from '#lib/components/SpacingControl.svelte';
 	import { fmtDuration, fmtSize, smallPhoto } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
-	import { INFO_PHOTOS } from '#lib/info.ts';
 	import { drafts } from '#lib/info.svelte.ts';
 	import { savedId } from '#lib/library.svelte.ts';
-	import { PACKED, publisher, recordingSize, type FormT } from '#lib/publish.svelte.ts';
+	import { publisher, type FormT } from '#lib/publish.svelte.ts';
+	import { recordingSize, recordingsToSend, uploadList, uploadText } from '#lib/publish.ts';
 	import { SPACING, startSpacing } from '#lib/spacing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { openedTab, type TabT } from '#lib/tabs.ts';
@@ -40,13 +40,6 @@
 	// Pixels across the cover photo at most: a card is a few hundred wide, and the library loads a
 	// cover for every scan.
 	const COVER_SIZE = 1200;
-	const PARTS = [
-		{ part: 'small', label: 'Small copy' },
-		{ part: 'raw', label: 'Every point' },
-		{ part: 'view', label: 'Viewer points' },
-		{ part: 'mesh', label: 'Viewer walls' },
-		{ part: 'thumb', label: 'Picture' }
-	] as const;
 
 	let detail = $state.raw<ScanDetailT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
@@ -89,39 +82,21 @@
 	// The merged scans' names as they go online: one left empty keeps the scan's own.
 	let labels = $derived(form.labels.map((l, i) => l.trim() || detail?.labels[i] || ''));
 	// What's uploaded: all of it for a new scan; for one published before, only what changed.
-	let uploads = $derived.by(() => {
-		if (!m || !detail || (existing && !kept)) return null;
-		const keep = kept ?? new Map();
-		const files: { label: string; size: number }[] = PARTS.flatMap((p) => {
-			const f = m.files[p.part];
-			return f && !keep.has(p.part) ? [{ label: p.label, size: f.size }] : [];
-		});
-		for (const p of INFO_PHOTOS) {
-			const f = detail[p.local];
-			if (f && !keep.has(p.online)) files.push({ label: p.label, size: f.size });
-		}
-		for (const a of detail.info_files)
-			if (!keep.has(`file:${a.name}:${a.size}`)) files.push({ label: a.name, size: a.size });
-		const photos = (detail.marker_photos ?? []).filter((p) => !keep.has(`photo:${p.name}`));
-		if (photos.length)
-			files.push({ label: 'Marker photos', size: photos.reduce((n, p) => n + p.size, 0) });
-		for (const id of picked) {
-			const r = recs?.recordings.find((l) => l.id === id);
-			if (r && !existing?.recordings?.some((o) => o.id === id))
-				files.push({ label: `${r.name} (about)`, size: Math.round(recordingSize(r) * PACKED) });
-		}
-		return files;
-	});
+	let uploads = $derived(
+		m && detail && (!existing || kept)
+			? uploadList(
+					detail,
+					m,
+					kept ?? new Map(),
+					recordingsToSend(picked, recs?.recordings ?? [], existing)
+				)
+			: null
+	);
 	let total = $derived(uploads?.reduce((n, f) => n + f.size, 0) ?? 0);
-	// The Publish button's tip: what's uploaded, file by file.
+	// The Publish button's tip.
 	let contents = $derived(
 		uploads &&
-			[
-				uploads.map((f) => `${f.label} ${fmtSize(f.size)}`).join(' · '),
-				existing && 'the rest is online already'
-			]
-				.filter(Boolean)
-				.join('; ')
+			[uploadText(uploads), existing && 'the rest is online already'].filter(Boolean).join('; ')
 	);
 	let cover = $derived(
 		detail?.info_cover
