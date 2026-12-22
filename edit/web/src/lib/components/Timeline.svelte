@@ -22,7 +22,8 @@
 		return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
 	}
 
-	// Like a video's: a drag while playing carries on playing from where it's let go.
+	// Like a video's: a drag while playing carries on playing from where it's let go, but at the end
+	// it stops there (playing from the end starts over).
 	function grab(e: PointerEvent) {
 		if (e.button !== 0) return;
 		e.preventDefault();
@@ -37,7 +38,7 @@
 	}
 
 	function release() {
-		if (drag?.resume) view.play();
+		if (drag?.resume && view.reveal !== null) view.play();
 		drag = null;
 	}
 
