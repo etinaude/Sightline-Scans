@@ -417,8 +417,4 @@
 			font-size: 12.5px;
 		}
 	}
-
-	.gap {
-		margin: 0 0 10px;
-	}
 </style>

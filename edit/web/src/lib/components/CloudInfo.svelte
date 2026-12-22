@@ -46,9 +46,3 @@
 		{/if}
 	</section>
 {/if}
-
-<style>
-	.gap {
-		margin: 0 0 10px;
-	}
-</style>
