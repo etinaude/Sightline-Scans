@@ -32,6 +32,7 @@ WING_T = 1.8
 SPRING_REACH = 2.75  # below the lips when relaxed: grips slots 2.0 to 2.6 deep
 FOOT_LEN = 17.0  # in a shoe 16 to 19 long
 STOP_T = 2.5  # rests against the ends of the lips, so the foot can't slide right through
+STOP_W = 23.6
 STANDOFF = 3.5  # housing to the underside of the lips, which are up to 1.5 thick
 
 # --- The housing ---
@@ -85,7 +86,8 @@ def foot():
     neck = box(HALF - 1, face + 0.1, -NECK_W / 2, NECK_W / 2, 0, DEPTH)
     # Past the body, the neck stands clear of the cover's edge.
     neck = neck.union(box(HALF + 0.3, face + 0.1, -NECK_W / 2, NECK_W / 2, 0, top))
-    stop = box(HALF - 1, face + 0.1, -11.8, 11.8, 0, STOP_T).edges("|Z and >X").chamfer(0.8)
+    stop = box(HALF - 1, face + 0.1, -STOP_W / 2, STOP_W / 2, 0, STOP_T)
+    stop = stop.edges("|Z and >X").chamfer(0.8)
 
     # A tongue, rooted at +y, that presses on the floor of the slot: it takes up the rattle. It
     # runs the foot's whole length, down to the bed, so it prints without support.
@@ -175,7 +177,7 @@ def cover():
 
 def fit_test():
     """The foot alone on a stub: a few minutes' print to check the fit in the shoe."""
-    return foot().union(box(HALF - 3, HALF, -11.8, 11.8, 0, STOP_T + FOOT_LEN))
+    return foot().union(box(HALF - 3, HALF, -STOP_W / 2, STOP_W / 2, 0, STOP_T + FOOT_LEN))
 
 
 def export(folder):
