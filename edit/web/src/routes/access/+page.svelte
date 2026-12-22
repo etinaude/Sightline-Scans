@@ -59,10 +59,6 @@
 		font-weight: 600;
 	}
 
-	p a {
-		color: $accent;
-	}
-
 	.button {
 		margin-top: 12px;
 	}

@@ -432,10 +432,6 @@
 			white-space: nowrap;
 		}
 
-		a {
-			color: $accent;
-		}
-
 		.new {
 			color: $warn;
 			font-size: 12px;

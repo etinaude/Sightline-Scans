@@ -33,8 +33,4 @@
 		font-size: 22px;
 		color: $text;
 	}
-
-	a {
-		color: $accent;
-	}
 </style>

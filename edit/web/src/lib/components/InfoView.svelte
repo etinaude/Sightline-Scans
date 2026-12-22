@@ -149,7 +149,6 @@
 		font-size: 13px;
 
 		a {
-			color: $accent;
 			margin-left: auto;
 		}
 	}

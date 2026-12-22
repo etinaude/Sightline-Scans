@@ -308,7 +308,6 @@
 
 	.online a {
 		display: block;
-		color: $accent;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

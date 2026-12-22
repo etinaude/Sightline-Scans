@@ -405,7 +405,6 @@
 		}
 
 		a {
-			color: $accent;
 			flex: 1;
 		}
 

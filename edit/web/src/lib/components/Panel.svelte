@@ -216,6 +216,11 @@
 		padding: 0 16px 16px;
 	}
 
+	.body :global(section) {
+		padding: 12px 0;
+		border-top: 1px solid $line;
+	}
+
 	// Under the tabs' line, the first section needs no line of its own.
 	header.tabbed + .body > :global(section:first-child) {
 		border-top: 0;
@@ -441,6 +446,12 @@
 			outline: 2px solid $accent;
 			outline-offset: 2px;
 		}
+	}
+
+	.icon {
+		padding: 2px 10px;
+		font-size: 18px;
+		line-height: 1.2;
 	}
 
 	.expand {
