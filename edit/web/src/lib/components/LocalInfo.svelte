@@ -293,13 +293,14 @@
 		class:over={overFiles}
 		aria-labelledby="info-files"
 		ondragover={(e) => {
-			if (disabled || !e.dataTransfer?.types.includes('Files')) return;
+			if (!e.dataTransfer?.types.includes('Files')) return;
+			// Taken even when disabled: else the browser opens the file, leaving the editor.
 			e.preventDefault();
-			overFiles = true;
+			if (disabled) e.dataTransfer.dropEffect = 'none';
+			else overFiles = true;
 		}}
 		ondragleave={() => (overFiles = false)}
 		ondrop={(e) => {
-			if (disabled) return;
 			e.preventDefault();
 			e.stopPropagation();
 			overFiles = false;
