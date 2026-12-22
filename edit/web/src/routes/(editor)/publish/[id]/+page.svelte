@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Publish a scan on this computer to the online library. Its copies (every point as LAZ, and a
 	// thinned one for the viewer) are made here first and shown in 3D, so they can be checked.
+	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
@@ -303,6 +304,13 @@
 		shownFor = key;
 		preview(id, asked, key);
 	});
+	// Marker photos not sent yet are only in this page.
+	beforeNavigate((nav) => {
+		if (!tools.adding) return;
+		if (nav.type === 'leave' || !confirm('Leave this page? Photos still being added will be lost.'))
+			nav.cancel(); // or, closing the tab, the browser asks
+	});
+
 	// Gone to another page: what's still opening or downloading mustn't be shown in its view.
 	onDestroy(() => {
 		opening++;

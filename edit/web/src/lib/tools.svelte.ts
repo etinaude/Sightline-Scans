@@ -75,7 +75,8 @@ class Tools {
 	#nextId = 1;
 	#noteTimer: ReturnType<typeof setTimeout> | undefined;
 	#run = 0; // photos being sent, and markers being kept, belong to this map while it's the same
-	#keepAgain = false; // the markers changed while being kept
+	// This map's markers as they changed while being kept: kept next, though another map is opened.
+	#waiting: { list: SavedMarkerT[] | null } = { list: null };
 
 	constructor() {
 		view.onClick = (hit) => this.#click(hit);
@@ -102,7 +103,7 @@ class Tools {
 		this.#run++;
 		this.adding = 0;
 		this.saving = false;
-		this.#keepAgain = false;
+		this.#waiting = { list: null };
 		this.photoError = this.saveError = null;
 		this.showing = null;
 	}
@@ -125,18 +126,19 @@ class Tools {
 	async #keep() {
 		const save = this.store?.save;
 		if (!save) return;
-		if (this.saving) {
-			this.#keepAgain = true;
-			return;
-		}
+		const waiting = this.#waiting;
+		waiting.list = $state
+			.snapshot(this.markers)
+			.map(({ name, note, p, photos }) => ({ name, note, p, photos }));
+		if (this.saving) return;
 		const run = this.#run;
 		this.saving = true;
 		try {
-			do {
-				this.#keepAgain = false;
-				const list = $state.snapshot(this.markers);
-				await save(list.map(({ name, note, p, photos }) => ({ name, note, p, photos })));
-			} while (this.#keepAgain && run === this.#run);
+			while (waiting.list) {
+				const list = waiting.list;
+				waiting.list = null;
+				await save(list);
+			}
 			if (run === this.#run) this.saveError = null;
 		} catch (err) {
 			if (run === this.#run) this.saveError = `Couldn’t keep the markers: ${message(err)}`;
