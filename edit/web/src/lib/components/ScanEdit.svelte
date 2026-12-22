@@ -11,7 +11,7 @@
 	import { disposition, extOf, takeFiles } from '#lib/files.ts';
 	import { fmtSize } from '#lib/format.ts';
 	import { fbMessage } from '#lib/firebase.ts';
-	import { toThumb } from '#lib/images.ts';
+	import { thumbFromFile, thumbFromView } from '#lib/images.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
 	import type { TabIdT } from '#lib/tabs.ts';
@@ -54,9 +54,8 @@
 			gone: 'The list then shows the scan without a picture.'
 		}
 	];
-	const THUMB = { width: 640, height: 400 }; // the largest picture kept (the cards are 16:10)
 
-	let form = $state({ labels: [] as string[] });
+	let names = $state<string[]>([]); // the merged scans', as typed
 	let busy = $state<string | null>(null); // what's being saved
 	let error = $state<(AlertT & { tab: TabIdT }) | null>(null); // shown in the tab it's from
 	let saved = $state(false);
@@ -68,20 +67,20 @@
 		uploadTask?.cancel();
 	});
 
-	// The scans on this computer, to find the one it was published from (the editor's only).
+	// To find the one it was published from.
 	$effect(() => {
-		if (EDITOR && tab === 'publish' && !library.loaded) library.refresh();
+		if (tab === 'publish') library.load();
 	});
 
 	// Filled once: another scan is another ScanEdit (the page drops this one first).
 	reset();
 	function reset() {
-		form = { labels: [...scan.labels] };
+		names = [...scan.labels];
 		error = null;
 	}
 
-	let edits = $derived({ labels: form.labels.map((l, i) => l.trim() || scan.labels[i]) });
-	let dirty = $derived(edits.labels.join('\n') !== scan.labels.join('\n'));
+	let labels = $derived(names.map((n, i) => n.trim() || scan.labels[i]));
+	let dirty = $derived(labels.join('\n') !== scan.labels.join('\n'));
 	let source = $derived(library.sourceOf(scan));
 
 	// Do something to the scan as it is now: once the page has gone on, `scan` is another one.
@@ -113,9 +112,9 @@
 
 	const save = () =>
 		run('details', async (s) => {
-			const names = edits;
-			await cloud.update(s.id, names);
-			changed({ ...s, ...names });
+			const edit = { labels };
+			await cloud.update(s.id, edit);
+			changed({ ...s, ...edit });
 			saved = true;
 		});
 
@@ -184,28 +183,11 @@
 		await run('raw', (s) => replace(s, 'raw', file, `raw${ext}`, RAW_TYPES[ext]));
 	}
 
-	// The picture at most THUMB's size, cropped to the cards' 16:10 when `crop`.
-	async function picture(img: CanvasImageSource, w: number, h: number, crop: boolean) {
-		let [sx, sy, sw, sh] = [0, 0, w, h];
-		if (crop) {
-			const want = THUMB.width / THUMB.height;
-			if (w / h > want) [sx, sw] = [(w - h * want) / 2, h * want];
-			else [sy, sh] = [(h - w / want) / 2, w / want];
-		}
-		const k = Math.min(1, THUMB.width / sw, THUMB.height / sh);
-		const canvas = document.createElement('canvas');
-		canvas.width = Math.round(sw * k);
-		canvas.height = Math.round(sh * k);
-		canvas.getContext('2d')!.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-		return toThumb(canvas);
-	}
-
 	// The picture from the 3D view as it is now (where the panel isn't).
 	const pictureFromView = () =>
 		run('thumb', async (s) => {
 			if (!view.viewer) throw new Error('The scan isn’t showing yet.');
-			const canvas = view.viewer.capture();
-			const pic = await picture(canvas, canvas.width, canvas.height, true);
+			const pic = await thumbFromView(view.viewer.capture());
 			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
 
@@ -213,31 +195,16 @@
 		const [file] = takeFiles(e.currentTarget);
 		if (!file) return;
 		await run('thumb', async (s) => {
-			let img: ImageBitmap;
-			try {
-				img = await createImageBitmap(file);
-			} catch {
-				throw new Error(`${file.name} isn't a picture this browser can read.`);
-			}
-			let pic: Awaited<ReturnType<typeof picture>>;
-			try {
-				pic = await picture(img, img.width, img.height, false);
-			} finally {
-				img.close();
-			}
+			const pic = await thumbFromFile(file);
 			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
 	}
 
 	// Delete one of the files the scan can do without.
-	function removeFile(part: PartT) {
-		const f = FILES.find((f) => f.part === part)!;
+	function removeFile({ part, label, gone }: (typeof FILES)[number]) {
 		const file = scan.files[part];
-		if (
-			!file ||
-			!confirm(`Delete "${f.label}" (${fmtSize(file.size)}) from "${scan.name}"? ${f.gone}`)
-		)
-			return;
+		if (!file) return;
+		if (!confirm(`Delete "${label}" (${fmtSize(file.size)}) from "${scan.name}"? ${gone}`)) return;
 		return run(`remove-${part}`, async (s) => {
 			const fields = part === 'mesh' ? { mesh: null, walls: null } : {};
 			changed(await cloud.change(s, fields, { [part]: null }));
@@ -255,19 +222,19 @@
 {/snippet}
 
 {#if tab === 'edit'}
-	{#if form.labels.length > 1}
+	{#if names.length > 1}
 		<section>
 			<h2>Merged from</h2>
 			<p class="hint gap">The scans' names, as the legend shows them.</p>
-			{#each form.labels as _, i (i)}
+			{#each names as _, i (i)}
 				<input
 					type="text"
 					class="label"
 					maxlength="120"
 					aria-label="Name of scan {i + 1}"
-					bind:value={form.labels[i]}
+					bind:value={names[i]}
 					onchange={() => {
-						if (!form.labels[i].trim()) form.labels[i] = scan.labels[i]; // it must have one
+						if (!names[i].trim()) names[i] = scan.labels[i]; // it must have one
 					}}
 				/>
 			{/each}
@@ -310,14 +277,14 @@
 				{#if file}
 					<li>
 						<a href={file.url} target="_blank" rel="noopener">{f.label}</a>
-						<span class="size">{fmtSize(file.size)}</span>
+						<span>{fmtSize(file.size)}</span>
 						{#if f.gone}
 							<button
 								class="del"
 								disabled={busy !== null}
 								aria-label="Delete {f.label}"
 								title={f.gone}
-								onclick={() => removeFile(f.part)}
+								onclick={() => removeFile(f)}
 							>
 								{busy === `remove-${f.part}` ? 'Deleting…' : 'Delete'}
 							</button>
@@ -334,7 +301,7 @@
 					{scan.files.raw ? 'Replace the full copy…' : 'Add the full copy…'}
 					<input
 						type="file"
-						accept=".laz,.las,.pcd,.ply"
+						accept={Object.keys(RAW_TYPES).join()}
 						disabled={busy !== null}
 						onchange={replaceRaw}
 					/>
@@ -385,6 +352,7 @@
 
 <style lang="scss">
 	@use 'variables' as *;
+	@use 'mixins' as *;
 
 	.ok {
 		color: $ok;
@@ -393,25 +361,15 @@
 	}
 
 	ul.files {
-		list-style: none;
-		padding: 0;
-		margin: 0 0 8px;
+		@include file-list(0 0 8px);
 
 		li {
-			display: flex;
 			align-items: center;
-			gap: 8px;
-			padding: 2px 0;
-			font-size: 13px;
 			min-height: 28px;
 		}
 
 		a {
 			flex: 1;
-		}
-
-		.size {
-			color: $muted;
 		}
 
 		.del {

@@ -5,7 +5,6 @@
 	import InfoView from '#lib/components/InfoView.svelte';
 	import { hasOnlineInfo } from '#lib/info.ts';
 	import { library } from '#lib/library.svelte.ts';
-	import { EDITOR } from '#lib/mode.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import type { CloudScanT } from '#lib/types/types.ts';
 
@@ -19,7 +18,7 @@
 	let source = $derived(library.sourceOf(scan));
 
 	$effect(() => {
-		if (EDITOR && account.owner && !library.loaded) library.refresh();
+		if (account.owner) library.load();
 	});
 </script>
 

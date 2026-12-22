@@ -1,4 +1,5 @@
 // The pictures on the Scans page's cards of published scans, each kept in its scan's document.
+import { cropTo } from '#lib/images.ts';
 import { fetchFile } from '#lib/streams.ts';
 import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
 
@@ -13,12 +14,9 @@ const CARD = { width: 480, height: 300, bytes: 10_000 };
 async function cardPicture(blob: Blob, photo: boolean): Promise<Blob> {
 	if (!photo && blob.type === 'image/webp' && blob.size <= CARD.bytes) return blob;
 	const img = await createImageBitmap(blob);
-	let [sx, sy, sw, sh] = [0, 0, img.width, img.height];
-	if (photo) {
-		const want = CARD.width / CARD.height;
-		if (sw / sh > want) [sx, sw] = [(sw - sh * want) / 2, sh * want];
-		else [sy, sh] = [(sh - sw / want) / 2, sw / want];
-	}
+	const [sx, sy, sw, sh] = photo
+		? cropTo(CARD.width / CARD.height, img.width, img.height)
+		: [0, 0, img.width, img.height];
 	const canvas = document.createElement('canvas');
 	const ctx = canvas.getContext('2d')!;
 	ctx.imageSmoothingQuality = 'high';

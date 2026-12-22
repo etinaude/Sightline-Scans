@@ -75,6 +75,11 @@ class Library {
 			);
 	}
 
+	// For a page that needs the scans on this computer, which only the editor has: read once.
+	load() {
+		if (EDITOR && !this.loaded) void this.refresh();
+	}
+
 	async refresh() {
 		try {
 			const res = await apiJson<{ root: string; scans: ScanT[] }>('library');
