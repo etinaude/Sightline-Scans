@@ -159,9 +159,12 @@ class Session {
 		else this.setError(title, text);
 	}
 
+	// Numbered before its extension, which is how the server knows a file's type.
 	#uniqueLabel(label: string) {
+		const at = label.length - extOf(label).length;
 		let out = label;
-		for (let n = 2; this.files.some((f) => f.label === out); n++) out = `${label} (${n})`;
+		for (let n = 2; this.files.some((f) => f.label === out); n++)
+			out = `${label.slice(0, at)} (${n})${label.slice(at)}`;
 		return out;
 	}
 

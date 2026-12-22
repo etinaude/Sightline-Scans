@@ -143,3 +143,10 @@ test('a step done after a save is not saved', async () => {
 	expect(session.unsaved).toBe(true);
 	expect(session.losesOnReload).toBe(true);
 });
+
+test('files of one name are told apart, and keep their type', () => {
+	session.files = [];
+	const map = new File([], 'map.PCD'); // every session's, picked from two folders
+	for (let i = 0; i < 3; i++) session.addFiles([{ file: map, label: map.name }]);
+	expect(session.files.map((f) => f.label)).toEqual(['map.PCD', 'map (2).PCD', 'map (3).PCD']);
+});
