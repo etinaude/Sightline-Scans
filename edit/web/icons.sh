@@ -3,7 +3,10 @@
 # ImageMagick. The PNGs are committed, so a build doesn't need it.
 set -euo pipefail
 cd "$(dirname "$0")/static"
-im=$(command -v magick || command -v convert)
+im=$(command -v magick || command -v convert) || {
+	echo "icons.sh needs ImageMagick (magick or convert): sudo apt install imagemagick" >&2
+	exit 1
+}
 
 draw() { # svg size out
 	"$im" -background none -density 400 "$1" -resize "$2x$2" -depth 8 -strip "$3"
@@ -18,6 +21,10 @@ draw favicon.svg 512 icon-512.png
 square=$(mktemp --suffix=.svg)
 trap 'rm -f "$square"' EXIT
 sed 's/ rx="96"//' favicon.svg >"$square"
+if cmp -s favicon.svg "$square"; then
+	echo "icons.sh: favicon.svg's background has no rx=\"96\" any more: update the sed above" >&2
+	exit 1
+fi
 draw "$square" 512 icon-maskable-512.png
 draw "$square" 180 apple-touch-icon.png
 

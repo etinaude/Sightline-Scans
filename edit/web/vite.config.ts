@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
 			sveltekit({
 				preprocess: vitePreprocess(),
 				adapter: adapter({ pages: out, assets: out, fallback: 'index.html' }),
-				// Only the website works offline (src/service-worker.ts). The editor is the local
+				// Only the website works offline (src/service-worker/index.ts). The editor is the local
 				// server's, rebuilt under it as the code changes, so a cached copy would only be stale.
 				serviceWorker: { register: !editor }
 			})
