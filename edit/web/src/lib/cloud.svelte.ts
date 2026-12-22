@@ -48,6 +48,7 @@ class Cloud {
 	asOwner = false; // whether the list was read as the owner (with the hidden scans)
 	#slugs = $derived(assignSlugs(this.scans.map(sluggable)));
 	#backfilled = new Set<string>(); // the scans #backfill() has seen to
+	#carding = new Set<string>(); // the scans #addCards() is making a card for
 
 	// Its address on the website: /scans/<this>. The doc's id for a scan published before slugs
 	// that isn't in the list (still loading), which the page still opens.
@@ -75,7 +76,7 @@ class Cloud {
 			this.asOwner = owner;
 			this.error = null;
 			if (owner) {
-				this.#addCards();
+				void this.#addCards();
 				void this.#backfill();
 			}
 		} catch (err) {
@@ -87,20 +88,26 @@ class Cloud {
 
 	// Give each scan whose card picture is missing or out of date (published before cards, or its
 	// picture changed since) a new one, one at a time, behind the list. Not counted as a change
-	// (updatedAt); one that fails is tried again next time.
+	// (updatedAt); one that fails is tried again next time. Each scan as the list has it now: a
+	// refresh meanwhile starts another run, and the two must not both make one.
 	async #addCards() {
 		const { db, fs } = await firebase();
-		for (const s of this.scans) {
+		for (const { id } of this.scans) {
+			const s = this.scans.find((o) => o.id === id);
+			if (!s || this.#carding.has(id)) continue;
 			const { source, card } = cardOf(s);
 			if (!source || card) continue;
+			this.#carding.add(id);
 			try {
 				const made = await cardFile(source, Boolean(s.files.cover));
-				await fs.updateDoc(fs.doc(db, 'scans', s.id), { 'files.card': made });
+				await fs.updateDoc(fs.doc(db, 'scans', id), { 'files.card': made });
 				this.scans = this.scans.map((o) =>
-					o.id === s.id ? { ...o, files: { ...o.files, card: made } } : o
+					o.id === id ? { ...o, files: { ...o.files, card: made } } : o
 				);
 			} catch {
 				// Offline, or the list changed under it: the card shows the file meanwhile.
+			} finally {
+				this.#carding.delete(id);
 			}
 		}
 	}
