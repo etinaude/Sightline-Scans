@@ -8,7 +8,7 @@
                               OUT/map.path.csv (several dumps: the sessions joined, in the
                               order scanned), and OUT/recordings.json naming their bags
 
-convert only reads BAG. Run convert and config with ROS's python (scan/livox.sh), and export
+convert only reads BAG. Run convert and config with ROS's python (scripts/ros.sh), and export
 with the editor's (~/livox/venv, which has Open3D).
 """
 
