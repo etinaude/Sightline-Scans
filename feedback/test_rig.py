@@ -61,6 +61,8 @@ class RigTest(unittest.TestCase):
         for name, value in (('DATA_BYTES', 1 << 19), ('MEASURE_EVERY', 0.1), ('REPEAT', 0),
                             ('log', lambda *a: None), ('on_sd_card', lambda path: False)):
             self.enterContext(mock.patch.object(rig, name, value))
+        # The real one waits for everything this computer is writing, past run_until's timeout.
+        self.sync = self.enterContext(mock.patch.object(os, 'sync'))
 
     def make(self, **env):
         """A Rig recording with the fake scan.sh, which sees env."""
@@ -97,6 +99,7 @@ class RigTest(unittest.TestCase):
         self.assertEqual(status['msg'], '')
         self.assertGreater(status['size'], 0)  # the last recording's, shown while idle
         self.assertTrue((r.session / 'bag' / 'metadata.yaml').exists())
+        self.sync.assert_called_once()  # on the SSD before the battery may go
         self.assertTrue(r.session.name.startswith('livox_'))
 
     def test_failure_shows_the_reason(self):
