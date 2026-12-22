@@ -799,6 +799,10 @@ class App:
                 build.state, build.error = 'cancelled', None
 
     def close(self):
+        for build in list(self.builds.values()):
+            with build.lock:
+                if build.state == 'queued':  # else the builder would start it as another ends
+                    build.state = 'cancelled'
         procs = [t.proc for t in [*self.jobs.values(), *self.builds.values()]
                  if t.proc and t.proc.poll() is None]
         for proc in procs:

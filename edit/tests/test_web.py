@@ -4,6 +4,7 @@ Run: scripts/test.sh -k web"""
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -173,6 +174,23 @@ def test_closing_stops_every_step(tmp_path, monkeypatch):
         job.proc.kill()
         job.proc.wait()
         job.proc.stdout.close()
+
+
+def test_closing_starts_nothing_that_was_waiting(tmp_path):
+    """Else the build after the one stopped would run on with no server to follow it."""
+    app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
+    for name in ('first', 'second'):
+        command = f'open({str(tmp_path / name)!r}, "w").close(); import time; time.sleep(60)'
+        with app.lock:
+            app._queue(server.Build(name, [sys.executable, '-c', command],
+                                    str(tmp_path / f'{name}.part'), str(tmp_path / 'made'), 0))
+    first, second = app.builds.values()
+    while not (tmp_path / 'first').exists():
+        time.sleep(0.05)
+    app.close()
+    wait(first.status, timeout=10)
+    app.builder.join(0.5)  # it waits for more to build: time enough to start the second
+    assert second.proc is None and not (tmp_path / 'second').exists()
 
 
 def test_merges_started_together_get_folders_of_their_own(tmp_path):
