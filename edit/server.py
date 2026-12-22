@@ -42,7 +42,6 @@ import secrets
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -56,12 +55,13 @@ import info as scaninfo
 import library
 import publish
 import recordings
+import steps
 import track
 from info import HttpError
+from steps import Step, command
 from walls import DETAILS as WALL_DETAILS
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
+WEB = os.path.join(steps.HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
         '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
@@ -73,30 +73,21 @@ DOWNLOADS = {'merged.pcd': BINARY, 'merged.ply': BINARY, 'report.json': 'applica
 ID = re.compile(r'^[A-Za-z0-9_-]{1,40}\Z')
 PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is about 20 MB
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
-VERBS = {'merge': 'merge', 'find': 'look for those', 'drop': 'delete those', 'area': 'delete that',
-         'cut': 'delete that', 'walls': 'make the walls', 'save': 'save',
-         'prepare': 'prepare the view', 'publish': 'prepare the copies to publish',
-         'recording': 'compress the recording'}
 PUBLISH_FILES = ('raw.laz', 'small.laz', 'view.json', 'view.bin.gz', 'mesh.json', 'mesh.bin.gz',
                  'thumb.png', 'manifest.json')
 PUBLISH_LIMIT = 10 << 30  # bytes of publish copies kept, least recently used go first
-GRACE = 5.0  # seconds a cancelled step has to clean up before it's killed
 FOREVER = 'private, max-age=31536000, immutable'  # for a file whose address changes when it does
 
 
-class Job:
+class Job(Step):
     """One set of dropped files, the latest merge of them, and the finishing steps since."""
 
     def __init__(self, root):
+        super().__init__('idle')
         self.id = secrets.token_hex(6)
         self.dir = os.path.join(root, self.id)
         os.makedirs(os.path.join(self.dir, 'inputs'))
         self.files = {}         # file id -> {'label', 'path', 'size'}
-        self.state = 'idle'     # of the latest task: idle, running, done, failed, cancelled
-        self.task = None        # merge, find, drop, area, cut, walls or save
-        self.log = []
-        self.progress = 0.0
-        self.error = None
         self.result = None      # the merge's 'done' event: out_dir, report, labels, warnings
         self.view = None        # folder holding view.json and view.bin of the current stage
         # The merged map, then what each clean-up left of it: {'kind': 'merge', 'strays',
@@ -111,10 +102,8 @@ class Job:
         # save's.
         self.source = None
         self.prior = {}
-        self.proc = None
         self.run = 0
         self.seq = 0
-        self.lock = threading.Lock()
 
     def status(self, since=0):
         with self.lock:
@@ -150,22 +139,16 @@ class Job:
         return self.stages[-1]
 
 
-class Build:
+class Build(Step):
     """Making one library scan's view files (viewdata.py build) or its copies to publish
     (publish.py prepare) in the cache. Queued: one runs at a time, a scan someone is waiting for
     before the background ones."""
 
     def __init__(self, key, cmd, tmp, folder, priority, task='prepare', made='view.json'):
+        super().__init__('queued', task)
         self.key, self.cmd, self.tmp, self.folder = key, cmd, tmp, folder
         self.priority = priority  # 0: someone opened the scan; 1: a thumbnail for the list
-        self.state = 'queued'     # then running, done, failed or cancelled
-        self.task = task          # prepare, publish or recording
         self.made = made          # the file that's there once the folder is complete
-        self.log = []
-        self.progress = 0.0
-        self.error = None
-        self.proc = None
-        self.lock = threading.Lock()
 
     def status(self):
         with self.lock:
@@ -224,9 +207,8 @@ class App:
             files = [job.files[f] for f in order]
             job.run += 1
             view_dir = os.path.join(job.dir, f'view{job.run}')
-            cmd = [sys.executable, os.path.join(HERE, 'main.py'), '--json',
-                   f'--view-cache={view_dir}', f'--voxel={voxel}',
-                   f'--min-overlap={min_overlap}', f'--resolution={resolution}']
+            cmd = command('main.py', '--json', f'--view-cache={view_dir}', f'--voxel={voxel}',
+                          f'--min-overlap={min_overlap}', f'--resolution={resolution}')
             if len(files) > 1:
                 cmd.append('--out=' + self.next_out_dir().replace('%', '%%'))
             cmd += [f"--label={f['label']}" for f in files]
@@ -259,57 +241,15 @@ class App:
     def _launch(self, job, task, cmd, out, on_done):
         """Run cmd (JSON events on stdout) as job's task, writing the folder out; on_done(event)
         when it succeeds. The caller holds job.lock."""
-        job.proc = _spawn(cmd)
-        job.task = task
-        job.state, job.log, job.progress, job.error = 'running', [], 0.0, None
+        proc = job.begin(task, cmd)
 
-        def follow(proc):
-            if not self._follow(job, proc, task, on_done):
+        def follow():
+            if not job.follow(proc, on_done):
                 job.discard(out)
-        threading.Thread(target=follow, args=(job.proc,), daemon=True).start()
-
-    def _follow(self, job, proc, task, on_done):
-        """Keep what proc prints for the page, until it ends. Whether it succeeded."""
-        done = None
-        for line in proc.stdout:
-            line = line.rstrip('\n')
-            try:
-                event = json.loads(line)
-            except ValueError:
-                event = None
-            if not isinstance(event, dict):
-                event = {'log': line}  # stray output: library warnings, a traceback
-            with job.lock:
-                if job.proc is not proc:
-                    continue
-                if 'log' in event:
-                    job.log.append(str(event['log']))
-                if 'progress' in event:
-                    job.progress = float(event['progress'])
-                if 'error' in event:
-                    job.error = str(event['error'])
-                if 'done' in event:
-                    done = event['done']
-        code = proc.wait()
-        with job.lock:
-            if job.proc is not proc or job.state == 'cancelled':
-                return False
-            if code == 0 and done is not None:
-                try:
-                    on_done(done)
-                except Exception as e:  # noqa: BLE001 - else the job would show running for ever
-                    job.state, job.error = 'failed', f"Couldn't use the result: {e}"
-                    return False
-                job.state, job.progress = 'done', 1.0
-                return True
-            job.state = 'failed'
-            if not job.error:
-                job.error = (f"Couldn't {VERBS[task]}: it stopped unexpectedly (exit code "
-                             f"{code}). The log may say why.")
-            return False
+        threading.Thread(target=follow, daemon=True).start()
 
     def _finish_cmd(self, step, *args):
-        return [sys.executable, os.path.join(HERE, 'finish.py'), step, '--json', *args]
+        return command('finish.py', step, '--json', *args)
 
     def find(self, job, what):
         """Look for strays or ghosts in the current stage, for the page to show and drop()."""
@@ -470,11 +410,9 @@ class App:
 
     def cancel(self, job):
         with job.lock:
-            if job.state != 'running':
-                return
-            job.state = 'cancelled'
-            job.log.append('Cancelled')
-            _kill(job.proc)
+            if job.state == 'running':
+                job.stop()
+                job.log.append('Cancelled')
 
     def edit(self, scan):
         """A job whose one stage is the library scan as it stands, shown from its prepared view
@@ -575,8 +513,8 @@ class App:
                 return build  # a failed one isn't tried again unasked
             shutil.rmtree(folder, ignore_errors=True)  # half there: it would stop the rename
             tmp = f'{folder}.part{os.getpid()}'
-            cmd = [sys.executable, os.path.join(HERE, 'viewdata.py'), 'build', '--json',
-                   *_scan_args(scan), '--', scan.cloud, tmp]
+            cmd = command('viewdata.py', 'build', '--json', *_scan_args(scan), '--', scan.cloud,
+                          tmp)
             build = Build(key, cmd, tmp, folder, priority)
             self._queue(build)
         return build
@@ -626,9 +564,8 @@ class App:
             raw = self._raw_made(scan, folder)
             raw = [f'--raw-from={raw}'] if raw else []
             tmp = f'{folder}.part{os.getpid()}'
-            cmd = [sys.executable, os.path.join(HERE, 'publish.py'), 'prepare', '--json',
-                   f'--spacing={spacing}', *_scan_args(scan), *raw,
-                   '--', scan.cloud, tmp]
+            cmd = command('publish.py', 'prepare', '--json', f'--spacing={spacing}',
+                          *_scan_args(scan), *raw, '--', scan.cloud, tmp)
             build = Build(key, cmd, tmp, folder, 0, 'publish', 'manifest.json')
             self._queue(build)
         return build
@@ -719,8 +656,7 @@ class App:
                 return None
             shutil.rmtree(folder, ignore_errors=True)
             tmp = f'{folder}.part{os.getpid()}'
-            cmd = [sys.executable, os.path.join(HERE, 'publish.py'), 'recording', '--json',
-                   '--', rec['bag'], tmp]
+            cmd = command('publish.py', 'recording', '--json', '--', rec['bag'], tmp)
             build = Build(key, cmd, tmp, folder, 0, 'recording', 'manifest.json')
             self._queue(build)
         return build
@@ -774,12 +710,9 @@ class App:
         with build.lock:
             if build.state != 'queued':
                 return
-            build.state = 'running'
             nice = ['nice', '-n', '10'] if shutil.which('nice') else []
-            build.proc = _spawn(nice + build.cmd)
-        self._follow(build, build.proc, build.task,
-                     lambda done: _place(build.tmp, build.folder, build.made))
-        if build.state == 'done':
+            proc = build.begin(build.task, nice + build.cmd)
+        if build.follow(proc, lambda done: _place(build.tmp, build.folder, build.made)):
             keep = {os.path.basename(build.folder)}
             if build.task in ('publish', 'recording'):
                 library.prune(self.publish_cache, PUBLISH_LIMIT, keep)
@@ -795,27 +728,14 @@ class App:
         if build is None:
             return
         with build.lock:
-            if build.state == 'running':
-                _kill(build.proc)
-            if build.state in ('queued', 'running'):
-                build.state, build.error = 'cancelled', None
+            build.stop()
 
     def close(self):
         for build in list(self.builds.values()):
             with build.lock:
                 if build.state == 'queued':  # else the builder would start it as another ends
                     build.state = 'cancelled'
-        procs = [t.proc for t in [*self.jobs.values(), *self.builds.values()]
-                 if t.proc and t.proc.poll() is None]
-        for proc in procs:
-            _signal(proc, signal.SIGTERM)
-        # Waited for here: _kill's timer is a daemon thread, which dies with the server.
-        end = time.monotonic() + GRACE
-        for proc in procs:
-            try:
-                proc.wait(max(end - time.monotonic(), 0))
-            except subprocess.TimeoutExpired:
-                _signal(proc, signal.SIGKILL)
+        steps.close([*self.jobs.values(), *self.builds.values()])
         for build in self.builds.values():  # half-made: GBs for a publish
             if build.state in ('queued', 'running'):
                 shutil.rmtree(build.tmp, ignore_errors=True)
@@ -848,34 +768,6 @@ def _scan_args(scan):
     """viewdata.py's and publish.py's arguments for a library scan's walls and source labels."""
     return (([f'--walls={scan.walls}'] if scan.walls else [])
             + ([f'--label={label}' for label in scan.labels()] if scan.report else []))
-
-
-def _spawn(cmd):
-    """A step's subprocess: JSON events on stdout, in its own process group so it can be
-    cancelled with everything it started."""
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, text=True, bufsize=1,
-                            errors='replace',  # a folder name in Latin-1 mustn't stop the step
-                            start_new_session=True)
-
-
-def _signal(proc, sig):
-    """Signal a step and everything it started."""
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(proc.pid, sig)
-
-
-def _kill(proc):
-    """Cancel a step: SIGTERM lets it clean up, but only between Python calls, so one deep in a
-    long Open3D call is killed outright after GRACE seconds (remove_parts clears up after it)."""
-    _signal(proc, signal.SIGTERM)
-
-    def hard():
-        if proc.poll() is None:
-            _signal(proc, signal.SIGKILL)
-    timer = threading.Timer(GRACE, hard)
-    timer.daemon = True
-    timer.start()
 
 
 def _reveal(folder):

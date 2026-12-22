@@ -10,6 +10,7 @@ import time
 import pytest
 
 import server
+import steps
 from serving import raw, request, running, wait
 
 PAGE = '<html><meta name="token" content="__TOKEN__" /><body>app</body></html>'
@@ -185,12 +186,12 @@ def test_ghost_level_is_a_whole_number(site):
 def test_closing_stops_every_step(tmp_path, monkeypatch):
     """A step that doesn't stop when asked (one deep in an Open3D call) is killed, not left
     running after the editor has stopped."""
-    monkeypatch.setattr(server, 'GRACE', 0.5)
+    monkeypatch.setattr(steps, 'GRACE', 0.5)
     app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
     job = app.new_job()
     stubborn = ('import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
                 'print("ready", flush=True); time.sleep(60)')
-    job.proc = server._spawn([sys.executable, '-c', stubborn])
+    job.begin('walls', [sys.executable, '-c', stubborn])
     try:
         assert job.proc.stdout.readline() == 'ready\n'
         app.close()
