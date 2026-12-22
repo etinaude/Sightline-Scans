@@ -142,9 +142,17 @@ class _Patches:
 
 
 def score(xyz, times, path, log=progress.quiet):
-    """How surely each point is a ghost, 0 (not at all) to 1. times: seconds, one per point
-    (track.filled); path: where the scanner went (track.Path)."""
-    times = np.where(np.isfinite(times), times, path.time.min())
+    """How surely each point is a ghost, 0 (not at all) to 1. times: seconds, one per point; path:
+    where the scanner went (track.Path). Points with no time (NaN: a merged scan had no path) are
+    left out, as nothing says where they were seen from: they score 0 and cast no beams. Some
+    must have one."""
+    timed = np.isfinite(times)
+    out = np.zeros(len(xyz))
+    out[timed] = _score(xyz[timed], np.asarray(times[timed], np.float64), path, log)
+    return out
+
+
+def _score(xyz, times, path, log):
     origin = origins(times, path)
     log('Finding the surfaces', 0.1)
     p = _Patches(xyz, times, origin)

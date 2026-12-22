@@ -1,10 +1,15 @@
 """Tests for finding ghosts, on a made-up passage walked there and back. Run: scripts/test.sh"""
 
+import os
+
 import numpy as np
 import pytest
 
+import cloudio
+import finish
 import ghosts
 import track
+import viewdata
 from synthetic import Cave, walk
 
 CAVE = Cave(7, length=24)
@@ -65,3 +70,22 @@ def test_of_a_wall_drawn_twice_the_better_copy_stays(walks):
     apart = up[:, 2] > 1.5 * np.hypot(up[:, 0], up[:, 1])
     assert np.mean(score[copy & apart] > SURE) > 0.8
     assert np.mean(score[~copy] > SURE) < 0.005
+
+
+def test_a_merged_scan_with_no_path_makes_no_ghosts(tmp_path):
+    """Its points have no times, so nothing says where they were seen from: they aren't judged,
+    and no beam to them goes through the walls of the scan that has a path."""
+    first = walk(CAVE, 2, 14, per_scan=4000, seed=1)
+    beyond = CAVE.sample(16, 23, points_per_m=6000, seed=3)
+    xyz = np.vstack([beyond, first[0]])
+    times = np.r_[np.full(len(beyond), np.nan), first[1]].astype(np.float32)
+    path = track.Path(first[2], first[3], np.zeros(len(first[2]), np.int32))
+    cloud = str(tmp_path / 'merged.pcd')
+    none = np.zeros(len(xyz), np.uint8)
+    cloudio.write_pcd(cloud, xyz, none, none, times)
+    track.write(cloud, path)
+    view, out = str(tmp_path / 'view'), str(tmp_path / 'found')
+    viewdata.write(view, xyz, None, None, ['merged'])
+    assert finish.main(['find', cloud, out, '--what', 'ghosts', '--view', view]) == 0
+    found = np.load(os.path.join(out, 'found.npy'))
+    assert np.mean(found > SURE * 255) < 0.001

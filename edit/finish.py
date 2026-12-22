@@ -559,10 +559,10 @@ def run_find(args, log):
                                          spread)
             found |= (~keep).astype(np.uint8) << i
     else:
-        if route is None:
+        if route is None or not np.isfinite(times).any():
             raise FinishError("Ghosts are found from where the scanner went, and this scan's "
                               "path wasn't saved.")
-        found = np.round(255 * ghosts.score(xyz, track.filled(times), route, log)).astype(np.uint8)
+        found = np.round(255 * ghosts.score(xyz, times, route, log)).astype(np.uint8)
         infos = {}
     os.makedirs(args.out, exist_ok=True)
     np.save(os.path.join(args.out, 'found.npy'), found)
