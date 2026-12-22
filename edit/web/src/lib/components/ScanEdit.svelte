@@ -234,8 +234,12 @@
 			} catch {
 				throw new Error(`${file.name} isn't a picture this browser can read.`);
 			}
-			const pic = await picture(img, img.width, img.height, false);
-			img.close();
+			let pic: Awaited<ReturnType<typeof picture>>;
+			try {
+				pic = await picture(img, img.width, img.height, false);
+			} finally {
+				img.close();
+			}
 			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
 	}
@@ -286,6 +290,9 @@
 					maxlength="120"
 					aria-label="Name of scan {i + 1}"
 					bind:value={form.labels[i]}
+					onchange={() => {
+						if (!form.labels[i].trim()) form.labels[i] = scan.labels[i]; // it must have one
+					}}
 				/>
 			{/each}
 			<div class="buttons">
