@@ -1,5 +1,7 @@
 <script lang="ts">
-	// The files to merge: drop them, and drag to reorder (the first sets the merged map's frame).
+	// The files to merge: drop them, and drag to reorder, or press a number to move its file up (the
+	// first sets the merged map's frame).
+	import { tick } from 'svelte';
 	import { CLOUD_TYPES, EXTENSIONS, fmtSize, takeFiles, withPaths } from '#lib/files.ts';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -29,6 +31,13 @@
 		const before = target?.after ? (next ? next.id : null) : session.files[index].id;
 		session.moveFile(id, before);
 		dragging = target = null;
+	}
+
+	async function moveUp(button: HTMLButtonElement, index: number) {
+		if (index === 0) return;
+		session.moveFile(session.files[index].id, session.files[index - 1].id);
+		await tick();
+		button.focus(); // moving in the page can lose it
 	}
 </script>
 
@@ -67,7 +76,18 @@
 			}}
 			ondrop={(e) => drop(e, i)}
 		>
-			<span class="num">{i + 1}</span>
+			<button
+				class="small num"
+				class:first={i === 0}
+				title={i ? 'Move up' : undefined}
+				aria-label="{i + 1}. {f.label}: move up"
+				aria-disabled={i === 0}
+				disabled={session.busy}
+				onclick={(e) => moveUp(e.currentTarget, i)}
+			>
+				<span class="n">{i + 1}</span>
+				<span class="up">↑</span>
+			</button>
 			<span class="name" title={f.label}>{f.label}</span>
 			<span
 				class="size"
@@ -155,10 +175,33 @@
 		}
 	}
 
+	// The file's place; an arrow while pointed at, if pressing it can move the file up.
 	.num {
-		color: $muted;
+		padding: 0;
 		font-size: 12px;
 		text-align: right;
+
+		&:disabled {
+			opacity: 1;
+		}
+
+		&.first {
+			cursor: inherit;
+		}
+
+		.up {
+			display: none;
+		}
+
+		&:not(.first):enabled:is(:hover, :focus-visible) {
+			.n {
+				display: none;
+			}
+
+			.up {
+				display: inline;
+			}
+		}
 	}
 
 	.name {
