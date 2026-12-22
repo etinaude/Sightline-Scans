@@ -113,7 +113,7 @@ def wait_built(app, scan_id, timeout=120):
 def test_lists_each_kind_from_its_contents(scans):
     root, cache = scans
     lib = library.Library(str(root), str(cache))
-    found = {s['folder']: s for s in lib.list()}
+    found = {s.rel: s.summary(lib.cache) for s in lib.refresh()}
     assert set(found) == {'big_room', 'merged_20261201_100000', 'livox_20261201_090000',
                           'demo/one.pcd', 'demo/two.pcd', 'Migovec/trip4', 'half_saved'}
     big = found['big_room']

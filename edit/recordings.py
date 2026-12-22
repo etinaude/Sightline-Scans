@@ -5,13 +5,15 @@ them online with it, unprocessed.
 A recording is known by when it started (metadata.yaml's starting_time, in ns), not by its folder:
 users rename folders, and a session's map often lives elsewhere (process.sh puts it in
 <session>_glim, and a join's in joined_<time>). Only small reads: each bag's metadata.yaml, its
-folder listing, and report.json or recordings.json beside a map. Stdlib only: glim.py imports it
-too.
+folder listing, and report.json or recordings.json beside a map. Stdlib only (with info.py):
+glim.py imports it too.
 """
 
 import json
 import os
 import re
+
+import info
 
 META = 'metadata.yaml'
 LINKS = 'recordings.json'  # beside a map: {"recordings": [ids]}, written by glim.py export
@@ -84,17 +86,11 @@ def ids_beside(folder):
 
 
 def _listed(doc):
-    ids = (doc or {}).get('recordings') if isinstance(doc, dict) else None
-    return [str(i) for i in ids if re.fullmatch(r'\d{1,20}', str(i))] if isinstance(ids, list) \
-        else []
-
-
-def _read_json(path):
-    try:
-        with open(path, encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    """The recording ids a report.json or recordings.json names."""
+    ids = doc.get('recordings') if isinstance(doc, dict) else None
+    if not isinstance(ids, list):
+        return []
+    return [str(i) for i in ids if re.fullmatch(r'\d{1,20}', str(i))]
 
 
 def made_from(root, folder, report=None):
@@ -107,7 +103,7 @@ def made_from(root, folder, report=None):
     seen = set()
     while folder and os.path.realpath(folder).startswith(root + os.sep) and folder not in seen:
         seen.add(folder)
-        ids = (_listed(report) or _listed(_read_json(os.path.join(folder, LINKS)))
+        ids = (_listed(report) or _listed(info.read_json(os.path.join(folder, LINKS)))
                or ids_beside(folder))
         if ids:
             return ids
@@ -115,7 +111,7 @@ def made_from(root, folder, report=None):
         if not isinstance(prior, str) or not prior:
             return []
         folder = os.path.join(root, prior)
-        report = _read_json(os.path.join(folder, 'report.json'))
+        report = info.read_json(os.path.join(folder, 'report.json'))
     return []
 
 

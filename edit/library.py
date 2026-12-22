@@ -20,7 +20,6 @@ photos/ folder: info.py), which are only served, never read here.
 import base64
 import contextlib
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -29,10 +28,9 @@ import time
 
 import cloudio
 import info as scaninfo
+import track
 import viewdata
 
-CLOUDS = ('.pcd', '.ply', '.xyz', '.xyzn', '.xyzrgb', '.pts')  # cloudio.EXTENSIONS, without numpy
-PATH_SUFFIX = '.path.csv'  # track.SUFFIX: a cloud's path file, map.pcd's map.path.csv
 SAVING_FOR = 120        # seconds: a final scan's folder without report.json yet is still saving
 CACHE_LIMIT = 5 << 30   # bytes of view caches kept, least recently opened go first
 BACKGROUND_MAX = 1 << 30  # clouds bigger than this are only prepared when opened
@@ -46,15 +44,6 @@ def cache_root():
 
 def make_id(rel):
     return base64.urlsafe_b64encode(rel.encode()).decode().rstrip('=')
-
-
-def _read_json(path):
-    try:
-        with open(path, encoding='utf-8') as f:
-            value = json.load(f)
-        return value if isinstance(value, dict) else None
-    except (OSError, ValueError):
-        return None
 
 
 def header_points(path):
@@ -100,7 +89,7 @@ class Scan:
         """The view cache's folder name: changes whenever the cloud, walls or path file does."""
         if not self.cloud:
             return None
-        path = os.path.splitext(self.cloud)[0] + PATH_SUFFIX
+        path = track.file_for(self.cloud)
         try:
             parts = [str(viewdata.FORMAT), _stamp(self.cloud)]
             if self.walls:
@@ -169,7 +158,7 @@ class Scan:
         ready = bool(key) and os.path.isfile(os.path.join(cache, key, 'view.json'))
         extent = None
         if ready:
-            view = _read_json(os.path.join(cache, key, 'view.json')) or {}
+            view = scaninfo.read_json(os.path.join(cache, key, 'view.json')) or {}
             if view.get('min') and view.get('max'):
                 extent = [round(b - a, 1) for a, b in zip(view['min'], view['max'])]
         labels = self.labels()
@@ -206,9 +195,9 @@ def _clouds(names):
     best = {}
     for n in sorted(names):
         stem, ext = os.path.splitext(n)
-        if ext.lower() not in CLOUDS or stem.endswith('_walls') or n.startswith('.'):
+        if ext.lower() not in cloudio.EXTENSIONS or stem.endswith('_walls') or n.startswith('.'):
             continue
-        if stem not in best or CLOUDS.index(ext.lower()) < CLOUDS.index(
+        if stem not in best or cloudio.EXTENSIONS.index(ext.lower()) < cloudio.EXTENSIONS.index(
                 os.path.splitext(best[stem])[1].lower()):
             best[stem] = n
     return sorted(best.values())
@@ -222,7 +211,8 @@ def classify(root, folder):
     except OSError:
         return []
     has = set(names)
-    report = _read_json(os.path.join(folder, 'report.json')) if 'report.json' in has else None
+    report = (scaninfo.read_json(os.path.join(folder, 'report.json')) if 'report.json' in has
+              else None)
     base = os.path.basename(folder)
     walls = [n for n in names if n.endswith('_walls.ply')]
 
@@ -315,10 +305,6 @@ class Library:
             self.scans = {s.id: s for s in found}
         return found
 
-    def list(self):
-        scans = self.refresh()
-        return [s.summary(self.cache) for s in scans]
-
     def get(self, scan_id):
         """The scan with this id, from the server's own listing (listed again if it's new)."""
         with self.lock:
@@ -355,10 +341,6 @@ class Library:
         """One of its markers' photos, to show: its path, or None."""
         path = scaninfo.marker_photo(scaninfo.place(scan), name)
         return path if path and self.inside(path) else None
-
-    def prune(self, keep=()):
-        """Remove the least recently opened view caches past CACHE_LIMIT."""
-        prune(self.cache, CACHE_LIMIT, keep)
 
 
 def prune(cache, limit, keep=()):

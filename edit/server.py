@@ -56,6 +56,7 @@ import info as scaninfo
 import library
 import publish
 import recordings
+import track
 from walls import DETAILS as WALL_DETAILS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -246,14 +247,10 @@ class App:
                     points = os.path.join(done['out_dir'], 'merged.pcd')
                 else:  # one file, shown as it is: a link of its own, as the page may remove it
                     points = os.path.join(view_dir, os.path.basename(first))
-                    route = os.path.splitext(first)[0] + library.PATH_SUFFIX
                     for src, dst in ((first, points),
-                                     (route, os.path.splitext(points)[0] + library.PATH_SUFFIX)):
+                                     (track.file_for(first), track.file_for(points))):
                         if os.path.isfile(src):
-                            try:
-                                os.link(src, dst)
-                            except OSError:
-                                shutil.copyfile(src, dst)
+                            scaninfo.link_or_copy(src, dst)
                 job.stages = [{'kind': 'merge', 'points': points, 'view': view_dir,
                                'info': None, 'walls': []}]
             self._launch(job, 'merge', cmd, merged)
@@ -786,7 +783,8 @@ class App:
             if build.task in ('publish', 'recording'):
                 library.prune(self.publish_cache, PUBLISH_LIMIT, keep)
             else:
-                self.library.prune(keep | self._live_views())
+                library.prune(self.library.cache, library.CACHE_LIMIT,
+                              keep | self._live_views())
         else:
             shutil.rmtree(build.tmp, ignore_errors=True)
 
@@ -1437,7 +1435,7 @@ class Handler(BaseHTTPRequestHandler):
         if not cloud:
             raise HttpError(409, 'Upload the scan before its path')
         data = self._read(length, 'Path')
-        with open(os.path.splitext(cloud)[0] + library.PATH_SUFFIX, 'wb') as f:
+        with open(track.file_for(cloud), 'wb') as f:
             f.write(data)
         return self._send(200, {'ok': True})
 
