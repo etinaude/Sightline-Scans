@@ -61,10 +61,7 @@
 			: 'Downloading the scan…';
 	});
 
-	$effect(() => {
-		const t = shownTab;
-		untrack(() => openedTab(t, 'view'));
-	});
+	$effect(() => openedTab(shownTab, 'view'));
 
 	// Opened once sign-in is known, and again when the owner signs in or out: a hidden scan is
 	// there only for the owner.

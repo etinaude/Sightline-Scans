@@ -160,10 +160,7 @@
 	});
 
 	// Markers are changed here, signed in to edit.
-	$effect(() => {
-		const can = account.editing;
-		untrack(() => openedTab('publish', 'publish', can));
-	});
+	$effect(() => openedTab('publish', 'publish', account.editing));
 
 	cloud.keepListed();
 

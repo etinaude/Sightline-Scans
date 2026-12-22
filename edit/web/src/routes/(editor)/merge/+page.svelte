@@ -1,6 +1,6 @@
 <script lang="ts">
 	// A new scan: drop scan files, merge them on the server, then finish the map and save it.
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import Alert from '#lib/components/Alert.svelte';
 	import FileList from '#lib/components/FileList.svelte';
 	import Finish from '#lib/components/Finish.svelte';
@@ -46,10 +46,7 @@
 	]);
 	let shownTab = $derived(tab === 'view' && !view.header ? 'edit' : tab);
 
-	$effect(() => {
-		const t = shownTab;
-		untrack(() => openedTab(t, 'edit'));
-	});
+	$effect(() => openedTab(shownTab, 'edit'));
 
 	onMount(() => {
 		session.leaveEdit(); // coming from editing a library scan: that's not this page's

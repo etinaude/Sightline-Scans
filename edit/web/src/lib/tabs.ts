@@ -1,7 +1,6 @@
-// The map pages' panel tabs in admin mode (signed in to edit): View, Info, Edit and Publish. The
-// one open is kept in the page's URL (#tab=…), so a reload or a link comes back to it. Visitors,
-// and anyone signed out, get View and Info when the scan has info; otherwise only what View
-// shows, without the tabs.
+// The map pages' panel tabs: View and Info, and signed in to edit, Edit and Publish. The one open
+// is kept in the page's URL (#tab=…), so a reload or a link comes back to it.
+import { untrack } from 'svelte';
 import { readHash, writeHash } from '#lib/hash.ts';
 import { tools } from '#lib/tools.svelte.ts';
 
@@ -32,9 +31,12 @@ export function tabFromUrl(
 
 // A tab opened (or the page with its first): kept in the URL; a tool taking clicks stops (its
 // buttons were in the tab left); and only where things are changed (Edit's levelling, and the
-// markers on Publish, signed in) can the tools change them.
+// markers on Publish, signed in) can the tools change them. For an effect, which follows only what
+// it's given.
 export function openedTab(tab: TabIdT, fallback: TabIdT, changing = tab === 'edit') {
-	writeHash({ tab: tab === fallback ? null : tab });
-	tools.use('none');
-	tools.lock(!changing);
+	untrack(() => {
+		writeHash({ tab: tab === fallback ? null : tab });
+		tools.use('none');
+		tools.lock(!changing);
+	});
 }

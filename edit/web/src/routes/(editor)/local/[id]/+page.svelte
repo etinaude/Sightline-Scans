@@ -99,10 +99,7 @@
 
 	cloud.keepListed();
 
-	$effect(() => {
-		const t = shownTab;
-		untrack(() => openedTab(t, 'view'));
-	});
+	$effect(() => openedTab(shownTab, 'view'));
 
 	// Signed in with the scan showing: its edit starts when Edit is first opened, or carries on
 	// from the one in hand (back from the Publish page, say). Signed out, it stops.
