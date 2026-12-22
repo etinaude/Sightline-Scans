@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
-	import { cloud, fetchFile } from '#lib/cloud.svelte.ts';
+	import { cloud } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import CloudInfo from '#lib/components/CloudInfo.svelte';
 	import DownloadButton from '#lib/components/DownloadButton.svelte';
@@ -19,6 +19,7 @@
 	import { fmtSize, savedText } from '#lib/files.ts';
 	import { configured, fbCode, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { phone } from '#lib/phone.svelte.ts';
+	import { fetchFile } from '#lib/streams.ts';
 	import { openedTab, tabFromUrl, VISITOR_TABS, type TabIdT, type TabT } from '#lib/tabs.ts';
 	import { asMarkers, tools } from '#lib/tools.svelte.ts';
 	import type { AlertT, CloudScanT } from '#lib/types/types.ts';

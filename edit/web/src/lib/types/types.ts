@@ -326,7 +326,7 @@ export type CloudScanT = {
 		entrance?: CloudFileT | null; // the Info tab's photo
 		cover?: CloudFileT | null; // the Publish page's photo, on its card in place of thumb
 		// A small copy of the card's picture (cover, else thumb) as a data: URL, so the list shows it
-		// with the documents (cloud.svelte.ts cardFile); `path` is the file it was made from.
+		// with the documents (cards.ts cardFile); `path` is the file it was made from.
 		card?: CloudFileT | null;
 		share?: CloudFileT | null; // share.jpg, the picture link previews show (#lib/share.ts)
 	};

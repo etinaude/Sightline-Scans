@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { online } from '../test-firebase.ts';
 import { account } from './account.svelte.ts';
-import { cloud, fetchFile } from './cloud.svelte.ts';
+import { cloud } from './cloud.svelte.ts';
 
 const scan = (name: string, isPublic: boolean) => ({
 	name,
@@ -37,28 +37,6 @@ test('a slow read does not take the place of a later one', async () => {
 	await visitors;
 	expect(cloud.scans).toHaveLength(2);
 	expect(cloud.asOwner).toBe(true);
-});
-
-test('a download given up on stops', async () => {
-	globalThis.fetch = Bun.fetch; // another file's tests stand in for it
-	const { promise: stopped, resolve } = Promise.withResolvers<void>();
-	using server = Bun.serve({
-		port: 0,
-		fetch() {
-			const body = new ReadableStream({
-				start: (c) => c.enqueue(new Uint8Array(1024)),
-				cancel: () => resolve()
-			});
-			return new Response(body);
-		}
-	});
-	const left = new AbortController();
-	const download = fetchFile(server.url.href, false, {
-		onProgress: () => left.abort(),
-		signal: left.signal
-	});
-	await expect(download).rejects.toThrow();
-	await stopped;
 });
 
 test('a scan from before slugs is found, though the list could not be read before', async () => {

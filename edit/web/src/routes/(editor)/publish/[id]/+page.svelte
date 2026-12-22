@@ -6,7 +6,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
 	import { apiJson, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
-	import { cloud, fetchFile } from '#lib/cloud.svelte.ts';
+	import { cloud } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
@@ -24,6 +24,7 @@
 	import { recordingSize, recordingsToSend, uploadList, uploadText } from '#lib/publish.ts';
 	import { SPACING, startSpacing } from '#lib/spacing.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { fetchFile } from '#lib/streams.ts';
 	import { openedTab, type TabT } from '#lib/tabs.ts';
 	import { asMarkers, tools } from '#lib/tools.svelte.ts';
 	import type {

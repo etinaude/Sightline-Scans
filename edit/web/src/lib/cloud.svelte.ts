@@ -3,12 +3,11 @@
 // here rather than in a page, so coming back to the list doesn't wait for it again.
 import { untrack } from 'svelte';
 import { account } from '#lib/account.svelte.ts';
-import { cardPicture } from '#lib/files.ts';
+import { cardFile, cardOf } from '#lib/cards.ts';
 import { configured, fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
 import { refreshShare } from '#lib/share.ts';
 import { assignSlugs, chooseSlug, type SluggableT } from '#lib/slug.ts';
-import { counted, gunzip } from '#lib/streams.ts';
 import { tagWords } from '#lib/tags.ts';
 import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
 
@@ -253,51 +252,3 @@ export async function removeUnused(scanId: string, keep: ReadonlySet<string> = n
 }
 
 export const cloud = new Cloud();
-
-// Fetch a file by its link, gunzipping a .gz one (the view's points and walls are stored gzipped),
-// saying how many bytes have come so far. Fails once `signal` aborts it.
-export async function fetchFile(
-	url: string,
-	gzipped: boolean,
-	{ onProgress, signal }: { onProgress?: (bytes: number) => void; signal?: AbortSignal } = {}
-): Promise<ArrayBuffer> {
-	let res: Response;
-	try {
-		res = await fetch(url, { signal });
-	} catch {
-		throw new Error("Can't download the scan's files: are you online?");
-	}
-	if (!res.ok) throw new Error(`Couldn't download the scan's files (${res.status})`);
-	if (!res.body) return res.arrayBuffer();
-	let body: ReadableStream<Uint8Array> = res.body;
-	if (onProgress) {
-		let bytes = 0;
-		body = counted(body, (n) => onProgress((bytes += n)));
-	}
-	if (gzipped) body = gunzip(body);
-	return new Response(body).arrayBuffer();
-}
-
-// A scan's card picture: the file it shows (the cover, else the picture from above), and its small
-// copy kept in the document when that was made from this very file (else null: a scan published
-// before cards, or whose picture changed since).
-export function cardOf(s: CloudScanT): { source: CloudFileT | null; card: CloudFileT | null } {
-	const source = s.files.cover ?? s.files.thumb ?? null;
-	const card = source && s.files.card?.path === source.path ? s.files.card : null;
-	return { source, card };
-}
-
-// The card picture to keep in a scan's document, made from its file in Storage.
-export async function cardFile(source: CloudFileT, photo: boolean): Promise<CloudFileT> {
-	const blob = await cardPicture(
-		new Blob([await fetchFile(source.url, false)], { type: source.contentType }),
-		photo
-	);
-	const url = await new Promise<string>((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () => resolve(reader.result as string);
-		reader.onerror = () => reject(reader.error);
-		reader.readAsDataURL(blob);
-	});
-	return { name: 'card', size: blob.size, contentType: blob.type, path: source.path, url };
-}

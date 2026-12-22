@@ -192,44 +192,6 @@ export async function smallPhoto(file: File, size = PHOTO_SIZE): Promise<Blob> {
 	return blob;
 }
 
-// The cards' shape (as ScanCard draws them), and the most a card's picture may weigh to be kept in
-// its scan's document: Storage answers each file a second or two late, however small, and a list
-// of documents shows such pictures at once. Every scan's comes with the list, so they stay small.
-const CARD = { width: 480, height: 300, bytes: 10_000 };
-
-// A scan's card picture, small enough for its document (CARD): a WebP from above as it is, else
-// smaller and smaller copies until one fits (the last tried whatever it weighs). A photo is cropped
-// to the card's shape first, as the card shows it.
-export async function cardPicture(blob: Blob, photo: boolean): Promise<Blob> {
-	if (!photo && blob.type === 'image/webp' && blob.size <= CARD.bytes) return blob;
-	const img = await createImageBitmap(blob);
-	let [sx, sy, sw, sh] = [0, 0, img.width, img.height];
-	if (photo) {
-		const want = CARD.width / CARD.height;
-		if (sw / sh > want) [sx, sw] = [(sw - sh * want) / 2, sh * want];
-		else [sy, sh] = [(sh - sw / want) / 2, sw / want];
-	}
-	const canvas = document.createElement('canvas');
-	const ctx = canvas.getContext('2d')!;
-	ctx.imageSmoothingQuality = 'high';
-	let out: Blob | null = null;
-	try {
-		for (const scale of [1, 0.75, 0.5])
-			for (const quality of [0.7, 0.5]) {
-				const k = Math.min(1, (CARD.width * scale) / sw, (CARD.height * scale) / sh);
-				canvas.width = Math.max(1, Math.round(sw * k));
-				canvas.height = Math.max(1, Math.round(sh * k));
-				ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-				out = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', quality));
-				if (out && out.size <= CARD.bytes) return out;
-			}
-	} finally {
-		img.close();
-	}
-	if (!out) throw new Error('Couldn’t make the picture.');
-	return out;
-}
-
 // A scan's picture for the lists, as WebP (several times smaller than PNG, so a page of scans
 // loads quickly), or PNG in a browser that can't make WebP. With its file name.
 export function toThumb(canvas: HTMLCanvasElement): Promise<{ blob: Blob; name: string }> {
