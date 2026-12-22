@@ -14,7 +14,7 @@
 	let { scan }: { scan: CloudScanT | null } = $props(); // null while it loads
 
 	let job = $state<{ done: number; total: number } | null>(null);
-	let done = $state<string | null>(null); // how the last one went: Downloaded, Cancelled
+	let done = $state<'Downloaded' | 'Cancelled' | null>(null); // how the last one went
 	let error = $state<string | null>(null);
 	let stop: AbortController | null = null;
 	let fade: ReturnType<typeof setTimeout> | undefined;
@@ -33,25 +33,18 @@
 	});
 
 	// Its page on the website: this site's own, or from the editor the one set up for it.
-	let link = $derived(
-		!scan
-			? null
-			: EDITOR
-				? SITE
-					? `${SITE}/scans/${cloud.slugOf(scan)}`
-					: null
-				: `${location.origin}/scans/${cloud.slugOf(scan)}`
-	);
+	const site = EDITOR ? SITE : location.origin;
+	let link = $derived(scan && site ? `${site}/scans/${cloud.slugOf(scan)}` : null);
 	let plan = $derived(scan ? zipPlan(scan, link) : null);
 	let size = $derived(plan ? zipSize(plan) : null);
 
-	function finished(text: string) {
-		done = text;
+	function finished(how: typeof done) {
+		done = how;
 		fade = setTimeout(() => (done = null), 5000);
 	}
 
 	async function start() {
-		if (!scan || job) return;
+		if (!scan || stop) return;
 		clearTimeout(fade);
 		done = error = null;
 		stop = new AbortController();
