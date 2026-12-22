@@ -14,10 +14,10 @@
 		"build:editor": "vite build --mode editor",
 		"build:emulators": "vite build --mode editor-emulators",
 		"watch": "vite build --mode editor --watch",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p functions && tsc -p src/service-worker",
 		"lint": "prettier --check .",
 		"format": "prettier --write .",
-		"test": "bun test src",
+		"test": "bun test src functions",
 		"test:rules": "../../publish/firebase.sh test"
 	},
 	"devDependencies": {
