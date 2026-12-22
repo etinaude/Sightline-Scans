@@ -28,8 +28,6 @@ prod=cave-mapping
 demo=demo-cave-mapping
 test_email=owner@example.test
 
-usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; }
-
 # The value of KEY in a .env file. The file is read, not sourced, so nothing in it runs.
 env_value() {
   local v
