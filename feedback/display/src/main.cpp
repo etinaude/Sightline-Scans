@@ -29,12 +29,6 @@ HardwareSerial& uart = Serial;  // UART0, shared with the board's USB-serial chi
 
 uint32_t parsed = 0, rejected = 0, frameMs = 0;
 
-const char* stateName(State s) {
-  static const char* const names[] = {"unknown", "idle", "starting", "rec", "stopping", "error",
-                                      "off"};
-  return names[(int)s];
-}
-
 void report(Print& out, const char* id) {
   out.printf("{\"display\":1,\"id\":\"%.16s\",\"state\":\"%s\",\"t\":%u,\"msg\":\"%s\","
              "\"parsed\":%u,\"rejected\":%u,\"age\":%u,\"screen\":[%d,%d],\"depth\":%d,"

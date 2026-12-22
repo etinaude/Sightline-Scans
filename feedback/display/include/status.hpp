@@ -22,5 +22,7 @@ struct Status {
   char warn[40] = "";      // a problem that hasn't stopped it
 };
 
+const char* stateName(State s);
+
 // Fills `out` from one line; false (and `out` untouched) if it isn't a status line.
 bool parseStatus(const char* line, Status& out);

@@ -84,9 +84,8 @@ int main() {
         return 1;
       }
       last = s;
-      link.heard = true;
     }
-    link.heard = link.heard || i > 0;
+    link.heard = i > 0;
     link.live = shot.live;
     link.ageMs = shot.ageMs;
     drawScreen(screen, s, link, shot.nowMs);

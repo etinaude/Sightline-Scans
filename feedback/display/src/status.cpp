@@ -3,13 +3,15 @@
 #include <ArduinoJson.h>
 #include <string.h>
 
-static State stateFrom(const char* s) {
-  static const struct { const char* name; State state; } states[] = {
-      {"idle", State::Idle},         {"starting", State::Starting}, {"rec", State::Rec},
-      {"stopping", State::Stopping}, {"error", State::Error},       {"off", State::Off},
-  };
-  for (const auto& entry : states)
-    if (s && strcmp(s, entry.name) == 0) return entry.state;
+// In State's order.
+static const char* const STATE_NAMES[] = {"unknown",  "idle",  "starting", "rec",
+                                          "stopping", "error", "off"};
+
+const char* stateName(State s) { return STATE_NAMES[(int)s]; }
+
+static State stateFrom(const char* name) {
+  for (int i = 0; name && i <= (int)State::Off; ++i)
+    if (strcmp(name, STATE_NAMES[i]) == 0) return (State)i;
   return State::Unknown;
 }
 
