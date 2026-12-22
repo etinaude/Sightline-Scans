@@ -418,10 +418,11 @@
 
 	async function chooseSpacing(cm: number) {
 		if ((cm === publisher.spacing || cm === m?.spacing) && publisher.stage !== 'failed') return;
+		const scanId = id;
 		chosen = true;
 		if (view.showing === 'walls') view.setShow('points'); // the spacing changes the points
 		if (publisher.stage === 'preparing') await publisher.cancelPrepare();
-		publisher.prepare(id, cm);
+		if (scanId === id) publisher.prepare(scanId, cm); // not once another page is open
 	}
 
 	// Slid or typed: shown at once, with about how many points it keeps; asked for once it rests
