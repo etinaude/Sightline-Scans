@@ -28,6 +28,7 @@ import numpy as np
 import cloudio
 import progress
 import track
+import walls
 
 FORMAT = 2          # the view files': bump when they change, so library.py makes cached ones again
 THUMB = 256         # pixels across
@@ -113,8 +114,8 @@ def fit_summary(pos, source, dist, n_scans, centre):
     if ok.sum() >= WORST_MIN:
         p, v = np.asarray(pos, np.float64)[ok], dist[ok]
         cell, span = cloudio.cells(p, WORST_CELL)
-        keys = cell[:, 0] + span[0] * (cell[:, 1] + span[1] * cell[:, 2])
-        _, inv, counts = np.unique(keys, return_inverse=True, return_counts=True)
+        _, inv, counts = np.unique(cloudio.cell_keys(cell, span), return_inverse=True,
+                                   return_counts=True)
         order = np.lexsort((v, inv))
         starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
         median = np.where(counts >= WORST_MIN, v[order][starts + counts // 2], -1)
@@ -273,8 +274,7 @@ def run_build(args, log):
     write_png(os.path.join(args.out, 'thumb.png'), thumbnail(xyz))
     if args.walls:
         log('Reading the walls', 0.7)
-        mesh = cloudio.o3d().io.read_triangle_mesh(args.walls)
-        vertices, triangles = np.asarray(mesh.vertices), np.asarray(mesh.triangles)
+        vertices, triangles = walls.read_ply(args.walls)
         if len(triangles):
             write_mesh(args.out, vertices, triangles, xyz, intensity, source, header['centre'])
     log('Ready', 0.99)

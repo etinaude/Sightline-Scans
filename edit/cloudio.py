@@ -207,14 +207,14 @@ def thin(xyz, resolution):
 
 
 def _records(xyz, intensity, source, time, extra=()):
-    """The points as records of x y z intensity source, the `extra` fields (left for the caller to
-    fill), then time if given."""
+    """The points as records of x y z intensity source (0 for None), the `extra` fields (left for
+    the caller to fill), then time if given."""
     fields = [('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('intensity', '<f4'), ('source', 'u1'),
               *extra] + ([('time', '<f4')] if time is not None else [])
     rec = np.empty(len(xyz), fields)
     rec['x'], rec['y'], rec['z'] = xyz[:, 0], xyz[:, 1], xyz[:, 2]
-    rec['intensity'] = intensity
-    rec['source'] = source
+    rec['intensity'] = 0 if intensity is None else intensity
+    rec['source'] = 0 if source is None else source
     if time is not None:
         rec['time'] = time
     return rec

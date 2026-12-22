@@ -161,6 +161,12 @@ def _mesh(vertices, triangles):
     return mesh
 
 
+def read_ply(path):
+    """A walls file's (vertices, triangles)."""
+    mesh = cloudio.o3d().io.read_triangle_mesh(path)
+    return np.asarray(mesh.vertices), np.asarray(mesh.triangles)
+
+
 def write_ply(path, vertices, triangles):
     if not cloudio.o3d().io.write_triangle_mesh(
             path, _mesh(vertices, triangles), write_ascii=False, write_vertex_normals=True,

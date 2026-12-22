@@ -43,8 +43,6 @@ class FinishError(Exception):
     """A step that can't be done, explained for the user."""
 
 
-STRENGTHS = ('light', 'normal', 'strong')
-
 # Trim settings. A point is a stray if it has fewer than far_n others within far_r m (at least 3
 # point spacings), or, with ratio, a typical distance to its NEIGHBOURS nearest points `ratio` times
 # theirs: it floats just off a surface they lie on. Relative, so a sparse but real surface (a floor
@@ -60,6 +58,7 @@ TRIM = {
     'normal': dict(far_r=0.3, far_n=2, ratio=3.0, link=0.3, core=4, clump=0.005),
     'strong': dict(far_r=0.2, far_n=3, ratio=2.0, link=0.2, core=4, clump=0.02),
 }
+STRENGTHS = tuple(TRIM)
 NEIGHBOURS = 8
 TEST_CELL = 0.02   # metres; the merge's default output spacing
 LEAST_LEFT = 100   # points a clean-up must leave
@@ -179,16 +178,9 @@ def _spread(xyz, log=progress.quiet):
 def trim(xyz, strength='normal', log=progress.quiet, spread=None):
     """Which points to keep (bool mask), and counts of what goes, for the given strength. spread:
     _spread(xyz), when it's wanted at several strengths."""
-    if strength not in TRIM:
-        raise ValueError(f'strength must be one of {", ".join(STRENGTHS)}')
     p = TRIM[strength]
-    n = len(xyz)
-    keep = np.ones(n, bool)
-    info = {'strength': strength, 'points': n, 'alone': 0, 'off_surface': 0, 'clumps': 0,
+    info = {'strength': strength, 'points': len(xyz), 'alone': 0, 'off_surface': 0, 'clumps': 0,
             'clump_points': 0}
-    if n <= NEIGHBOURS:
-        info['kept'] = n
-        return keep, info
     rep, cube, nbr, dist = spread or _spread(xyz, log)
     far_r = max(p['far_r'], 3 * viewdata.spacing(rep))
     stray = np.zeros(len(rep), bool)
@@ -212,12 +204,13 @@ def trim(xyz, strength='normal', log=progress.quiet, spread=None):
         if clump.any():
             info['clumps'] = int(len(np.unique(pieces(rep[idx[clump]], p['link'] / 2))))
         info['clump_points'] = int(weight[clump].sum())
-    keep &= ~stray[cube]
+    keep = ~stray[cube]
     info['kept'] = int(keep.sum())
     return keep, info
 
 
-def _base_view(directory):
+def _view_header(directory):
+    """The view.json of a view."""
     with open(os.path.join(directory, 'view.json')) as f:
         return json.load(f)
 
@@ -313,30 +306,29 @@ def _write_stage(args, cloud, keep, info, log):
     """A new stage of the map into args.out: the kept points of cloud (as cloudio.read_with_path
     gives it) and its path as points.pcd, their view, and info with the counts added."""
     xyz, intensity, source, times, path = cloud
-    n = len(xyz)
-    info.update(points=n, kept=int(keep.sum()), removed=int(n - keep.sum()))
-    if info['kept'] < LEAST_LEFT:
+    n, kept = len(xyz), int(keep.sum())
+    info.update(points=n, kept=kept, removed=n - kept)
+    if kept < LEAST_LEFT:
         raise FinishError('That would leave almost nothing of the map.')
     log('Writing the map', 0.5)
     os.makedirs(args.out, exist_ok=True)
-    inten = intensity if intensity is not None else np.zeros(n, np.float32)
-    src = source if source is not None else np.zeros(n, np.uint8)
-    times = None if times is None else times[keep]
+    xyz = xyz[keep]
+    intensity, source, times = (None if values is None else values[keep]
+                                for values in (intensity, source, times))
     points = os.path.join(args.out, 'points.pcd')
-    cloudio.write_pcd(points, xyz[keep], inten[keep], src[keep], times)
+    cloudio.write_pcd(points, xyz, intensity, source, times)
     if path is not None:
         track.write(points, path)
-    base = _base_view(args.base_view)
-    viewdata.write(args.out, xyz[keep], inten[keep], src[keep], base['labels'],
-                   centre=base['centre'], log=lambda m, p=None: log(m, 0.9), time=times,
-                   path=path)
-    log(f'Removed {info["removed"]:,} of {n:,} points ({info["removed"] / n:.2%})', 0.98)
+    base = _view_header(args.base_view)
+    viewdata.write(args.out, xyz, intensity, source, base['labels'], centre=base['centre'],
+                   log=lambda m, p=None: log(m, 0.9), time=times, path=path)
+    log(f'Removed {n - kept:,} of {n:,} points ({(n - kept) / n:.2%})', 0.98)
     return info
 
 
 def _shown_points(directory, xyz):
     """The index in xyz of each point the view in directory shows."""
-    header = _base_view(directory)
+    header = _view_header(directory)
     if header['total'] == len(xyz):
         return np.arange(len(xyz))[viewdata.shown(len(xyz))]
     # One file opened on its own is shown thinned (merge.py): each point's nearest is itself.
@@ -348,10 +340,10 @@ def _shown_points(directory, xyz):
 def run_find(args, log):
     xyz, _, _, times, route = cloudio.read_with_path(args.map, warn=log)
     log(f'Read {len(xyz):,} points', 0.05)
+    infos = {}
     if args.what == 'strays':
         found = np.zeros(len(xyz), np.uint8)
-        infos = {}
-        spread = _spread(xyz, log) if len(xyz) > NEIGHBOURS else None
+        spread = _spread(xyz, log)
         for i, strength in enumerate(STRENGTHS):
             keep, infos[strength] = trim(xyz, strength, lambda m, p=None: log(m, 0.4 + 0.2 * i),
                                          spread)
@@ -361,7 +353,6 @@ def run_find(args, log):
             raise FinishError("Ghosts are found from where the scanner went, and this scan's "
                               "path wasn't saved.")
         found = np.round(255 * ghosts.score(xyz, times, route, log)).astype(np.uint8)
-        infos = {}
     os.makedirs(args.out, exist_ok=True)
     np.save(os.path.join(args.out, 'found.npy'), found)
     with open(os.path.join(args.out, 'found.bin'), 'wb') as f:
@@ -398,7 +389,7 @@ def run_area(args, log):
     xyz, intensity = cloud[:2]
     with open(args.outlines) as f:
         outlines = json.load(f)
-    centre = _base_view(args.base_view)['centre']
+    centre = _view_header(args.base_view)['centre']
     shown = _shown_points(args.view, xyz)
     # Scaled over the points shown, as the view's are: the outlines' limits are in its shades.
     shade = None if intensity is None else viewdata.scale_intensity(intensity, intensity[shown])
@@ -424,7 +415,7 @@ def run_walls(args, log):
     log('Writing the walls', 0.93)
     walls.write_ply(os.path.join(args.out, 'walls.ply'), vertices, triangles)
     viewdata.write_mesh(args.out, vertices, triangles, xyz, intensity, source,
-                        _base_view(args.base_view)['centre'])
+                        _view_header(args.base_view)['centre'])
     with open(os.path.join(args.out, 'walls.json'), 'w') as f:
         json.dump(info, f)
     log(f'Walls: {info["triangles"]:,} triangles, {info["spacing_m"] * 100:.0f} cm detail', 0.98)
@@ -444,58 +435,63 @@ def level_rotation(up):
     return np.eye(3) + k + k @ k * ((1 - c) / s ** 2)
 
 
+def _read_markers(args, rot):
+    """(--markers, turned by rot if given; their photos' names). A photo that's missing is an
+    error here, before anything is written."""
+    if not args.markers:
+        return [], []
+    with open(args.markers) as f:
+        markers = json.load(f)
+    for m in markers:
+        p = np.asarray(m['p'])
+        m['p'] = (p if rot is None else rot @ p).round(4).tolist()
+    photos = sorted({p for m in markers for p in m.get('photos') or []})
+    for p in photos:
+        if os.path.basename(p) != p or not args.photos or not os.path.isfile(
+                os.path.join(args.photos, p)):
+            raise FinishError(f"A marker's photo, {p}, isn't in --photos.")
+    return markers, photos
+
+
+def _save_walls(args, rot, out):
+    """--walls into out as PLY and OBJ, turned by rot if given; returns the files' names."""
+    ply, obj = args.name + '_walls.ply', args.name + '_walls.obj'
+    vertices, triangles = walls.read_ply(args.walls)
+    if rot is None:
+        shutil.copyfile(args.walls, os.path.join(out, ply))
+    else:
+        vertices = vertices @ rot.T
+        walls.write_ply(os.path.join(out, ply), vertices, triangles)  # coloured along the new up
+    walls.write_obj(os.path.join(out, obj), vertices, triangles)
+    return [ply, obj]
+
+
 def run_save(args, log):
     dest = os.path.abspath(args.dest)
     if os.path.exists(dest) and (not os.path.isdir(dest) or os.listdir(dest)):
         raise FinishError(f'{dest} already exists; choose another name.')
     xyz, intensity, source, times, route = cloudio.read_with_path(args.map, warn=log)
-    n = len(xyz)
-    inten = intensity if intensity is not None else np.zeros(n, np.float32)
-    src = source if source is not None else np.zeros(n, np.uint8)
     # Levelled: everything turned about the map's origin (the start), so up is +z.
     rot = level_rotation(args.up) if args.up else None
     if rot is not None:
         xyz = xyz @ rot.T
         if route is not None:
             route = route.moved(rot)
-    markers = []
-    if args.markers:
-        with open(args.markers) as f:
-            markers = json.load(f)
-        for m in markers:
-            p = np.asarray(m['p'])
-            m['p'] = (p if rot is None else rot @ p).round(4).tolist()
-    # Every photo is checked before anything is written, so a missing one leaves no half-save.
-    photos = sorted({p for m in markers for p in m.get('photos') or []})
-    for p in photos:
-        if os.path.basename(p) != p or not args.photos or not os.path.isfile(
-                os.path.join(args.photos, p)):
-            raise FinishError(f"A marker's photo, {p}, isn't in --photos.")
+    markers, photos = _read_markers(args, rot)
     try:
         with cloudio.staged(dest) as out:
-            files = []
-            log(f'Writing {n:,} points', 0.2)
-            for ext, writer in (('.pcd', cloudio.write_pcd), ('.ply', cloudio.write_ply)):
-                writer(os.path.join(out, args.name + ext), xyz, inten, src, times)
-                files.append(args.name + ext)
+            log(f'Writing {len(xyz):,} points', 0.2)
+            pcd, ply = args.name + '.pcd', args.name + '.ply'
+            cloudio.write_pcd(os.path.join(out, pcd), xyz, intensity, source, times)
+            cloudio.write_ply(os.path.join(out, ply), xyz, intensity, source, times)
+            files = [pcd, ply]
             if route is not None:
-                files.append(track.write(os.path.join(out, args.name + '.pcd'), route))
+                files.append(track.write(os.path.join(out, pcd), route))
             if args.walls:
                 log('Writing the walls', 0.6)
-                ply = os.path.join(out, args.name + '_walls.ply')
-                mesh = cloudio.o3d().io.read_triangle_mesh(args.walls)
-                vertices = np.asarray(mesh.vertices)
-                triangles = np.asarray(mesh.triangles)
-                if rot is None:
-                    shutil.copyfile(args.walls, ply)
-                else:
-                    vertices = vertices @ rot.T
-                    walls.write_ply(ply, vertices, triangles)  # height colours along the new up
-                files.append(args.name + '_walls.ply')
-                walls.write_obj(os.path.join(out, args.name + '_walls.obj'), vertices, triangles)
-                files.append(args.name + '_walls.obj')
+                files += _save_walls(args, rot, out)
             if markers:
-                scaninfo.write_markers(out, markers, rot is not None)
+                scaninfo.write_markers(scaninfo.Place(out), markers, rot is not None)
                 files += [scaninfo.MARKERS, scaninfo.MARKERS_CSV]
             if photos:
                 log(f"Copying the markers' {len(photos)} photo{'s' * (len(photos) > 1)}", 0.9)
@@ -508,7 +504,7 @@ def run_save(args, log):
             if args.report:
                 with open(args.report) as f:
                     report = json.load(f)
-            report['points'] = n
+            report['points'] = len(xyz)
             report['levelled'] = None if rot is None else {
                 'from': args.up_from, 'up_in_map': args.up, 'rotation': rot.round(9).tolist()}
             report['markers'] = markers
