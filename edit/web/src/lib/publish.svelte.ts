@@ -246,6 +246,7 @@ class Publisher {
 			// "a separate new scan" is ticked, that one must stay as it is).
 			const retry = this.#target && !this.#target.existing ? this.#target.docId : null;
 			const docId = existing?.id ?? retry ?? fs.doc(fs.collection(db, 'scans')).id;
+			cloud.publishing = docId;
 			if (this.#target?.docId !== docId) {
 				this.#target = { docId, folder: uploadFolder(docId), existing: Boolean(existing) };
 				this.#uploaded.clear();
@@ -442,6 +443,8 @@ class Publisher {
 			this.error = this.#cancelled
 				? 'Cancelled: Publish again carries on where it stopped.'
 				: fbMessage(err);
+		} finally {
+			cloud.publishing = null;
 		}
 	}
 

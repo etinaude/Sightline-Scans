@@ -47,6 +47,7 @@ class Cloud {
 	loaded = $state(false);
 	error = $state<string | null>(null);
 	asOwner = false; // whether the list was read as the owner (with the hidden scans)
+	publishing: string | null = null; // the scan a publish is sending files for (publish.svelte.ts)
 	#slugs = $derived(assignSlugs(this.scans.map(sluggable)));
 	#backfilled = new Set<string>(); // the scans #backfill() has seen to
 	#carding = new Set<string>(); // the scans #addCards() is making a card for
@@ -197,7 +198,15 @@ class Cloud {
 		return this.scans.find((s) => s.source?.folder === folder);
 	}
 
+	// Before any other change to a scan: a publish ends by writing its whole document from what was
+	// online when it began, so it would undo the change, and point at files the change deleted.
+	checkNotPublishing(id: string) {
+		if (this.publishing === id)
+			throw new Error('It’s being published: wait until that ends, or cancel it.');
+	}
+
 	async update(id: string, edit: EditT) {
+		this.checkNotPublishing(id);
 		const { db, fs } = await firebase();
 		await fs.updateDoc(fs.doc(db, 'scans', id), { ...edit, updatedAt: fs.serverTimestamp() });
 		this.#patch(id, () => edit);
@@ -206,6 +215,7 @@ class Cloud {
 	// The document first, so nobody is shown a scan whose files are going; then every file under
 	// scans/{id}/ (from every upload, should an earlier one have been left behind).
 	async remove(id: string) {
+		this.checkNotPublishing(id);
 		const { db, fs } = await firebase();
 		await fs.deleteDoc(fs.doc(db, 'scans', id));
 		this.scans = this.scans.filter((s) => s.id !== id);

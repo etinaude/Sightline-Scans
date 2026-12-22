@@ -84,6 +84,7 @@
 		error = null;
 		saved = false;
 		try {
+			cloud.checkNotPublishing(scan.id);
 			await job();
 		} catch (err) {
 			error = { tab, text: fbMessage(err) };

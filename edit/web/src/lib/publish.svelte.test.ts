@@ -3,6 +3,7 @@ import { online } from '../test-firebase.ts';
 import { account } from './account.svelte.ts';
 import { cloud } from './cloud.svelte.ts';
 import { emptyInfo } from './info.ts';
+import { updateOnline } from './info.svelte.ts';
 import { publisher, type FormT } from './publish.svelte.ts';
 import type { CloudScanT, ManifestT, RecordingT, ScanDetailT } from './types/types.ts';
 
@@ -181,4 +182,28 @@ test('Cancel stops it even while a file is being read from this computer', async
 	expect(publisher.stage).toBe('failed');
 	expect(publisher.error).toStartWith('Cancelled');
 	expect(sent()).toEqual(['thumb.png', 'view.bin.gz', 'small.laz', 'raw.laz', 'entrance.webp']);
+});
+
+test('nothing else changes the online scan while it is being published', async () => {
+	await publisher.publish(detail, form, false);
+	const id = publisher.published!;
+	const refused: string[] = [];
+	const refuse = (err: Error) => void refused.push(err.message);
+	local.made = {
+		...manifest,
+		files: { ...manifest.files, small: copy('small.laz', 31) }
+	};
+	await publisher.prepare('local1', 4);
+	online.uploading = async () => {
+		await cloud.update(id, { public: false }).catch(refuse);
+		await cloud.remove(id).catch(refuse);
+		await updateOnline(cloud.scans[0], 'local1', { ...detail, info_files: [] }).catch(refuse);
+	};
+	await publisher.publish(detail, form, false);
+	expect(refused).toHaveLength(3);
+	expect(refused[0]).toContain('being published');
+	expect(publisher.stage).toBe('done');
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+	await cloud.update(id, { public: false }); // and once it's done, as before
+	expect(doc().public).toBe(false);
 });

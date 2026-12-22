@@ -266,6 +266,7 @@ export async function updateOnline(
 	scanId: string,
 	local: InfoSourceT
 ): Promise<CloudScanT> {
+	cloud.checkNotPublishing(scan.id);
 	const { db, fs } = await firebase();
 	const info = local.info ?? emptyInfo();
 	const folder = uploadFolder(scan.id);
