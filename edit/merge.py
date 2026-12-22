@@ -101,7 +101,6 @@ class Fit:
 @dataclass
 class Scan:
     label: str
-    path: str
     xyz: np.ndarray
     intensity: np.ndarray | None
     sha256: str
@@ -127,28 +126,19 @@ class Result:
     path: track.Path | None = None      # the maps' paths, in the output frame, end to end
 
 
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
-
-
-def load(paths, labels, opts, log=progress.text, warnings=None):
-    """Read, de-duplicate and thin the input files."""
-    scans, seen = [], {}
+def load(paths, labels, opts, log=progress.text):
+    """Read, de-duplicate and thin the input files: (scans, warnings)."""
+    scans, warnings, seen = [], [], {}
 
     def warn(msg):
         log('  ' + msg)
-        if warnings is not None:
-            warnings.append(msg)
+        warnings.append(msg)
 
-    for i, path in enumerate(paths):
-        label = labels[i]
+    for i, (path, label) in enumerate(zip(paths, labels)):
         log(f'Reading {label}', 0.1 * i / len(paths))
         try:
-            digest = _sha256(path)
+            with open(path, 'rb') as f:
+                digest = hashlib.file_digest(f, 'sha256').hexdigest()
         except OSError as e:
             raise MergeError(f"{label}: can't open it ({e.strerror})") from e
         if digest in seen:
@@ -160,13 +150,13 @@ def load(paths, labels, opts, log=progress.text, warnings=None):
         except cloudio.CloudError as e:
             raise MergeError(str(e)) from e
         keep = cloudio.thin(xyz, opts.resolution)
-        scans.append(Scan(label, path, xyz[keep],
+        scans.append(Scan(label, xyz[keep],
                           None if intensity is None else intensity[keep], digest, len(xyz),
                           time=None if route is None else times[keep], route=route))
         log(f'  {len(xyz):,} points' + (f', {len(keep):,} after thinning to '
                                          f'{opts.resolution * 100:g} cm' if opts.resolution else '')
             + ('' if route is None else f'; its path: {route.end:.0f} s'))
-    return scans
+    return scans, warnings
 
 
 def choose_voxel(scans):
@@ -458,6 +448,36 @@ def problems(fit, opts, onto):
     return why
 
 
+def _checked(fit, src, tgt, opts, onto):
+    """The problems() of a fit of src onto tgt, with the costlier checks for one that passes the
+    others."""
+    why = problems(fit, opts, onto)
+    if not why:
+        fit.coverage = coverage(src, tgt, fit.T, fit.voxel)
+        fit.conflict = free_space_conflict(src, tgt, fit.T, fit.voxel)
+        why = problems(fit, opts, onto)
+    return why
+
+
+def fit_scan(scan, placed_map, labels, pairs, opts, v, log, tick):
+    """(scan's best fit onto the placed scans, why it can't be trusted: empty if it can).
+    placed_map: _map_features() of those; labels: theirs; pairs: handovers() to try first."""
+    names = ', '.join(labels)
+    onto = names if len(labels) <= 2 else 'the merged map'
+    src, src_fpfh = features(scan, v)
+    tgt, tgt_fpfh = placed_map
+    if pairs:
+        log(f'Fitting {scan.label} to {names} where one session ended and the other began')
+        fit = register_handover(src, tgt, pairs, v)
+        why = _checked(fit, src, tgt, opts, onto) if fit else ['nothing scanned there']
+        if not why:
+            return fit, why
+        log(f"  not there ({'; '.join(why)}): searching everywhere")
+    log(f'Fitting {scan.label} to {names}')
+    fit = register(src, src_fpfh, tgt, tgt_fpfh, v, tick)
+    return fit, _checked(fit, src, tgt, opts, onto)
+
+
 def _map_features(scans, placed, v):
     """The placed scans as one downsampled cloud with features, in the anchor's frame."""
     pts = [np.asarray(features(scans[i], v)[0].points) @ T[:3, :3].T + T[:3, 3]
@@ -465,100 +485,75 @@ def _map_features(scans, placed, v):
     return _features(cloudio.cloud(np.vstack(pts)), v)
 
 
+def place(scans, opts, log):
+    """(registration voxel, {scan's index: its transform into the frame of the biggest}), with
+    each scan's fit noted on it. In rounds: each places the scans that fit what's placed so far."""
+    for s in scans:
+        if len(s.xyz) < MIN_POINTS:
+            raise MergeError(f'{s.label} has only {len(s.xyz)} points, too few to fit')
+    v = opts.voxel or choose_voxel(scans)
+    voxels = [v] + ([v / 2] if v / 2 >= MIN_VOXEL - 1e-9 else [])
+    log(f'Registration voxel: {v * 100:g} cm', 0.12)
+    for i, s in enumerate(scans):
+        log(f'Describing the shape of {s.label}', 0.12 + 0.1 * i / len(scans))
+        features(s, v)
+    anchor = max(range(len(scans)), key=lambda i: len(features(scans[i], v)[0].points))
+    placed = {anchor: np.eye(4)}
+    remaining = [i for i in range(len(scans)) if i != anchor]
+    done, expected = 0, len(remaining)  # fits: more are expected with each retry
+
+    def tick(k, n):
+        log(None, 0.22 + 0.7 * (done + k / n) / expected)
+
+    while remaining:
+        labels = [scans[i].label for i in placed]
+        fits, why = {}, {}
+        for vv in voxels:
+            if vv != v:
+                log(f'Nothing more fits at {v * 100:g} cm; looking harder, at {vv * 100:g} cm')
+                expected += len(remaining)
+            placed_map = _map_features(scans, placed, vv)
+            for i in remaining:
+                pairs = handovers(scans[i], scans, placed) if vv == v else []
+                fit, why[i] = fit_scan(scans[i], placed_map, labels, pairs, opts, vv, log, tick)
+                fits[i] = fit
+                done += 1
+                log('  no fit found' if fit.agreeing == 0 else
+                    f'  overlap {fit.overlap:.0%}, agreement {fit.agreement:.0%}, '
+                    f"RMS {fit.rms * 100:.1f} cm: {'; '.join(why[i]) or 'OK'}")
+            fitting = [i for i in remaining if not why[i]]
+            if fitting:
+                break
+        else:
+            if len(scans) == 2:
+                i = remaining[0]
+                raise MergeError(
+                    f"{scans[i].label} doesn't fit onto {scans[anchor].label}: "
+                    f"{'; '.join(why[i])}. They may be from different places, or overlap too "
+                    'little.')
+            bad = [f"{scans[i].label}: {'; '.join(why[i])}" for i in remaining]
+            raise MergeError(
+                f"These files don't fit onto {', '.join(labels)}:\n  " + '\n  '.join(bad)
+                + '\nThey may be from a different place, or overlap too little with the rest.')
+        for i in fitting:
+            placed[i] = fits[i].T
+            scans[i].fit, scans[i].fitted_to = fits[i], labels
+            remaining.remove(i)
+        expected += len(remaining)  # those left are fitted again, to the bigger map
+    return v, placed
+
+
 def merge(paths, labels=None, opts=None, log=progress.text):
     t0 = time.time()
     opts = opts or Options()
-    labels = list(labels or [os.path.basename(p) for p in paths])
+    labels = labels or [os.path.basename(p) for p in paths]
     if not paths:
         raise MergeError('No files given')
     if len(paths) > 255:  # merged.pcd numbers the files in one byte
         raise MergeError(f'{len(paths)} files is too many; merge at most 255 at once')
-    warnings = []
-    scans = load(paths, labels, opts, log, warnings)
-    if len(scans) > 1:
-        for s in scans:
-            if len(s.xyz) < MIN_POINTS:
-                raise MergeError(f'{s.label} has only {len(s.xyz)} points, too few to fit')
-
-    v = opts.voxel or (choose_voxel(scans) if len(scans) > 1 else 0.1)
-    voxels = [v] + ([v / 2] if v / 2 >= MIN_VOXEL - 1e-9 else [])
-    placed = {0: np.eye(4)}
-    if len(scans) > 1:
-        log(f'Registration voxel: {v * 100:g} cm', 0.12)
-        for i, s in enumerate(scans):
-            log(f'Describing the shape of {s.label}', 0.12 + 0.1 * i / len(scans))
-            features(s, v)
-        anchor = max(range(len(scans)), key=lambda i: len(features(scans[i], v)[0].points))
-        placed = {anchor: np.eye(4)}
-        remaining = [i for i in range(len(scans)) if i != anchor]
-        work = [0, len(remaining)]  # fits done, fits expected (grows with retries)
-        while remaining:
-            placed_labels = [scans[i].label for i in placed]
-            names = ', '.join(placed_labels)
-            onto = names if len(placed) <= 2 else 'the merged map'
-            fits, why = {}, {}
-            for vv in voxels:
-                if vv != v:
-                    log(f'Nothing more fits at {v * 100:g} cm; looking harder, at '
-                        f'{vv * 100:g} cm')
-                    work[1] += len(remaining)
-                tgt, tgt_fpfh = _map_features(scans, placed, vv)
-                for i in remaining:
-                    down, fpfh = features(scans[i], vv)
-
-                    def checked(fit):
-                        reasons = problems(fit, opts, onto)
-                        if not reasons:  # the costlier checks, for a fit that passed the rest
-                            fit.coverage = coverage(down, tgt, fit.T, vv)
-                            fit.conflict = free_space_conflict(down, tgt, fit.T, vv)
-                            reasons = problems(fit, opts, onto)
-                        return reasons
-
-                    def tick(k, n):
-                        log(None, 0.22 + 0.7 * (work[0] + k / n) / work[1])
-
-                    pairs = handovers(scans[i], scans, placed) if vv == v else []
-                    fit = None
-                    if pairs:
-                        log(f'Fitting {scans[i].label} to {names} where one session ended '
-                            'and the other began')
-                        fit = register_handover(down, tgt, pairs, vv)
-                        reasons = checked(fit) if fit else ['nothing scanned there']
-                        if reasons:
-                            log(f"  not there ({'; '.join(reasons)}): searching everywhere")
-                            fit = None
-                    if fit is None:
-                        log(f'Fitting {scans[i].label} to {names}')
-                        fit = register(down, fpfh, tgt, tgt_fpfh, vv, tick)
-                        reasons = checked(fit)
-                    work[0] += 1
-                    log('  ' + ('no fit found' if fit.agreeing == 0 else
-                                f'overlap {fit.overlap:.0%}, agreement {fit.agreement:.0%}, '
-                                f'RMS {fit.rms * 100:.1f} cm: '
-                                + ('OK' if not reasons else '; '.join(reasons))))
-                    fits[i], why[i] = fit, reasons
-                ok = [i for i in remaining if not why[i]]
-                if ok:
-                    break
-            if not ok:
-                if len(scans) == 2:
-                    i = remaining[0]
-                    raise MergeError(
-                        f"{scans[i].label} doesn't fit onto {scans[anchor].label}: "
-                        f"{'; '.join(why[i])}. They may be from different places, or overlap "
-                        f"too little.")
-                bad = [f"{scans[i].label}: {'; '.join(why[i])}" for i in remaining]
-                raise MergeError(
-                    f"These files don't fit onto {names}:\n  " + '\n  '.join(bad)
-                    + '\nThey may be from a different place, or overlap too little with the '
-                    'rest.')
-            for i in ok:
-                placed[i] = fits[i].T
-                scans[i].fit = fits[i]
-                scans[i].fitted_to = placed_labels
-                remaining.remove(i)
-            work[1] += len(remaining)  # those left are fitted again, to the bigger map
-
+    scans, warnings = load(paths, labels, opts, log)
+    voxel, placed = (place(scans, opts, log) if len(scans) > 1
+                     else (opts.voxel, {0: np.eye(4)}))
     to_first = np.linalg.inv(placed[0])
     transforms = [to_first @ placed[i] for i in range(len(scans))]
     log('Combining', 0.93)
@@ -570,7 +565,7 @@ def merge(paths, labels=None, opts=None, log=progress.text):
         warnings.append('Some files have no intensity; their points have intensity 0')
     source = np.concatenate([np.full(len(s.xyz), i, np.uint8) for i, s in enumerate(scans)])
     times, path = timeline(scans, transforms)
-    return Result(scans, transforms, v, xyz, intensity, source, warnings, time.time() - t0,
+    return Result(scans, transforms, voxel, xyz, intensity, source, warnings, time.time() - t0,
                   times, path)
 
 

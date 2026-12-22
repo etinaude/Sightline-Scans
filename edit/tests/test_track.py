@@ -108,7 +108,7 @@ def test_timeline_lays_scans_end_to_end():
     """Scans' times and paths after each other, in the order given; one without a path has no
     times (NaN) and takes no time."""
     def scan(n, times, route):
-        s = merge.Scan('s', 's', np.zeros((n, 3)), None, '', n)
+        s = merge.Scan('s', np.zeros((n, 3)), None, '', n)
         s.time, s.route = times, route
         return s
     a = scan(3, np.array([1.0, 2.0, 2.0], np.float32),
@@ -271,5 +271,5 @@ def test_a_cloud_without_a_path_is_as_before(tmp_path):
     cloud = str(tmp_path / 'plain.pcd')
     write_pcd(cloud, CAVE.sample(0, 3))
     assert cloudio.read_cloud(cloud, with_time=True)[2] is None
-    scans = merge.load([cloud], ['plain'], merge.Options())
+    scans, _ = merge.load([cloud], ['plain'], merge.Options())
     assert scans[0].route is None and scans[0].time is None
