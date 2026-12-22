@@ -221,21 +221,17 @@
 							flag={s.public ? null : 'Hidden'}
 							foot={account.owner && !phone.on}
 						>
-							{#snippet children()}
-								{#if account.owner}
-									<label class="toggle" title="Public scans are listed for everyone">
-										<input
-											type="checkbox"
-											checked={s.public}
-											disabled={changing === s.id}
-											onchange={(e) => setPublic(s, e.currentTarget)}
-										/>
-										Public
-									</label>
-									<span class="grow"></span>
-									<a href="{opens(s)}#tab=edit">Edit</a>
-								{/if}
-							{/snippet}
+							<label class="toggle" title="Public scans are listed for everyone">
+								<input
+									type="checkbox"
+									checked={s.public}
+									disabled={changing === s.id}
+									onchange={(e) => setPublic(s, e.currentTarget)}
+								/>
+								Public
+							</label>
+							<span class="grow"></span>
+							<a href="{opens(s)}#tab=edit">Edit</a>
 						</ScanCard>
 					{/each}
 				</ul>
@@ -287,19 +283,15 @@
 							problem={s.problem}
 							foot={Boolean(published) || (configured && s.viewable)}
 						>
-							{#snippet children()}
-								{#if published}
-									<a href="/scans/{cloud.slugOf(published)}">
-										Published{published.public ? '' : ' (hidden)'} ›
-									</a>
-								{:else if configured && s.viewable}
-									{#if account.owner}
-										<a href="/publish/{s.id}">Publish…</a>
-									{:else}
-										<span class="muted">Not published</span>
-									{/if}
-								{/if}
-							{/snippet}
+							{#if published}
+								<a href="/scans/{cloud.slugOf(published)}">
+									Published{published.public ? '' : ' (hidden)'} ›
+								</a>
+							{:else if account.owner}
+								<a href="/publish/{s.id}">Publish…</a>
+							{:else}
+								<span class="muted">Not published</span>
+							{/if}
 						</ScanCard>
 					{/each}
 				</ul>

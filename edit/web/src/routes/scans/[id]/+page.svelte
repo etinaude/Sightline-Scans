@@ -185,12 +185,10 @@
 		</section>
 	{/if}
 
-	{#if shownTab === 'view'}
-		{#if view.header && scan}
-			<ViewControls header={view.header} />
-			<Tools />
-			{#if tools.markers.length}<Markers />{/if}
-		{/if}
+	{#if shownTab === 'view' && view.header && scan}
+		<ViewControls header={view.header} />
+		<Tools />
+		{#if tools.markers.length}<Markers />{/if}
 	{/if}
 
 	{#if scan && shownTab === 'info'}

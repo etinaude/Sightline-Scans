@@ -52,11 +52,11 @@
 
 	let id = $derived(page.params.id ?? '');
 	let preparing = $derived(building(build?.state));
+	let noPoints = $derived(detail !== null && !detail.viewable);
 	let report = $derived(detail?.report ?? null);
 	let merge = $derived(detail?.kind === 'final' ? (report?.merge ?? null) : report);
 	const sum = (steps: { removed?: number }[] = []) =>
 		steps.reduce((n, t) => n + (t.removed ?? 0), 0);
-	let removed = $derived(sum(report?.trims));
 	let published = $derived(detail ? cloud.fromSource(detail.folder) : undefined);
 	let markers = $derived<MarkerT[]>(asMarkers(detail?.markers_list ?? []));
 	let canEdit = $derived(account.editing && shown === id && detail?.id === id);
@@ -69,14 +69,14 @@
 					{
 						id: 'edit',
 						label: 'Edit',
-						disabled: detail ? !detail.viewable : false,
-						title: detail && !detail.viewable ? 'It has no points to edit' : undefined
+						disabled: noPoints,
+						title: noPoints ? 'It has no points to edit' : undefined
 					},
 					{
 						id: 'publish',
 						label: 'Publish',
 						href: `/publish/${id}`,
-						disabled: !configured || (detail ? !detail.viewable : false),
+						disabled: !configured || noPoints,
 						title: configured ? undefined : NO_PUBLISHING
 					}
 				]
@@ -88,7 +88,7 @@
 	let placeholder = $derived.by(() => {
 		if (error) return error.title;
 		if (preparing) return 'Preparing the view…';
-		if (detail && !detail.viewable) return detail.problem ?? 'Nothing to show';
+		if (noPoints) return detail?.problem ?? 'Nothing to show';
 		return 'Opening…';
 	});
 
@@ -214,7 +214,7 @@
 
 <MapPage
 	{placeholder}
-	loading={!error && !(detail && !detail.viewable)}
+	loading={!error && !noPoints}
 	{tabs}
 	bind:tab
 	{heading}
@@ -248,7 +248,7 @@
 				{merge}
 				points={detail.points}
 				trims={report?.trims?.length ?? 0}
-				removed={report?.trims?.length ? removed : null}
+				removed={report?.trims?.length ? sum(report.trims) : null}
 				deleted={sum(report?.edits)}
 				walls={report?.walls ?? null}
 				levelled={detail.levelled}
