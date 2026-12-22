@@ -55,7 +55,7 @@ HOLD = 10                 # s to hold the rig still at the start (README: "~10 s
 MIN_FREE = 2e9            # B: below this, stop recording (and don't start) so the bag closes cleanly
 LOW_FREE = 10e9           # B: below this, warn
 HOT = 80                  # deg C: warn (the RK3576 throttles at 85)
-STOP_TIMEOUT = 30          # s for scan.sh to close the bag
+STOP_TIMEOUT = 40         # s for scan.sh to close the bag before it is killed
 DEBOUNCE = 0.03           # s the button must be steady
 REPEAT = 1.0              # s after a press during which another is ignored (a bounce or a slip)
 HOLD_TO_STOP = 2.0        # s the button must be held to stop a recording
@@ -326,9 +326,20 @@ class Recorder:
             pass
 
     def kill(self):
-        """Last resort: the launch runs in a session of its own, so killpg misses it."""
+        """Last resort: kills scan.sh's process group and the launch's session (scan.sh starts it
+        with setsid), which holds the driver and the recorder. The launch is found by the session
+        folder on its command line; the driver's isn't on its own (launch_ros passes it a params
+        file), so killing by name would leave it streaming."""
         self.signal(signal.SIGKILL)
-        subprocess.run(['pkill', '-KILL', '-f', re.escape(str(self.session))], check=False)
+        found = subprocess.run(['pgrep', '-f', re.escape(str(self.session))],
+                               capture_output=True, text=True).stdout.split()
+        for pid in found:
+            try:
+                sid = os.getsid(int(pid))
+                if sid != os.getsid(0):
+                    os.killpg(sid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # it ended meanwhile
 
     def poll(self):
         return self.proc.poll()
@@ -372,7 +383,7 @@ class Rig:
         self.lidar = -1
         self.temp = None
         self.syncing = None
-        self.escalated = 0
+        self.killed = False
         self.measure(0.0)
 
     def button(self, event, now):
@@ -437,7 +448,7 @@ class Rig:
             return
         log(f'Stopping{": " + why if why else ""}')
         self.stop_reason = why
-        self.state, self.stop_at, self.escalated = 'stopping', now, 0
+        self.state, self.stop_at, self.killed = 'stopping', now, False
         if self.rec_at:
             self.end_at = now
         self.recorder.signal(signal.SIGINT)  # what Ctrl-C does: scan.sh closes the bag
@@ -449,17 +460,13 @@ class Rig:
             code = self.recorder.poll()
             if code is not None:
                 self._ended(now, code)
-            elif self.state == 'stopping':
-                waited = now - self.stop_at
-                limit = STOP_TIMEOUT
-                if waited >= limit + 10 and self.escalated < 2:
-                    log('It still hasn\'t stopped: killing it')
-                    self.recorder.kill()
-                    self.escalated = 2
-                elif waited >= limit and self.escalated < 1:
-                    log('It hasn\'t stopped: sending SIGTERM')
-                    self.recorder.signal(signal.SIGTERM)
-                    self.escalated = 1
+            elif (self.state == 'stopping' and not self.killed
+                  and now - self.stop_at >= STOP_TIMEOUT):
+                # Not SIGTERM first: scan.sh takes it as another Ctrl-C, and the launch, in a
+                # session of its own, never gets it.
+                log('It hasn\'t stopped: killing it')
+                self.recorder.kill()
+                self.killed = True
         if self.syncing is not None and not self.syncing.is_alive():
             self.syncing = None
             self.state = 'error' if self.msg else 'idle'

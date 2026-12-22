@@ -30,6 +30,24 @@ FAKE = textwrap.dedent('''\
     done
 ''')
 
+# Like scan.sh when the launch hangs: Ctrl-C does nothing. The launch is in a session of its own
+# with the session folder on its command line; the driver under it has neither.
+STUCK = textwrap.dedent('''\
+    #!/usr/bin/env bash
+    out=$2
+    trap '' INT TERM
+    mkdir -p "$out"
+    setsid bash -c 'sleep 300 & echo $! > "$1/driver.pid"; wait' launch "$out" &
+    wait
+''')
+
+
+def alive(pid):
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().split(') ')[1][0] != 'Z'
+    except OSError:
+        return False
+
 
 class RigTest(unittest.TestCase):
     def setUp(self):
@@ -95,6 +113,24 @@ class RigTest(unittest.TestCase):
         status = r.status(time.monotonic())
         self.assertEqual(status['msg'], 'Recording stopped')
         self.assertGreater(status['size'], 0)
+
+    def test_a_stop_that_hangs_kills_the_launch_session(self):
+        """Even the driver, whose command line doesn't name the session."""
+        self.fake.write_text(STUCK)
+        self.enterContext(mock.patch.object(rig, 'STOP_TIMEOUT', 0.3))
+        r = self.make()
+        r.press(time.monotonic())
+        driver = r.session / 'driver.pid'
+        end = time.monotonic() + 5
+        while not driver.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        pid = int(driver.read_text())
+        r.stop(time.monotonic())
+        self.run_until(r, 'idle')
+        end = time.monotonic() + 2
+        while alive(pid) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(alive(pid))
 
     def test_holding_the_push_that_started_it_goes_on_recording(self):
         r = self.make()
