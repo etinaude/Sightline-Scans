@@ -5,7 +5,6 @@
 	import { phone } from '#lib/phone.svelte.ts';
 	import type { ColourModeT, ViewHeaderT } from '#lib/types/types.ts';
 	import { NO_FIT_CSS, PALETTE, VIRIDIS_CSS } from '#lib/viewer/colours.ts';
-	import { clock } from '#lib/viewer/route.ts';
 	import { FIT_MAX_M } from '#lib/viewer/shaders.ts';
 	import { MODES, view } from '#lib/view.svelte.ts';
 
@@ -13,7 +12,6 @@
 
 	let fit = $derived(header.fit ?? null);
 	const cm = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)} cm`);
-	let duration = $derived(view.route ? view.route.end - view.route.start : null);
 	// Why a colouring can't be chosen, or false; its tooltip says so only then.
 	const colour = (value: ColourModeT, label: string, why: string | false) => ({
 		value,
@@ -136,7 +134,7 @@
 				Where the scanner went
 			</span>
 			<!-- The phone's timeline, always in sight, says it already. -->
-			{#if !phone.on}<span class="hint">{clock(duration ?? 0)}</span>{/if}
+			{#if !phone.on}<span class="hint">{view.moment(1)}</span>{/if}
 		</label>
 	{/if}
 	<!-- Flying steers with the mouse and keys. -->

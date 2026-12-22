@@ -72,7 +72,7 @@
 
 	// Sets `offline` while none of this layer's tiles has loaded (offline, or the server is down).
 	function tiles(url: string, attribution: string, maxZoom: number) {
-		const layer = L!.tileLayer(url, { attribution, maxZoom, subdomains: 'abc' });
+		const layer = L!.tileLayer(url, { attribution, maxZoom });
 		let loaded = 0;
 		layer.on('tileload', () => {
 			loaded++;
@@ -169,10 +169,7 @@
 		}
 		// Into view at first, and when it moves out of sight.
 		const target = p ?? a;
-		if (!target) {
-			if (first) map.setView([20, 0], 1);
-			return;
-		}
+		if (!target) return;
 		const at = l.latLng(target.lat, target.lon);
 		if (first || !map.getBounds().contains(at)) {
 			if (circle && (first || !p)) fit();
