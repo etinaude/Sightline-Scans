@@ -1,6 +1,6 @@
 // The editor's calls to edit.sh's local server. Every call carries the token the server put
 // in the page. The website has no local server, so it never makes them.
-import type { BuildStateT, MarkerDetailsT, SavedMarkerT } from '#lib/types/types.ts';
+import type { BuildStateT, BuildT, MarkerDetailsT, SavedMarkerT } from '#lib/types/types.ts';
 
 let token: string | undefined;
 
@@ -86,6 +86,10 @@ export async function pollBuild<T extends { state: BuildStateT }>(
 	}
 	return b;
 }
+
+// What a scan's build under way is at, beside its progress: `starting` until it says.
+export const buildText = (b: BuildT | null, starting: string) =>
+	b?.state === 'queued' ? 'Waiting for another scan to finish…' : (b?.log ?? starting);
 
 // Where a scan's markers are (tools.svelte.ts MarkerStoreT): their photos, only shown; or, on the
 // Publish page, kept in the scan's folder as they're changed (info.py), each change answered with

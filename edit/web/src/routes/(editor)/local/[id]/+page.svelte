@@ -5,7 +5,16 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { account } from '#lib/account.svelte.ts';
-	import { api, apiBuffer, apiJson, message, scanPhotos, tokenUrl } from '#lib/api.ts';
+	import {
+		api,
+		apiJson,
+		building,
+		buildText,
+		message,
+		pollBuild,
+		scanPhotos,
+		tokenUrl
+	} from '#lib/api.ts';
 	import { cloud } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Finish from '#lib/components/Finish.svelte';
@@ -20,7 +29,7 @@
 	import ViewControls from '#lib/components/ViewControls.svelte';
 	import { fmtSize } from '#lib/files.ts';
 	import { configured } from '#lib/firebase.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { session, showPoints, showWalls } from '#lib/session.svelte.ts';
 	import {
 		NO_PUBLISHING,
 		openedTab,
@@ -30,10 +39,8 @@
 		type TabT
 	} from '#lib/tabs.ts';
 	import { asMarkers, tools, type MarkerT } from '#lib/tools.svelte.ts';
-	import type { AlertT, BuildT, MeshHeaderT, ScanDetailT, ViewHeaderT } from '#lib/types/types.ts';
+	import type { AlertT, BuildT, ScanDetailT } from '#lib/types/types.ts';
 	import { view } from '#lib/view.svelte.ts';
-
-	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 	let detail = $state.raw<ScanDetailT | null>(null);
 	let build = $state.raw<BuildT | null>(null);
@@ -44,7 +51,7 @@
 	let tab = $state<TabIdT>(tabFromUrl('view', ['view', 'info', 'edit']));
 
 	let id = $derived(page.params.id ?? '');
-	let preparing = $derived(build?.state === 'queued' || build?.state === 'running');
+	let preparing = $derived(building(build?.state));
 	let report = $derived(detail?.report ?? null);
 	let merge = $derived(detail?.kind === 'final' ? (report?.merge ?? null) : report);
 	const sum = (steps: { removed?: number }[] = []) =>
@@ -52,8 +59,8 @@
 	let removed = $derived(sum(report?.trims));
 	let published = $derived(detail ? cloud.fromSource(detail.folder) : undefined);
 	let markers = $derived<MarkerT[]>(asMarkers(detail?.markers_list ?? []));
-	// Editing: signed in, with the scan showing and its edit started on the server.
 	let canEdit = $derived(account.editing && shown === id && detail?.id === id);
+	// Its edit has started on the server.
 	let editing = $derived(canEdit && editFor === id && session.source?.id === id);
 	let tabs = $derived<TabT[]>(
 		account.editing
@@ -121,8 +128,9 @@
 		detail = build = error = null;
 		shown = null;
 		if (editFor) stopEditing();
+		const at = `library/${scanId}`;
 		try {
-			const d = await apiJson<ScanDetailT>(`library/${scanId}`);
+			const d = await apiJson<ScanDetailT>(at);
 			if (!current()) return;
 			detail = d;
 			const scope = `scan:${scanId}`;
@@ -130,26 +138,21 @@
 			tools.setScope(scope, false, markers, scanPhotos(scanId));
 			if (!d.viewable) return;
 			if (!d.ready) {
-				build = await apiJson<BuildT>(`library/${scanId}/prepare`, { method: 'POST' });
-				while (current() && (build.state === 'queued' || build.state === 'running')) {
-					await sleep(400);
-					if (current()) build = await apiJson<BuildT>(`library/${scanId}/build`);
-				}
+				const ended = await pollBuild(
+					await apiJson<BuildT>(`${at}/prepare`, { method: 'POST' }),
+					() => apiJson<BuildT>(`${at}/build`),
+					{ everyMs: 400, going: current, busy: (b) => (build = b) }
+				);
 				if (!current()) return;
-				if (build.state !== 'done') {
-					error = { title: "Couldn't prepare this scan", text: build.error ?? '' };
+				build = ended;
+				if (ended.state !== 'done') {
+					error = { title: "Couldn't prepare this scan", text: ended.error ?? '' };
 					return;
 				}
 			}
-			const header = await apiJson<ViewHeaderT>(`library/${scanId}/view.json`);
-			const points = await apiBuffer(`library/${scanId}/view.bin`);
-			if (!current()) return;
-			view.show(header, points, false);
+			if (!(await showPoints(at, false, current))) return;
 			if (d.walls) {
-				const mesh = await apiJson<MeshHeaderT>(`library/${scanId}/mesh.json`);
-				const buf = await apiBuffer(`library/${scanId}/mesh.bin`);
-				if (!current()) return;
-				view.setMesh(mesh, buf);
+				if (!(await showWalls(at, current))) return;
 				view.setShow('walls');
 			} else {
 				view.clearMesh();
@@ -220,12 +223,7 @@
 >
 	{#if preparing && build}
 		<section>
-			<Progress
-				progress={build.progress ?? 0}
-				message={build.state === 'queued'
-					? 'Waiting for another scan to finish…'
-					: (build.log ?? 'Preparing the view…')}
-			/>
+			<Progress progress={build.progress ?? 0} message={buildText(build, 'Preparing the view…')} />
 			<div class="buttons"><button onclick={cancel}>Cancel</button></div>
 		</section>
 	{/if}

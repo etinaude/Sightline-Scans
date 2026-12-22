@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
-	import { apiJson, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
+	import { apiJson, buildText, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
 	import { cloud, fetchFile } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import MapPage from '#lib/components/MapPage.svelte';
@@ -686,9 +686,7 @@
 			{#if preparing}
 				<Progress
 					progress={publisher.build?.progress ?? 0}
-					message={publisher.build?.state === 'queued'
-						? 'Waiting for another scan to finish…'
-						: (publisher.build?.log ?? 'Starting…')}
+					message={buildText(publisher.build, 'Starting…')}
 				/>
 				<div class="buttons"><button onclick={() => publisher.cancelPrepare()}>Cancel</button></div>
 			{:else if m && (slid ?? m.spacing) === m.spacing}

@@ -16,7 +16,7 @@
 	import ScanEdit from '#lib/components/ScanEdit.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import { fmtSize } from '#lib/files.ts';
+	import { fmtSize, savedText } from '#lib/files.ts';
 	import { configured, fbCode, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { openedTab, tabFromUrl, VISITOR_TABS, type TabIdT, type TabT } from '#lib/tabs.ts';
@@ -149,7 +149,7 @@
 	{#if scan}
 		<!-- The place, unless it's the name already (scans are named by their place). -->
 		<p class="hint">
-			{[scan.cave !== scan.name && scan.cave, scan.savedAt?.replace('T', ' ').slice(0, 16)]
+			{[scan.cave !== scan.name && scan.cave, scan.savedAt && savedText(scan.savedAt)]
 				.filter(Boolean)
 				.join(' · ')}
 		</p>

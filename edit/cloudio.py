@@ -251,7 +251,7 @@ def height_colours(z):
         return np.zeros((0, 3), np.uint8)
     lo, hi = np.percentile(z, [2, 98])
     t = np.clip((z - lo) / max(hi - lo, 1e-9), 0, 1)
-    # Piecewise-linear blue -> cyan -> green -> yellow -> red, as the viewer's (web colours.ts RAMP).
+    # Piecewise-linear blue -> cyan -> green -> yellow -> red: the viewer's too (colours.ts RAMP).
     stops = np.array([[0.19, 0.07, 0.99], [0.07, 0.75, 0.93], [0.25, 0.85, 0.35],
                       [0.98, 0.83, 0.12], [0.85, 0.15, 0.10]])
     x = t * (len(stops) - 1)
