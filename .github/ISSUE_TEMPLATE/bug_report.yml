@@ -22,10 +22,11 @@ body:
       label: Part
       options:
         - Install (install.sh)
-        - Scanning (rig, lidar, FAST-LIO, GLIM)
-        - Record button or display
-        - Editor (merge, finish, publish)
-        - Website (caves.etinaude.dev)
+        - Scan (rig, lidar, recording)
+        - Feedback (record button, display)
+        - Process (GLIM)
+        - Edit (the editor)
+        - Publish (online library, website)
         - Other
     validations:
       required: true
