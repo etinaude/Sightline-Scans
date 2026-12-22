@@ -78,6 +78,9 @@ class RigTest(unittest.TestCase):
                             ('log', lambda *a: None), ('on_sd_card', lambda path: False),
                             ('temperature', lambda: 47.5)):
             self.enterContext(mock.patch.object(rig, name, value))
+        # Fixed, as this computer's own free space moves while the tests compare the minutes left.
+        self.enterContext(mock.patch.object(
+            rig.shutil, 'disk_usage', lambda path: mock.Mock(free=100e9, total=250e9)))
         # The real one waits for everything this computer is writing, past run_until's timeout.
         self.sync = self.enterContext(mock.patch.object(os, 'sync'))
 
