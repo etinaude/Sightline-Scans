@@ -94,6 +94,7 @@ main() {
   export PATH="$HOME/.bun/bin:$PATH"
   local have
   have=$(bun --version 2>/dev/null || echo 0)
+  # The oldest that builds the editor: edit/edit.sh checks for it too.
   if [ "$(printf '1.4.0\n%s\n' "$have" | sort -V | head -n 1)" = 1.4.0 ]; then
     echo "Bun $have"
   else
@@ -144,9 +145,8 @@ main() {
 
   step "Done"
   if $rig; then
-    echo "The rig is ready: press the button to record, and hold it 2 s to stop. The display shows"
-    echo "how it's going."
-    feedback/setup.sh --check
+    echo "Once any \"To do\" above is done, the rig is ready: press the button to record, and hold it"
+    echo "2 s to stop. The display shows how it's going."
     echo
   fi
   cat <<EOF
