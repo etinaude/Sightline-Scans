@@ -19,6 +19,9 @@ import { MapPoints, disposeObject, makeWalls, type WallsT } from './points';
 import { segmentsTo } from './route';
 import { MAX_POINT, MODES, disposeShared, sharedUniforms } from './shaders';
 
+// Colours are used exactly as given. Set before any is made: the viewer's fields already make some.
+THREE.ColorManagement.enabled = false;
+
 export type ProjectionT = '3d' | 'plan' | 'elevation';
 
 // What's under the cursor: where (map coordinates) and which point (null on the walls).
@@ -184,7 +187,6 @@ export class Viewer {
 		private readonly canvas: HTMLCanvasElement,
 		private readonly events: ViewerEventsT = {}
 	) {
-		THREE.ColorManagement.enabled = false; // colours are used exactly as computed
 		this.renderer = new THREE.WebGLRenderer({
 			canvas,
 			antialias: false,
