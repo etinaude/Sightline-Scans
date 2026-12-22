@@ -610,6 +610,7 @@ export class Viewer {
 			this.route.rig.material.dispose();
 			this.overlayMap.clear();
 			this.route = null;
+			this.rigShown = false;
 		}
 		if (segments && segments.ends.length) {
 			const geometry = new LineSegmentsGeometry();
