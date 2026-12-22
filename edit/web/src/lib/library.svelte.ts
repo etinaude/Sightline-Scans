@@ -2,6 +2,7 @@
 // page shows. Kept here rather than in the page, so coming back from a scan finds the list without
 // waiting for the server.
 import { apiJson, message } from '#lib/api.ts';
+import { localTime, savedText } from '#lib/files.ts';
 import { tagWords } from '#lib/info.ts';
 import { EDITOR } from '#lib/mode.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
@@ -131,9 +132,6 @@ export const KIND_LABEL: Record<ScanKindT, string> = {
 
 // When a scan was saved: as its report says (local time), or its folder's modified time.
 export function when(s: ScanT) {
-	if (s.saved) return s.saved.replace('T', ' ').slice(0, 16);
-	if (!s.modified) return '';
-	const d = new Date(s.modified * 1000);
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+	if (s.saved) return savedText(s.saved);
+	return s.modified ? localTime(new Date(s.modified * 1000)) : '';
 }

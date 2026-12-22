@@ -1,6 +1,6 @@
 // Dropped files and folders, and small formatting helpers.
 
-export const EXTENSIONS = ['.pcd', '.ply', '.xyz', '.xyzn', '.xyzrgb', '.pts'];
+export const EXTENSIONS = ['.pcd', '.ply', '.xyz', '.xyzn', '.xyzrgb', '.pts']; // cloudio.py's
 // "PCD, PLY, … or PTS", for messages.
 export const CLOUD_TYPES = EXTENSIONS.map((e) => e.slice(1).toUpperCase())
 	.join(', ')
