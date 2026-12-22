@@ -25,17 +25,17 @@
 	let about = $derived(aboutText(info?.description, notes));
 	let tags = $derived(knownTags(info?.tags));
 	let entrance = $derived(info?.entrance ?? null);
-	let copied = $state(false);
+	let copied = $state(''); // how copying the coordinates went, for a moment
 
 	async function copy() {
 		if (!entrance) return;
 		try {
 			await navigator.clipboard.writeText(fmtCoords(entrance));
-			copied = true;
-			setTimeout(() => (copied = false), 1500);
+			copied = 'Copied';
 		} catch {
-			// No clipboard (an insecure page): the text can still be selected.
+			copied = "Couldn't copy"; // no clipboard (an insecure page), or refused
 		}
+		setTimeout(() => (copied = ''), 1500);
 	}
 </script>
 
@@ -66,7 +66,7 @@
 					{fmtCoords(entrance)}
 				</button>
 				{#if entrance.alt !== null}<span class="alt">{Math.round(entrance.alt)} m</span>{/if}
-				{#if copied}<span class="ok">Copied</span>{/if}
+				{#if copied}<span class:ok={copied === 'Copied'}>{copied}</span>{/if}
 			{/if}
 			<a href={osmLink(entrance, approx ? 13 : 16)} target="_blank" rel="noopener">
 				OpenStreetMap ↗
