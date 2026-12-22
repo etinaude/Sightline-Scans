@@ -103,7 +103,7 @@ export class Viewer {
 	private readonly gizmo = new Gizmo();
 	private readonly edl = new Edl();
 	private readonly trail = new Trail();
-	private readonly listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
+	private readonly listening = new AbortController();
 	private readonly size = new THREE.Vector2(); // drawing buffer
 	private shift = 0; // CSS px the picture is moved by, to centre it beside the panel
 
@@ -175,84 +175,47 @@ export class Viewer {
 
 		this.picker = new Picker(this.renderer, this.scene, this.u, this.planes);
 
-		this.listen(window, 'resize', () => this.resize());
-		this.listen(canvas, 'dblclick', (e) => this.centreOn(e as MouseEvent));
-		this.listen(canvas, 'pointerdown', (e) => {
-			const p = e as PointerEvent;
-			if (p.button === 0 && !this.flying)
-				this.down = { x: p.clientX, y: p.clientY, t: p.timeStamp };
-			if (this.ride) {
-				this.ride.press(p);
-				canvas.setPointerCapture(p.pointerId);
-			}
-			if (p.pointerType === 'touch') this.touchDown(p);
-		});
-		this.listen(canvas, 'pointerup', (e) => {
-			this.touchUp(e as PointerEvent);
-			this.pointerUp(e as PointerEvent);
-			this.ride?.release(e as PointerEvent);
-		});
-		this.listen(canvas, 'pointercancel', (e) => {
-			this.touchUp(e as PointerEvent);
-			this.ride?.release(e as PointerEvent);
-		});
-		this.listen(canvas, 'pointermove', (e) => {
-			const p = e as PointerEvent;
-			this.pointer = { x: p.clientX, y: p.clientY };
-			this.hoverStale = true;
-			this.ride?.dragTo(p);
-			const h = this.hold;
-			if (h && !h.going && h.id === p.pointerId)
-				if (Math.hypot(p.clientX - h.x, p.clientY - h.y) > HOLD_PX) this.hold = null;
-		});
-		this.listen(canvas, 'pointerleave', () => {
-			this.pointer = null;
-			this.events.onHover?.(null);
-		});
-		this.listen(
-			canvas,
-			'wheel',
-			(e) => {
-				const closer = (e as WheelEvent).deltaY < 0;
-				if (this.ride) this.zoomRide(closer);
-				else if (this.flying) this.speed *= closer ? 1.25 : 0.8;
-				else return;
-				e.preventDefault();
-			},
-			{ passive: false }
-		);
-		this.listen(window, 'keydown', (e) => {
-			if (!this.flying) return;
-			this.keys.add((e as KeyboardEvent).code);
-			e.preventDefault(); // Space must not press the focused button, and so on
-		});
-		this.listen(window, 'keyup', (e) => this.keys.delete((e as KeyboardEvent).code));
-		this.listen(window, 'blur', () => this.keys.clear());
-		this.listen(document, 'pointerlockerror', () =>
-			this.events.onError?.(
-				"Couldn't start flying",
-				'Click "Fly through" to start (the browser needs a click).'
-			)
-		);
+		this.listen();
 		this.resize();
 		this.renderer.setAnimationLoop((time) => this.tick(time));
 	}
 
-	private listen(
-		target: EventTarget,
-		type: string,
-		fn: EventListener,
-		options?: AddEventListenerOptions
-	) {
-		target.addEventListener(type, fn, options);
-		this.listeners.push([target, type, fn, options]);
+	private listen() {
+		const { canvas } = this;
+		const { signal } = this.listening;
+		window.addEventListener('resize', () => this.resize(), { signal });
+		canvas.addEventListener('dblclick', (e) => this.centreOn(e), { signal });
+		canvas.addEventListener('pointerdown', (e) => this.pointerDown(e), { signal });
+		canvas.addEventListener('pointermove', (e) => this.pointerMove(e), { signal });
+		canvas.addEventListener('pointerup', (e) => this.pointerUp(e), { signal });
+		canvas.addEventListener('pointercancel', (e) => this.letGo(e), { signal });
+		canvas.addEventListener('pointerleave', () => this.pointerLeave(), { signal });
+		canvas.addEventListener('wheel', (e) => this.wheel(e), { signal, passive: false });
+		window.addEventListener(
+			'keydown',
+			(e) => {
+				if (!this.flying) return;
+				this.keys.add(e.code);
+				e.preventDefault(); // Space must not press the focused button, and so on
+			},
+			{ signal }
+		);
+		window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
+		window.addEventListener('blur', () => this.keys.clear(), { signal });
+		document.addEventListener(
+			'pointerlockerror',
+			() =>
+				this.events.onError?.(
+					"Couldn't start flying",
+					'Click "Fly through" to start (the browser needs a click).'
+				),
+			{ signal }
+		);
 	}
 
 	dispose() {
 		this.renderer.setAnimationLoop(null);
-		for (const [target, type, fn, options] of this.listeners) {
-			target.removeEventListener(type, fn, options);
-		}
+		this.listening.abort();
 		if (this.flying) {
 			this.fly.unlock();
 			this.flyStopped(); // the unlock event comes too late to be heard
@@ -703,7 +666,26 @@ export class Viewer {
 		return hit && { map: this.frame.toMap(hit.world), index: hit.index };
 	}
 
+	private pointerDown(e: PointerEvent) {
+		if (e.button === 0 && !this.flying) this.down = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+		if (this.ride) {
+			this.ride.press(e);
+			this.canvas.setPointerCapture(e.pointerId);
+		}
+		if (e.pointerType === 'touch') this.touchDown(e);
+	}
+
+	private pointerMove(e: PointerEvent) {
+		this.pointer = { x: e.clientX, y: e.clientY };
+		this.hoverStale = true;
+		this.ride?.dragTo(e);
+		const h = this.hold;
+		if (h && !h.going && h.id === e.pointerId)
+			if (Math.hypot(e.clientX - h.x, e.clientY - h.y) > HOLD_PX) this.hold = null;
+	}
+
 	private pointerUp(e: PointerEvent) {
+		this.letGo(e);
 		const d = this.down;
 		this.down = null;
 		if (!d || e.button !== 0 || this.flying) return;
@@ -715,6 +697,19 @@ export class Viewer {
 			return;
 		}
 		this.events.onClick?.(this.pick(e.clientX, e.clientY));
+	}
+
+	private pointerLeave() {
+		this.pointer = null;
+		this.events.onHover?.(null);
+	}
+
+	private wheel(e: WheelEvent) {
+		const closer = e.deltaY < 0;
+		if (this.ride) this.zoomRide(closer);
+		else if (this.flying) this.speed *= closer ? 1.25 : 0.8;
+		else return;
+		e.preventDefault();
 	}
 
 	private onGizmo(e: MouseEvent) {
@@ -742,7 +737,8 @@ export class Viewer {
 				: null;
 	}
 
-	private touchUp(e: PointerEvent) {
+	private letGo(e: PointerEvent) {
+		this.ride?.release(e);
 		this.touches.delete(e.pointerId);
 		if (this.hold?.id === e.pointerId) this.hold = null;
 	}
