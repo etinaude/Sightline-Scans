@@ -51,6 +51,18 @@ export const cloudFile = async (
 	url: await st.getDownloadURL(ref)
 });
 
+// Delete files that nothing points at any more. Not to be waited for: what took their place is
+// online, and one that can't be deleted only takes space until the scan is published again
+// (cloud.svelte.ts removeUnused).
+export async function deleteReplaced(files: readonly (CloudFileT | null | undefined)[]) {
+	try {
+		const { storage, st } = await fileStore();
+		await Promise.all(files.map((f) => f && st.deleteObject(st.ref(storage, f.path))));
+	} catch {
+		// As above.
+	}
+}
+
 // A photo from the local server, sent as it is: it was made small when it was added.
 async function uploadImage(
 	from: string,

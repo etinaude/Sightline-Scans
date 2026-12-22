@@ -6,7 +6,7 @@
 import { firebase, fileStore } from '#lib/firebase.ts';
 import { ready, SANS } from '#lib/fonts.ts';
 import type { CloudScanT } from '#lib/types/types.ts';
-import { cloudFile, IMMUTABLE, uploadFolder } from '#lib/upload.ts';
+import { cloudFile, deleteReplaced, IMMUTABLE, uploadFolder } from '#lib/upload.ts';
 
 const W = 1200;
 const H = 630;
@@ -15,8 +15,16 @@ const MAX_BYTES = 300_000;
 
 type ShareScanT = Pick<CloudScanT, 'id' | 'name' | 'cave' | 'files'>;
 
+const pictureFile = (scan: ShareScanT) => scan.files.cover ?? scan.files.thumb;
+
+// Whether a scan's share.jpg still does after a change to it: it shows the same.
+export const sameShare = (a: ShareScanT, b: ShareScanT) =>
+	a.name === b.name &&
+	(a.cave ?? null) === (b.cave ?? null) &&
+	pictureFile(a)?.path === pictureFile(b)?.path;
+
 async function picture(scan: ShareScanT): Promise<ImageBitmap | null> {
-	const url = (scan.files.cover ?? scan.files.thumb)?.url;
+	const url = pictureFile(scan)?.url;
 	if (!url) return null;
 	try {
 		const res = await fetch(url);
@@ -97,8 +105,7 @@ export async function refreshShare<T extends ShareScanT>(scan: T): Promise<T> {
 		await st.uploadBytes(ref, blob, { contentType: 'image/jpeg', cacheControl: IMMUTABLE });
 		const share = await cloudFile(st, ref, 'share.jpg', blob.size, 'image/jpeg');
 		await fs.updateDoc(fs.doc(db, 'scans', scan.id), { 'files.share': share });
-		const old = scan.files.share?.path;
-		if (old && old !== share.path) await st.deleteObject(st.ref(storage, old)).catch(() => {});
+		void deleteReplaced([scan.files.share]);
 		return { ...scan, files: { ...scan.files, share } };
 	} catch {
 		return scan;

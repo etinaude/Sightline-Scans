@@ -6,7 +6,7 @@
 import { apiJson, message } from '#lib/api.ts';
 import { cloud } from '#lib/cloud.svelte.ts';
 import { smallPhoto } from '#lib/files.ts';
-import { fileStore, firebase } from '#lib/firebase.ts';
+import { firebase } from '#lib/firebase.ts';
 import {
 	aboutText,
 	afterSave,
@@ -19,10 +19,10 @@ import {
 	type ShareT
 } from '#lib/info.ts';
 import { fileKey, findSame, sameInfo } from '#lib/publish.ts';
-import { refreshShare } from '#lib/share.ts';
+import { sameShare } from '#lib/share.ts';
 import { sortTags } from '#lib/tags.ts';
 import type { CloudFileT, CloudScanT, InfoAnswerT, InfoStateT, ScanT } from '#lib/types/types.ts';
-import { uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
+import { deleteReplaced, uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
 
 type PhotoT = { blob: Blob; url: string; name: string };
 
@@ -256,21 +256,18 @@ function onlineMatches(scan: CloudScanT, local: InfoSourceT) {
 
 // Put what's saved here online for a scan published already: its name, cave, notes, `info`, and
 // the photos and files that changed (each new one in an upload folder of its own, so a link never
-// gives a different file; the old ones are then deleted).
-export async function updateOnline(
-	scan: CloudScanT,
-	scanId: string,
-	local: InfoSourceT
-): Promise<CloudScanT> {
+// gives a different file). Done once visitors get it: the link picture, and deleting the old files,
+// go on behind.
+export async function updateOnline(scan: CloudScanT, scanId: string, local: InfoSourceT) {
 	cloud.checkNotPublishing(scan.id);
 	const { db, fs } = await firebase();
 	const info = local.info ?? emptyInfo();
 	const folder = uploadFolder(scan.id);
 	const same = sameInfo(local, scan);
-	const photos: Partial<CloudScanT['files']> = {};
+	const files: Partial<CloudScanT['files']> = {};
 	for (const p of INFO_PHOTOS) {
 		const name = info[p.key];
-		photos[p.online] = name
+		files[p.online] = name
 			? (same.get(p.online) ?? (await uploadPhoto(scanId, p.key, folder, name)))
 			: null;
 	}
@@ -285,20 +282,19 @@ export async function updateOnline(
 		info: toCloud(info),
 		attachments
 	};
+	const reshare = !sameShare(scan, { ...scan, ...changes, files: { ...scan.files, ...files } });
+	// Taken off first: a link shows the scan's picture meanwhile, and should the new one not get
+	// made (no connection, this tab closed), a scan without one is given it later (cloud).
+	if (reshare) files.share = null;
 	await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
 		...changes,
-		...Object.fromEntries(Object.entries(photos).map(([k, f]) => [`files.${k}`, f])),
+		...Object.fromEntries(Object.entries(files).map(([k, f]) => [`files.${k}`, f])),
 		updatedAt: fs.serverTimestamp()
 	});
-	const next = await refreshShare({ ...scan, ...changes, files: { ...scan.files, ...photos } });
-	cloud.put(next);
-	const kept = new Set([...Object.values(photos), ...attachments].map((f) => f?.path));
-	const before = [...INFO_PHOTOS.map((p) => scan.files[p.online]), ...(scan.attachments ?? [])];
-	const gone = before.filter((f): f is CloudFileT => Boolean(f) && !kept.has(f!.path));
-	if (gone.length) {
-		const { storage, st } = await fileStore();
-		// The update is done: a file that can't be deleted only takes space.
-		await Promise.all(gone.map((f) => st.deleteObject(st.ref(storage, f.path)).catch(() => {})));
-	}
-	return next;
+	cloud.put({ ...scan, ...changes, files: { ...scan.files, ...files } });
+	if (reshare) void cloud.makeShare(scan.id);
+	const kept = new Set([...Object.values(files), ...attachments].map((f) => f?.path));
+	const parts = Object.keys(files) as (keyof typeof files)[];
+	const before = [...parts.map((part) => scan.files[part]), ...(scan.attachments ?? [])];
+	void deleteReplaced(before.filter((f) => f && !kept.has(f.path)));
 }

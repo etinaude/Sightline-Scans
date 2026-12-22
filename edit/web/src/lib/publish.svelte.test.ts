@@ -305,7 +305,30 @@ test('putting the Info online sends only what changed, and deletes what it repla
 	await updateOnline(cloud.scans[0], 'local1', { ...detail, cave: 'Ogof', info_files });
 	expect(sent()).toEqual(['Survey.pdf']);
 	expect(doc()).toMatchObject({ cave: 'Ogof', files: { entrance: { path: photo } } });
+	await Bun.sleep(0); // the old file goes behind
 	expect(online.files.has(survey)).toBe(false);
 	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
 	expect(cloud.scans[0].cave).toBe('Ogof');
+});
+
+test('an Info is online before its link picture is made again', async () => {
+	await publisher.publish(detail, form, false);
+	const share = { name: 'share.jpg', path: 'scans/x/1/share.jpg' };
+	Object.assign(doc().files, { share });
+	await cloud.refresh();
+	let letDraw = () => {};
+	const waiting = new Promise<void>((resolve) => (letDraw = resolve));
+	globalThis.document = {
+		createElement: () => ({ getContext: () => ({ fillRect() {} }) }),
+		fonts: { load: () => waiting }
+	} as unknown as Document;
+	try {
+		await updateOnline(cloud.scans[0], 'local1', { ...detail, notes: 'Wet' });
+		expect(doc()).toMatchObject({ notes: 'Wet', files: { share } }); // it shows no notes
+		await updateOnline(cloud.scans[0], 'local1', { ...detail, cave: 'Ogof' });
+		expect(doc()).toMatchObject({ cave: 'Ogof', files: { share: null } });
+	} finally {
+		letDraw();
+		Reflect.deleteProperty(globalThis, 'document');
+	}
 });

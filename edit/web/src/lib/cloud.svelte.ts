@@ -53,6 +53,7 @@ class Cloud {
 	#slugs = $derived(assignSlugs(this.scans.map(sluggable)));
 	#backfilled = new Set<string>(); // the scans #backfill() has seen to
 	#carding = new Set<string>(); // the scans #addCards() is making a card for
+	#sharing: Promise<void> = Promise.resolve(); // done once the link pictures asked for are made
 
 	// Its address on the website: /scans/<this>. The doc's id for a scan published before slugs
 	// that isn't in the list (still loading), which the page still opens.
@@ -151,11 +152,20 @@ class Cloud {
 					// The rules refuse it, say: the worked-out slug still does.
 				}
 			}
-			if (!s.files.share) {
-				const { share } = (await refreshShare(s)).files;
-				if (share) this.#patch(s.id, (o) => ({ files: { ...o.files, share } }));
-			}
+			if (!s.files.share) await this.makeShare(s.id);
 		}
+	}
+
+	// Make a scan's link picture, once those asked for before are made: after two quick changes to a
+	// scan, the last one's stays. One that can't be made is left to a later session's #backfill.
+	makeShare(id: string): Promise<void> {
+		this.#sharing = this.#sharing.then(async () => {
+			const s = this.scans.find((o) => o.id === id);
+			if (!s) return;
+			const { share } = (await refreshShare(s)).files;
+			if (share) this.#patch(id, (o) => ({ files: { ...o.files, share } }));
+		});
+		return this.#sharing;
 	}
 
 	#patch(id: string, change: (s: CloudScanT) => Partial<CloudScanT>) {
