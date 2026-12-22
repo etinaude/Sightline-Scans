@@ -300,13 +300,27 @@ class ReasonsTest(unittest.TestCase):
 
 
 class GpioTest(unittest.TestCase):
-    def test_parse(self):
-        self.assertEqual(rig.parse_gpio('gpiochip4:5'), ('/dev/gpiochip4', 5, None))
-        self.assertEqual(rig.parse_gpio('4:5'), ('/dev/gpiochip4', 5, None))
-        self.assertEqual(rig.parse_gpio('/dev/gpiochip2:17'), ('/dev/gpiochip2', 17, None))
-        self.assertEqual(rig.parse_gpio('GPIO4_A5'), (None, None, ('gpio4', 5)))
-        self.assertEqual(rig.parse_gpio('gpio1_d7'), (None, None, ('gpio1', 31)))
-        self.assertEqual(rig.parse_gpio('PIN_7'), (None, None, None))
+    def test_finds_the_line(self):
+        """Reads the button on the line a spec names; a pressed button pulls it to 0."""
+        def line(value):
+            return mock.Mock(**{'get_value.return_value': value})
+        named, by_number, by_offset = line(0), line(1), line(0)
+        chips = {'gpio4': {5: by_number}, 'gpiochip2': {17: by_offset}}
+        gpiod = mock.Mock(
+            find_line=lambda name: named if name == 'BUTTON' else None,
+            Chip=lambda chip: mock.Mock(get_line=lambda offset: chips[chip][offset]))
+        with mock.patch.dict(sys.modules, gpiod=gpiod):
+            for spec, found, pressed in (('BUTTON', named, True), ('GPIO4_A5', by_number, False),
+                                         ('gpiochip2:17', by_offset, True)):
+                with self.subTest(spec=spec):
+                    self.assertEqual(rig.gpio_reader(spec)(), pressed)
+                    found.request.assert_called_once()
+            with self.assertRaises(LookupError):
+                rig.gpio_reader('PIN_7')
+
+    def test_rockchip_line(self):
+        self.assertEqual(rig.rockchip_line('gpio1_d7'), ('gpio1', 31))
+        self.assertIsNone(rig.rockchip_line('GPIO17'))
 
 
 class ButtonTest(unittest.TestCase):

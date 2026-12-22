@@ -193,66 +193,30 @@ class NoButton:
         return None
 
 
+def rockchip_line(name):
+    """(chip label, line number) of a Rockchip pin name: GPIO4_A5 is line 0*8+5 of the chip labelled
+    gpio4. None for any other name."""
+    m = re.fullmatch(r'GPIO(\d)_([A-D])([0-7])', name, re.I)
+    return m and (f'gpio{m[1]}', 'ABCD'.index(m[2].upper()) * 8 + int(m[3]))
+
+
 def gpio_reader(spec):
     """A function that reads the button on GPIO line `spec`: True while it's pressed.
 
-    spec is a line name (GPIO4_A5, as FriendlyElec labels the NanoPi's header) or CHIP:OFFSET
-    (gpiochip4:5). The button joins the pin to ground; the pin's pull-up holds it high otherwise.
-    A Rockchip name the kernel hasn't labelled is found by number: GPIO4_A5 is line 0*8+5 of the
-    chip labelled gpio4.
+    spec is a line name (GPIO4_A5, as FriendlyElec labels the NanoPi's header, found by number if
+    the kernel hasn't labelled it) or CHIP:OFFSET (gpiochip4:5). The button joins the pin to ground;
+    the pin's pull-up holds it high otherwise.
     """
-    import gpiod  # python3-libgpiod: version 1 on Ubuntu 24.04, 2 on newer systems
+    import gpiod  # python3-libgpiod, version 1 on Ubuntu 24.04
 
-    chip, offset, rockchip = parse_gpio(spec)
-    if hasattr(gpiod, 'request_lines'):
-        return _gpio_reader_v2(gpiod, spec, chip, offset, rockchip)
-    return _gpio_reader_v1(gpiod, spec, chip, offset, rockchip)
-
-
-def parse_gpio(spec):
-    """(chip, offset, rockchip): the chip's path and the line's offset if spec is CHIP:OFFSET,
-    else None, None; and the chip label and offset a Rockchip name stands for, else None."""
-    chip = offset = rockchip = None
     if ':' in spec:
         chip, offset = spec.rsplit(':', 1)
-        chip, offset = (f'/dev/gpiochip{chip}' if chip.isdigit() else chip), int(offset)
-        if not chip.startswith('/'):
-            chip = f'/dev/{chip}'
-    name = re.fullmatch(r'GPIO(\d)_([A-D])([0-7])', spec, re.I)
-    if name:
-        rockchip = f'gpio{name[1]}', 'ABCD'.index(name[2].upper()) * 8 + int(name[3])
-    return chip, offset, rockchip
-
-
-def _gpio_reader_v2(gpiod, spec, chip, offset, rockchip):
-    from gpiod.line import Bias, Direction, Value
-    chips = sorted(glob('/dev/gpiochip*'), key=lambda p: int(re.sub(r'\D', '', p) or 0))
-    for path in chips if chip is None else ():
-        try:
-            with gpiod.Chip(path) as c:
-                try:
-                    chip, offset = path, c.line_offset_from_id(spec)
-                    break
-                except (OSError, ValueError):  # not on this chip
-                    pass
-                if rockchip and c.get_info().label == rockchip[0]:
-                    chip, offset = path, rockchip[1]
-        except OSError as e:
-            log(f'Skipping {path}: {e}')
-    if chip is None or offset is None:
-        raise LookupError(f'no GPIO line {spec} (gpioinfo lists them)')
-    request = gpiod.request_lines(chip, consumer='cave-rig', config={
-        offset: gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP)})
-    return lambda: request.get_value(offset) == Value.INACTIVE
-
-
-def _gpio_reader_v1(gpiod, spec, chip, offset, rockchip):
-    if chip is not None:
-        line = gpiod.Chip(chip, gpiod.Chip.OPEN_BY_PATH).get_line(offset)
+        line = gpiod.Chip(chip).get_line(int(offset))
     else:
         line = gpiod.find_line(spec)
-        if line is None and rockchip:
-            line = gpiod.Chip(rockchip[0], gpiod.Chip.OPEN_BY_LABEL).get_line(rockchip[1])
+        if line is None and (rockchip := rockchip_line(spec)):
+            chip, offset = rockchip
+            line = gpiod.Chip(chip).get_line(offset)
         if line is None:
             raise LookupError(f'no GPIO line {spec} (gpioinfo lists them)')
     line.request(consumer='cave-rig', type=gpiod.LINE_REQ_DIR_IN,
