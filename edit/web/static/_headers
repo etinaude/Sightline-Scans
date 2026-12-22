@@ -1,6 +1,6 @@
 # Cloudflare Pages' response headers for the website (copied into build/ as is).
 #
-# Don't let browsers keep /_app/immutable/ for good, though its hashed files never change: Pages
+# Don't let browsers keep /app/immutable/ for good, though its hashed files never change: Pages
 # answers a file it doesn't have (one of a deploy still going out) with the app's page and a 200, and
 # Cloudflare would then give everyone that page as the file for as long. Returning visitors have the
 # files from the service worker anyway.

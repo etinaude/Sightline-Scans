@@ -18,13 +18,28 @@ const APP = [SHELL, ...[...immutable, ...assets].map((f) => here(f.path))].filte
 );
 const appFiles = new Set(APP);
 
+// While a deploy is going out, Cloudflare answers a file it doesn't have yet with the app's page and
+// a 200. Kept as a script, that would break the app until the next deploy, so keep nothing then: the
+// browser installs this worker again on the next visit.
+async function keepApp(cache: Cache) {
+	const files = await Promise.all(
+		APP.map(async (path) => {
+			const res = await fetch(path);
+			const page = res.headers.get('content-type')?.startsWith('text/html') ?? false;
+			if (!res.ok || page !== (path === SHELL)) throw new Error(`Couldn't get ${path}`);
+			return [path, res] as const;
+		})
+	);
+	await Promise.all(files.map(([path, res]) => cache.put(path, res)));
+}
+
 sw.addEventListener('install', (event) => {
 	// Takes over straight away, rather than once every tab of the old version has closed, so a
 	// deploy reaches the next page load.
 	event.waitUntil(
 		caches
 			.open(CACHE)
-			.then((cache) => cache.addAll(APP))
+			.then(keepApp)
 			.then(() => sw.skipWaiting())
 	);
 });

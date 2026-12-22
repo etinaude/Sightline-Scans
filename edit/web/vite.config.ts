@@ -19,6 +19,9 @@ export default defineConfig(({ mode }) => {
 			sveltekit({
 				preprocess: vitePreprocess(),
 				adapter: adapter({ pages: out, assets: out, fallback: 'index.html' }),
+				// Not the default _app for the website: Cloudflare keeps pages it once answered under those
+				// names, for a year (static/_headers). The editor's server knows _app.
+				appDir: editor ? '_app' : 'app',
 				// Only the website works offline (src/service-worker/index.ts). The editor is the local
 				// server's, rebuilt under it as the code changes, so a cached copy would only be stale.
 				serviceWorker: { register: !editor }
