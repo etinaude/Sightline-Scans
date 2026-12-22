@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import signal
 import sys
 import tempfile
 import textwrap
@@ -16,13 +17,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rig  # noqa: E402
 
 # Like scan.sh: writes the bag until Ctrl-C, then closes it. FAIL=msg prints that and exits 1
-# before recording; DIE=n stops by itself after n writes.
+# before recording; DIE=n stops by itself after n writes; NODATA=1 never writes.
 FAKE = textwrap.dedent('''\
     #!/usr/bin/env bash
     out=$2
     if [ -n "${FAIL:-}" ]; then echo "$FAIL" >&2; exit 1; fi
     trap 'echo "Bag: $out/bag" >&2; touch "$out/bag/metadata.yaml"; exit 0' INT
     mkdir -p "$out/bag"
+    if [ -n "${NODATA:-}" ]; then while :; do sleep 0.05; done; fi
     for i in $(seq 1000); do
       head -c 262144 /dev/zero >> "$out/bag/bag_0.mcap"
       if [ "$i" = "${DIE:-0}" ]; then exit 3; fi
@@ -61,10 +63,10 @@ class RigTest(unittest.TestCase):
             self.enterContext(mock.patch.object(rig, name, value))
 
     def make(self, **env):
-        os.environ.update(env)
-        for key in env:
-            self.addCleanup(os.environ.pop, key, None)
-        return rig.Rig(self.maps, command=lambda s: [str(self.fake), '-o', str(s)], iface='nonexistent0')
+        """A Rig recording with the fake scan.sh, which sees env."""
+        self.enterContext(mock.patch.dict(os.environ, env))
+        return rig.Rig(self.maps, command=lambda s: [str(self.fake), '-o', str(s)],
+                       iface='nonexistent0')
 
     def run_until(self, r, state, timeout=10):
         end = time.monotonic() + timeout
@@ -131,6 +133,22 @@ class RigTest(unittest.TestCase):
         while alive(pid) and time.monotonic() < end:
             time.sleep(0.02)
         self.assertFalse(alive(pid))
+
+    def test_no_data_in_time_gives_up(self):
+        self.enterContext(mock.patch.object(rig, 'START_TIMEOUT', 0.3))
+        r = self.make(NODATA='1')
+        r.press(time.monotonic())
+        self.run_until(r, 'error')
+        self.assertEqual(r.status(time.monotonic())['msg'], 'No LiDAR data')
+
+    def test_a_full_ssd_stops_the_recording(self):
+        r = self.make()
+        r.press(time.monotonic())
+        self.run_until(r, 'rec')
+        with mock.patch.object(rig, 'MIN_FREE', 1e18):
+            self.run_until(r, 'error')
+        self.assertEqual(r.msg, 'SSD full')
+        self.assertTrue((r.session / 'bag' / 'metadata.yaml').exists())  # closed, not killed
 
     def test_holding_the_push_that_started_it_goes_on_recording(self):
         r = self.make()
@@ -202,7 +220,8 @@ class ReasonsTest(unittest.TestCase):
                 self.assertIn(needle, scripts)
 
     def test_newest_reason_wins(self):
-        lines = ['No Ethernet link on eno2', 'retrying', "The bag wasn't closed: Process repairs it."]
+        lines = ['No Ethernet link on eno2', 'retrying',
+                 "The bag wasn't closed: Process repairs it."]
         self.assertEqual(rig.reason(lines, 'fallback'), 'Bag not closed')
         self.assertEqual(rig.reason(['nothing known'], 'fallback'), 'fallback')
 
@@ -233,10 +252,50 @@ class LinkTest(unittest.TestCase):
             rig.Link('-', 115200).send({'v': 1, 'state': 'idle'})
         self.assertEqual(out.getvalue(), '{"v":1,"state":"idle"}\n')
 
+
+class MainTest(unittest.TestCase):
     def test_command(self):
         self.assertEqual(rig.scan_command('/m/s')[1:], ['-o', '/m/s'])
         self.assertEqual(rig.scan_command('/m/s', '192.168.1.123')[1:],
                          ['192.168.1.123', '-o', '/m/s'])
+
+    def test_stopping_the_service_closes_the_bag_then_says_off(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fake = root / 'scan.sh'
+        fake.write_text(FAKE)
+        fake.chmod(0o755)
+        maps = root / 'maps'
+
+        class Button:  # pressed once; then SIGTERM, as systemd stops the service, once it records
+            pressed = signalled = False
+
+            def poll(self, now):
+                if not self.pressed:
+                    self.pressed = True
+                    return 'press'
+                if not self.signalled and any(maps.glob('*/bag/*.mcap')):
+                    self.signalled = True
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return None
+
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        logs = []
+        for name, value in (('SCAN', fake), ('log', lambda *a: logs.append(' '.join(map(str, a)))),
+                            ('on_sd_card', lambda path: False), ('stay_awake', lambda: None),
+                            ('make_button', lambda spec: Button()), ('lidar_port', lambda: 'enx9')):
+            self.enterContext(mock.patch.object(rig, name, value))
+        # Empty, as a new settings file has it: find the lidar's port.
+        self.enterContext(mock.patch.dict(os.environ, {'LIVOX_IFACE': '', 'RIG_LIDAR_IP': ''}))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(rig.main(['--maps', str(maps), '--serial', '-']), 0)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(lines[-1], {'v': 1, 'state': 'off'})
+        self.assertIn('stopping', [line['state'] for line in lines])
+        [session] = maps.glob('livox_*')
+        self.assertTrue((session / 'bag' / 'metadata.yaml').exists())
+        self.assertIn('lidar on enx9', logs[0])
 
 
 if __name__ == '__main__':

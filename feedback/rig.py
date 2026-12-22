@@ -319,6 +319,7 @@ class Recorder:
             line = line.rstrip()
             self.lines.append(line)
             log(f'  | {line}')
+        self.proc.stdout.close()
 
     def signal(self, sig):
         try:
@@ -612,6 +613,7 @@ def main(argv=None):
         if quit_.is_set() and quitting_at is None:
             quitting_at = now
             rig.stop(now)  # systemd waits (TimeoutStopSec) while it saves
+            next_send = 0
         if quitting_at is not None and rig.recorder is None and rig.syncing is None:
             break
         event = button.poll(now)
