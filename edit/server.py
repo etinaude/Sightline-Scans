@@ -973,9 +973,10 @@ def _text(value, most):
 
 
 def _safe_name(label):
-    """A file name for an upload: the label's last part, with only safe characters."""
+    """A file name for an upload: the label's last part, with only safe characters, and short
+    enough for any disk."""
     name = re.sub(r'[^A-Za-z0-9._-]', '_', label.replace('\\', '/').rsplit('/', 1)[-1])
-    return name.lstrip('.') or 'scan'
+    return name.lstrip('.')[-200:] or 'scan'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1394,8 +1395,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _upload(self, job, fid):
         length = self._length()
-        label = unquote(self.headers.get('X-Label', '')).strip()[:300] or 'scan'
+        label = unquote(self.headers.get('X-Label', '')).strip() or 'scan'
         name = _safe_name(label)
+        label = label[:300]
         ext = os.path.splitext(name)[1].lower()
         if ext not in cloudio.EXTENSIONS:
             raise HttpError(415, f"{label}: can't read {ext or 'files without an extension'}; "

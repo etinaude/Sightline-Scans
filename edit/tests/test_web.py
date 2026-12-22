@@ -140,6 +140,15 @@ def test_an_upload_that_fails_leaves_nothing(site, monkeypatch):
     assert app.job(job).files == {} and os.listdir(os.path.join(app.job(job).dir, 'inputs')) == []
 
 
+def test_a_long_file_name_is_taken(site):
+    """Longer than a disk's 255 bytes, once .path.csv is added."""
+    app, _ = site
+    job = send(app, 'jobs', 'POST')[1]['id']
+    label = 'trip/' * 60 + 'x' * 250 + '.pcd'
+    assert send(app, f'jobs/{job}/files/f1', 'PUT', b'pcd', label)[0] == 200
+    assert send(app, f'jobs/{job}/files/f1/path', 'PUT', b'time,x,y,z\n')[0] == 200
+
+
 def test_files_wait_for_the_step_running(site):
     """Named by the step running, not always the merge."""
     app, _ = site
