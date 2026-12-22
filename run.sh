@@ -11,9 +11,8 @@
 # edit/edit.sh; each has --help).
 set -eo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
-scripts=$root/scripts
-source "$scripts/log.sh"
-source "$scripts/machine.sh"
+source "$root/scripts/log.sh"
+source "$root/scripts/machine.sh"
 cave_config_load
 maps=${RIG_MAPS:-$HOME/cave_maps}
 
@@ -154,40 +153,47 @@ pick_folders() {
   fi
 }
 
+# Asks which sessions to process, and puts their folders in `chosen`, in the order scanned.
+choose_sessions() {
+  local list=() s i n=0 marks answer
+  mapfile -t list < <(sessions)
+  log_step "Process: which sessions?"
+  for s in "${list[@]:0:15}"; do
+    n=$((n + 1))
+    if processed "$s"; then
+      marks="${C_GREEN}processed${C_RESET}"
+    else
+      marks="${C_YELLOW}not processed${C_RESET}"
+    fi
+    printf '  %s%2d%s  %-28s %6s  %s\n' "$C_BOLD$C_CYAN" "$n" "$C_RESET" "$(basename "$s")" \
+      "$(du -sh "$s/bag" 2>/dev/null | cut -f 1)" "$marks" >&2
+  done
+  [ $n -gt 0 ] || log_warn "No sessions in $maps yet."
+  printf '  %s b%s  browse for folders\n' "$C_BOLD$C_CYAN" "$C_RESET" >&2
+  printf '  %s q%s  quit\n' "$C_BOLD$C_CYAN" "$C_RESET" >&2
+  printf '\n%sNumbers, in the order scanned (several are joined into one map) [1]: %s' \
+    "$C_BOLD" "$C_RESET" >&2
+  read -r answer </dev/tty || exit 0
+  case ${answer:=1} in
+    q) exit 0 ;;
+    b)
+      mapfile -t chosen < <(pick_folders)
+      [ -n "${chosen[0]:-}" ] || die "Nothing chosen."
+      ;;
+    *)
+      for i in $answer; do
+        [[ $i =~ ^[1-9][0-9]*$ ]] && [ "$i" -le $n ] || die "No session $i."
+        chosen+=("${list[i - 1]}")
+      done
+      ;;
+  esac
+}
+
 cmd_process() {
   needs_install
   if [ $# -eq 0 ]; then
-    local list=() s i n=0 marks answer
-    mapfile -t list < <(sessions)
-    log_step "Process: which sessions?"
-    for s in "${list[@]:0:15}"; do
-      n=$((n + 1))
-      if processed "$s"; then
-        marks="${C_GREEN}processed${C_RESET}"
-      else
-        marks="${C_YELLOW}not processed${C_RESET}"
-      fi
-      printf '  %s%2d%s  %-28s %6s  %s\n' "$C_BOLD$C_CYAN" "$n" "$C_RESET" "$(basename "$s")" \
-        "$(du -sh "$s/bag" 2>/dev/null | cut -f 1)" "$marks" >&2
-    done
-    [ $n -gt 0 ] || log_warn "No sessions in $maps yet."
-    printf '  %s b%s  browse for folders\n' "$C_BOLD$C_CYAN" "$C_RESET" >&2
-    printf '  %s q%s  quit\n' "$C_BOLD$C_CYAN" "$C_RESET" >&2
-    printf '\n%sNumbers, in the order scanned (several are joined into one map) [1]: %s' \
-      "$C_BOLD" "$C_RESET" >&2
-    read -r answer </dev/tty || exit 0
-    answer=${answer:-1}
-    [ "$answer" != q ] || exit 0
     local chosen=()
-    if [ "$answer" = b ]; then
-      mapfile -t chosen < <(pick_folders)
-      [ ${#chosen[@]} -gt 0 ] && [ -n "${chosen[0]}" ] || die "Nothing chosen."
-    else
-      for i in $answer; do
-        [[ $i =~ ^[0-9]+$ ]] && [ "$i" -ge 1 ] && [ "$i" -le $n ] || die "No session $i."
-        chosen+=("${list[i - 1]}")
-      done
-    fi
+    choose_sessions
     set -- "${chosen[@]}"
   fi
   log_info "Processing: $(printf '%s ' "${@##*/}")"
