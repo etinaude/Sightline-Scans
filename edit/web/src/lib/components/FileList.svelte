@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The files to merge: drop them, and drag to reorder (the first sets the merged map's frame).
-	import { EXTENSIONS, fmtSize, withPaths } from '#lib/files.ts';
+	import { CLOUD_TYPES, EXTENSIONS, fmtSize, takeFiles, withPaths } from '#lib/files.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	const TYPE = 'text/x-scan-id';
@@ -12,13 +12,6 @@
 	let usable = $derived(session.files.filter((f) => f.status !== 'error').length);
 
 	const ours = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(TYPE);
-
-	function pick() {
-		session.addFiles(
-			withPaths([...(picker.files ?? [])].map((file) => ({ file, label: file.name })))
-		);
-		picker.value = '';
-	}
 
 	function dragOver(e: DragEvent & { currentTarget: HTMLElement }, id: string) {
 		if (!ours(e)) return;
@@ -52,7 +45,7 @@
 	}}
 >
 	<strong>Drop scan files or session folders</strong>
-	<span>PCD, PLY, XYZ or PTS, or click to choose files</span>
+	<span>{CLOUD_TYPES}, or click to choose files</span>
 </div>
 <input
 	bind:this={picker}
@@ -60,7 +53,10 @@
 	multiple
 	accept={[...EXTENSIONS, '.csv'].join(',')}
 	hidden
-	onchange={pick}
+	onchange={(e) =>
+		session.addFiles(
+			withPaths(takeFiles(e.currentTarget).map((file) => ({ file, label: file.name })))
+		)}
 />
 
 <ol>
