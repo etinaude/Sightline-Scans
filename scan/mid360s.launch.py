@@ -76,6 +76,9 @@ def _launch(context):
             cmd=['ros2', 'bag', 'record', '-s', 'mcap', '-o', os.path.join(out_dir, 'bag'),
                  '--topics', '/livox/lidar', '/livox/imu'],
             output='screen',
+            # Closing the bag writes the cache out first, and a stalled disk can take longer over it
+            # than launch's 10 s before SIGKILL. rig.py's STOP_TIMEOUT is a little longer than this.
+            sigterm_timeout='30',
             on_exit=Shutdown(),
         ))
     return actions
