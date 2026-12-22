@@ -4,6 +4,7 @@
 // folder (info.json, the photos and attachments/, written by server.py); publishing puts it in the
 // scan's document (name, cave, notes, `info`, the photos as files.entrance and files.cover, and the
 // files as `attachments`). This module is shared by the editor and the website.
+import { cleanName, extOf, unreserved } from '#lib/files.ts';
 import type { CloudScanT, ScanDetailT } from '#lib/types/types.ts';
 
 export type TagGroupT =
@@ -472,10 +473,7 @@ const NAME_MAX = 120;
 // path or reserved characters, not hidden, no dots or spaces at the end, at most 120 characters
 // (the end cut from the name, keeping its extension).
 export function fileName(name: string): string {
-	let s = name
-		.normalize('NFC')
-		.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
-		.replace(/^[. ]+|[. ]+$/g, '');
+	let s = cleanName(name);
 	const chars = [...s];
 	if (chars.length > NAME_MAX) {
 		const dot = s.lastIndexOf('.');
@@ -483,7 +481,8 @@ export function fileName(name: string): string {
 		s = [...chars.slice(0, NAME_MAX - ext.length), ...ext].join('').replace(/[. ]+$/, '');
 	}
 	if (!s) return 'file';
-	return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s) ? `_${s}`.slice(0, NAME_MAX) : s;
+	const safe = unreserved(s);
+	return safe === s ? s : safe.slice(0, NAME_MAX);
 }
 
 // The name, or "name (2).ext" and so on when one of `taken` has it already (ignoring case, as
@@ -528,8 +527,7 @@ const TYPES: Record<string, string> = {
 };
 
 // What a file is, for Storage (the rest is just bytes): it's always downloaded, never shown.
-export const typeOf = (name: string) =>
-	TYPES[(name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase()] ?? 'application/octet-stream';
+export const typeOf = (name: string) => TYPES[extOf(name)] ?? 'application/octet-stream';
 
 // About a kilometre: 0.01° is 1.1 km north to south, and less east to west away from the equator.
 export const roughly = (e: EntranceT): EntranceT => ({

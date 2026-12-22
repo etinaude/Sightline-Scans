@@ -2,23 +2,15 @@
 // server of its own): the points (LAZ), the walls (PLY), the markers (with their photos, in
 // photos/), its details (JSON), the picture, its Info, entrance photo and the files added to its
 // Info (in files/) and its raw recordings (in raw/) when it has them, and a short README saying
-// what each file is and how to open it. client-zip streams it: each file is fetched only when the zip gets to it, and stored as it
-// is (LAZ, WebP and JPEG are compressed already). Chrome and Edge write it straight into the file
-// picked; other browsers build it in memory, then download that.
+// what each file is and how to open it. client-zip streams it: each file is fetched only when the
+// zip gets to it, and stored as it is (LAZ, WebP and JPEG are compressed already). Chrome and Edge
+// write it straight into the file picked; other browsers build it in memory, then download that.
 import { makeZip, predictLength } from 'client-zip';
-import { extOf, fmtDuration } from '#lib/files.ts';
+import { cleanName, extOf, fmtDuration, localTime, savedText, unreserved } from '#lib/files.ts';
+import type { CloudInfoT } from '#lib/info.ts';
 import { counted, gunzip } from '#lib/streams.ts';
 import type { CloudFileT, CloudScanT, MeshHeaderT } from '#lib/types/types.ts';
 import { meshBytes, readMesh } from '#lib/viewer/bins.ts';
-
-// The scan's Info (description, tags, the entrance in WGS84 degrees and metres). Older scans have
-// none, and every part is optional.
-export type InfoT = {
-	description?: string;
-	tags?: string[];
-	entrance?: { lat: number; lon: number; alt: number | null };
-	entranceApprox?: boolean; // the entrance was rounded to about 1 km to publish it
-};
 
 // One file in the zip: made here (data), fetched as it is (url), or the walls, fetched in the
 // viewer's format and turned into PLY (url and walls).
@@ -61,21 +53,13 @@ const encode = (s: string) => new TextEncoder().encode(s);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
-// A name every system can save a file under: no path or reserved characters, no dots or spaces
-// at the ends, at most 80 characters.
+// A scan's name as every system can save a file under, at most 80 characters.
 export function safeName(name: string): string {
-	const s = [
-		...name
-			.normalize('NFC')
-			.replace(/\s+/g, ' ')
-			.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
-			.replace(/^[. ]+|[. ]+$/g, '')
-	]
+	const s = [...cleanName(name.replace(/\s+/g, ' '))]
 		.slice(0, 80)
 		.join('')
 		.replace(/[. ]+$/, '');
-	if (!s) return 'scan';
-	return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s) ? `_${s}` : s;
+	return s ? unreserved(s) : 'scan';
 }
 
 // A file in the document, if it really is one.
@@ -87,11 +71,11 @@ function fileOf(v: unknown): CloudFileT | null {
 }
 
 // The scan's Info, keeping only the parts that are there and of the right kind.
-export function infoOf(scan: CloudScanT): InfoT | null {
-	const raw = (scan as { info?: unknown }).info;
+export function infoOf(scan: CloudScanT): Partial<CloudInfoT> | null {
+	const raw: unknown = scan.info;
 	if (!raw || typeof raw !== 'object') return null;
 	const r = raw as Record<string, unknown>;
-	const out: InfoT = {};
+	const out: Partial<CloudInfoT> = {};
 	if (typeof r.description === 'string' && r.description.trim()) out.description = r.description;
 	if (Array.isArray(r.tags)) {
 		const tags = r.tags.filter((t): t is string => typeof t === 'string' && t.trim() !== '');
@@ -116,7 +100,7 @@ function filesOf(list: unknown, fallback: string): CloudFileT[] {
 // The files added to its Info, each once.
 function attachmentsOf(scan: CloudScanT): CloudFileT[] {
 	const seen = new Set<string>();
-	return filesOf((scan as { attachments?: unknown }).attachments, 'file').filter(
+	return filesOf(scan.attachments, 'file').filter(
 		(f) => !seen.has(f.name.toLowerCase()) && Boolean(seen.add(f.name.toLowerCase()))
 	);
 }
@@ -127,7 +111,7 @@ const photosOf = (m: CloudScanT['markers'][number]) => filesOf(m.photos, 'photo'
 // Its raw recordings that really are, each in a folder of its own named after its session, its
 // files under names with no folder in them.
 export function recordingsOf(scan: CloudScanT): ZipRecordingT[] {
-	const list = (scan as { recordings?: unknown }).recordings;
+	const list: unknown = scan.recordings;
 	if (!Array.isArray(list)) return [];
 	const seen = new Set<string>();
 	return list.flatMap((v) => {
@@ -162,11 +146,7 @@ function wallsOf(scan: CloudScanT): { file: CloudFileT; header: MeshHeaderT } | 
 
 // The details a reader of the zip wants, as plain JSON.
 export function scanJson(scan: CloudScanT, link: string | null, names: NamesT) {
-	const doc = scan as unknown as Record<string, unknown>;
-	// How the small copy was thinned: a percentage, or (newer scans) a point spacing.
-	const small = Object.fromEntries(
-		['percent', 'spacing'].filter((k) => isNum(doc[k])).map((k) => [k, doc[k]])
-	);
+	const { percent, spacing } = scan;
 	const v = scan.view;
 	const mm = (x: number) => Math.round(x * 1000) / 1000;
 	const corner = (d: number[]) => d.map((x, i) => mm(v.centre[i] + x));
@@ -178,7 +158,9 @@ export function scanJson(scan: CloudScanT, link: string | null, names: NamesT) {
 		labels: scan.labels,
 		points: scan.points,
 		smallPoints: scan.smallPoints,
-		...small,
+		// How the small copy was thinned: a percentage, or (newer scans) a point spacing.
+		...(isNum(percent) && { percent }),
+		...(isNum(spacing) && { spacing }),
 		levelled: scan.levelled,
 		bounds: v?.centre && v.min && v.max ? { min: corner(v.min), max: corner(v.max) } : null,
 		merge: scan.merge,
@@ -299,17 +281,15 @@ export function readme(
 		out.push(...text.slice(1).map((t) => pad + t));
 	};
 	const type = (name: string) => extOf(name).slice(1).toUpperCase();
-	const day = (d: Date) =>
-		`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 	const info = names.info ? infoOf(scan) : null;
 
 	out.push(scan.name);
-	const saved = scan.savedAt ? `saved ${scan.savedAt.replace('T', ' ').slice(0, 16)}` : null;
+	const saved = scan.savedAt ? `saved ${savedText(scan.savedAt)}` : null;
 	// The place, unless it's the name already (scans are named by their place).
 	const sub = [scan.cave !== scan.name && scan.cave, saved].filter(Boolean).join(' · ');
 	if (sub) out.push(sub);
 	if (link) out.push(link);
-	out.push('', `Downloaded ${day(now)}. Units are metres.`, '', 'FILES');
+	out.push('', `Downloaded ${localTime(now).slice(0, 10)}. Units are metres.`, '', 'FILES');
 	if (names.raw)
 		row(names.raw, `Every point: ${scan.points.toLocaleString('en')} points, ${type(names.raw)}.`);
 	// (A scan of fewer than 150,000 points keeps them all in the small copy, to 1 mm.)
@@ -421,7 +401,7 @@ export function readme(
 	if (names.recordings && recs.length) {
 		const when = (r: ZipRecordingT) =>
 			[
-				r.start && `started ${r.start.toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+				r.start && `started ${savedText(r.start.toISOString())} UTC`,
 				r.duration_s !== null && fmtDuration(r.duration_s)
 			]
 				.filter(Boolean)
@@ -448,7 +428,7 @@ export function zipPlan(scan: CloudScanT, link: string | null, now = new Date())
 	const raw = fileOf(scan.files.raw);
 	const small = fileOf(scan.files.small);
 	const thumb = fileOf(scan.files.thumb);
-	const entrance = fileOf((scan.files as Record<string, unknown>).entrance);
+	const entrance = fileOf(scan.files.entrance);
 	const walls = wallsOf(scan);
 	const info = infoOf(scan);
 	const added = attachmentsOf(scan);

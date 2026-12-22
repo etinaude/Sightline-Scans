@@ -9,6 +9,18 @@ export const CLOUD_TYPES = EXTENSIONS.map((e) => e.slice(1).toUpperCase())
 export const extOf = (name: string) => (name.match(/\.[^./]+$/) || [''])[0].toLowerCase();
 export const isCloud = (name: string) => EXTENSIONS.includes(extOf(name));
 
+// A name without what some system can't save a file under: path and reserved characters, and dots
+// and spaces at the ends (nor is it hidden then). It may be empty.
+export const cleanName = (name: string) =>
+	name
+		.normalize('NFC')
+		.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
+		.replace(/^[. ]+|[. ]+$/g, '');
+
+// And not one of Windows's devices.
+export const unreserved = (name: string) =>
+	/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name;
+
 export const newId = () =>
 	crypto.randomUUID ? crypto.randomUUID().slice(0, 13) : Math.random().toString(36).slice(2, 12);
 
