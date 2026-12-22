@@ -319,7 +319,6 @@ def export(dumps, out):
     import cloudio
     import recordings
 
-    out = Path(out)
     sessions = [read_session(d) for d in dumps]
     loops = Loops(sessions)
     first = 0
@@ -356,25 +355,19 @@ def export(dumps, out):
         at += len(submaps)
         start += traj[-1, 0] - t0
     xyz = np.concatenate(xyz)
-    out.mkdir(parents=True, exist_ok=True)
-    # Under other names, then renamed, map.pcd last: process.sh takes a map.pcd as done, so one cut
-    # off (Ctrl-C, a power cut) mustn't be left under that name.
-    pcd, csv = out / '.map.pcd.part', out / '.map.path.csv.part'
-    cloudio.write_pcd(pcd, xyz, np.concatenate(intensity), np.concatenate(source),
-                      np.concatenate(time))
     path = np.array(path)
-    np.savetxt(csv, path, fmt='%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.6f,%d',
-               header='time,x,y,z,qx,qy,qz,qw,segment', comments='')
-    for part in (pcd, csv):
-        cloudio.fsync(part)
-    os.replace(csv, out / 'map.path.csv')
-    os.replace(pcd, out / 'map.pcd')
-    cloudio.fsync_folder(out)
     # So the map's raw recordings can be published with it, wherever its folder is moved.
     ids = list(dict.fromkeys(i for d in dumps
                              for i in recordings.ids_beside(Path(d).resolve().parent)))
-    if ids:
-        recordings.write_links(out, ids)
+    # process.sh takes a folder with a map.pcd as done.
+    with cloudio.staged(out, into_existing=True, last='map.pcd') as part:
+        cloudio.write_pcd(os.path.join(part, 'map.pcd'), xyz, np.concatenate(intensity),
+                          np.concatenate(source), np.concatenate(time))
+        np.savetxt(os.path.join(part, 'map.path.csv'), path,
+                   fmt='%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.6f,%d',
+                   header='time,x,y,z,qx,qy,qz,qw,segment', comments='')
+        if ids:
+            recordings.write_links(part, ids)
     print(f'{len(xyz)} points, {len(path)} poses over {path[-1, 0]:.0f} s')
 
 

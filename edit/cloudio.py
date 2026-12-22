@@ -20,13 +20,13 @@ PART = '.part-'  # in a hidden folder's name: a scan being written (staged)
 
 
 @contextlib.contextmanager
-def staged(dest, into_existing=False):
+def staged(dest, into_existing=False, last='report.json'):
     """A folder to write dest's files in, moved into place once they're all written, so a crash,
     a kill or a power cut midway leaves no half-written scan where the library lists one: only a
     hidden folder beside it, which remove_parts clears. A dest that's there already is an error
-    (another save got there first), unless into_existing: then the files go into it, report.json
-    last."""
-    dest = os.path.abspath(dest)
+    (another save got there first), unless into_existing: then the files go into it, `last` (what
+    says the scan is whole) after the others."""
+    dest = os.path.realpath(dest)  # beside a link's folder, not the link: renames stay on one disk
     part = os.path.join(os.path.dirname(dest), f'.{os.path.basename(dest)}{PART}{os.getpid()}')
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -38,7 +38,7 @@ def staged(dest, into_existing=False):
             fsync_folder(here)
         with contextlib.suppress(FileNotFoundError):
             if into_existing and os.listdir(dest):
-                for name in sorted(os.listdir(part), key=lambda n: n == 'report.json'):
+                for name in sorted(os.listdir(part), key=lambda n: n == last):
                     os.replace(os.path.join(part, name), os.path.join(dest, name))
                 fsync_folder(dest)
                 os.rmdir(part)

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import glim
 
@@ -64,6 +65,22 @@ def test_a_drifting_session_is_joined_where_the_last_ended_and_bent_onto_it(tmp_
     # ...bent onto a, both pass each place together, so its walls aren't doubled. (Out and back
     # along one passage, nothing tells which walk drifted: they meet, not the truth.)
     assert np.linalg.norm(b[:, 1:4] - a[::-1, 1:4], axis=1).max() < 0.1
+
+
+def test_a_map_cut_off_midway_is_not_taken_as_done(tmp_path, monkeypatch):
+    """process.sh takes a map.pcd as done, so it comes after all that goes with it."""
+    import recordings
+    from test_recordings import bag
+    bag(tmp_path / 's1' / 'bag')
+    session = tmp_path / 's1_glim'
+    write_dump(session / 'dump', [5.0], [turn(0, CAVE.centre[500])], 1000.0, 0)
+
+    def cut_off(*_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(recordings, 'write_links', cut_off)
+    with pytest.raises(KeyboardInterrupt):
+        glim.export([session / 'dump'], session)
+    assert [p.name for p in session.iterdir()] == ['dump']
 
 
 def test_a_map_names_the_recordings_it_was_made_from(tmp_path):
