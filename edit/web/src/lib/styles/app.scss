@@ -196,6 +196,15 @@ label.row {
 	}
 }
 
+// A checkbox and what it's for.
+label.check {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 6px;
+	font-size: 13px;
+}
+
 p.note {
 	margin: 0;
 	font-size: 13px;

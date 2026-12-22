@@ -13,16 +13,17 @@
 	import PhotoDrop from '#lib/components/PhotoDrop.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import { upArrow } from '#lib/components/PublishBar.svelte';
+	import RawRecordings from '#lib/components/RawRecordings.svelte';
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import SpacingControl from '#lib/components/SpacingControl.svelte';
-	import { fmtDuration, fmtSize, smallPhoto } from '#lib/files.ts';
+	import { fmtSize, smallPhoto } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { drafts } from '#lib/info.svelte.ts';
 	import { savedId } from '#lib/library.svelte.ts';
 	import { publisher, type FormT } from '#lib/publish.svelte.ts';
-	import { recordingSize, recordingsToSend, uploadList, uploadText } from '#lib/publish.ts';
-	import { SPACING, startSpacing } from '#lib/spacing.ts';
+	import { recordingsToSend, uploadList, uploadText } from '#lib/publish.ts';
+	import { startSpacing } from '#lib/spacing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { fetchFile } from '#lib/streams.ts';
 	import { openedTab, type TabT } from '#lib/tabs.ts';
@@ -32,7 +33,7 @@
 		CloudFileT,
 		CloudScanT,
 		InfoAnswerT,
-		MarkerDetailsT,
+		ManifestT,
 		RecordingsT,
 		ScanDetailT
 	} from '#lib/types/types.ts';
@@ -73,14 +74,6 @@
 	let m = $derived(publisher.scanId === id ? publisher.manifest : null);
 	let before = $derived(detail ? cloud.fromSource(detail.folder) : undefined);
 	let existing = $derived<CloudScanT | null>(separate ? null : (before ?? null));
-	// The recordings to choose from: those here, then any published with it that aren't any more.
-	let recChoices = $derived.by(() => {
-		const here = recs?.recordings ?? [];
-		const gone = (existing?.recordings ?? [])
-			.filter((r) => !here.some((h) => h.id === r.id))
-			.map((r) => ({ ...r, folder: '', online: true }));
-		return [...here.map((r) => ({ ...r, online: false })), ...gone];
-	});
 	let picked = $derived(withRecs ? form.recordings : []);
 	// The merged scans' names as they go online: one left empty keeps the scan's own.
 	let labels = $derived(form.labels.map((l, i) => l.trim() || detail?.labels[i] || ''));
@@ -216,16 +209,13 @@
 			view.setScope(scope, d.level);
 			// Its markers are placed here, as they go online with it. They're kept in its folder as
 			// they change (unless it can't be written to), and published as kept.
-			const kept = (k: MarkerDetailsT) => {
-				if (detail?.id !== scanId) return;
-				detail = { ...detail, ...k };
-				changed();
-			};
 			tools.setScope(
 				scope,
 				false,
 				asMarkers(d.markers_list),
-				d.info_writable ? scanMarkers(scanId, kept) : scanPhotos(scanId)
+				d.info_writable
+					? scanMarkers(scanId, (markers) => keptHere(scanId, markers))
+					: scanPhotos(scanId)
 			);
 			// The copies made earlier in this tab, at the spacing they were made at, or the one it was
 			// published at.
@@ -254,22 +244,6 @@
 		};
 		withRecs = online.length > 0;
 	}
-
-	// Ticked or not, kept in the list's order (as they were recorded), which the zip's README keeps.
-	function pick(recId: string, on: boolean) {
-		edited();
-		const ids = new Set(form.recordings);
-		if (on) ids.add(recId);
-		else ids.delete(recId);
-		form.recordings = recChoices.map((r) => r.id).filter((i) => ids.has(i));
-	}
-
-	// When a recording started, from its id (ns since 1970).
-	const started = (recId: string) =>
-		new Date(Number(recId.slice(0, -6))).toLocaleString(undefined, {
-			dateStyle: 'medium',
-			timeStyle: 'short'
-		});
 
 	// Fill again once the online list arrives, unless something was changed already.
 	$effect(() => {
@@ -300,8 +274,9 @@
 		const key = `${id}:${asked}:${manifest.spacing}:${manifest.smallPoints}`;
 		if (key === shownFor) return;
 		shownFor = key;
-		preview(id, asked, key);
+		preview(manifest, asked, key);
 	});
+
 	// Marker photos not sent yet are only in this page.
 	beforeNavigate((nav) => {
 		if (!tools.adding) return;
@@ -315,10 +290,9 @@
 		shownFor = '';
 	});
 
-	async function preview(scanId: string, asked: number, key: string) {
-		const manifest = m;
-		if (!manifest) return;
-		const current = () => key === shownFor && scanId === id; // not another's, asked for since
+	async function preview(manifest: ManifestT, asked: number, key: string) {
+		const scanId = id;
+		const current = () => key === shownFor; // else another was asked for since
 		previewError = null;
 		try {
 			const at = (f: string) => tokenUrl(`library/${scanId}/publish/${f}?spacing=${asked}`);
@@ -353,6 +327,13 @@
 	function setStart(c: CameraT | null) {
 		form.startView = c;
 		edited();
+	}
+
+	// A change just kept in the scan's folder, unless another scan was opened meanwhile.
+	function keptHere(scanId: string, now: Partial<ScanDetailT>) {
+		if (detail?.id !== scanId) return;
+		detail = { ...detail, ...now };
+		changed();
 	}
 
 	// Something that goes online changed: once published, it can be published again.
@@ -427,10 +408,7 @@
 				? { method: 'PUT', blob: await smallPhoto(file, COVER_SIZE) }
 				: { method: 'DELETE' };
 			const state = await apiJson<InfoAnswerT>(`library/${scanId}/info/cover`, req);
-			if (detail?.id === scanId) {
-				detail = { ...detail, ...state };
-				changed();
-			}
+			keptHere(scanId, state);
 		} catch (err) {
 			if (id === scanId) coverError = message(err);
 		} finally {
@@ -602,51 +580,14 @@
 		</section>
 
 		{#if recs}
-			<section>
-				<h2>Raw recordings</h2>
-				<p class="hint gap">
-					The lidar's data as it was recorded, before any mapping, for others to map again. Large
-					even compressed (about half), and in every download of the scan.
-				</p>
-				{#if recChoices.length}
-					<label class="check">
-						<input type="checkbox" bind:checked={withRecs} disabled={uploading} onchange={edited} />
-						Publish the raw recordings
-					</label>
-					{#if withRecs}
-						{#if !recs.linked.length && !existing?.recordings?.length}
-							<p class="hint">Tick those it was made from.</p>
-						{/if}
-						<ul class="recs">
-							{#each recChoices as r (r.id)}
-								<li>
-									<label class="check" title={r.folder || 'Online only: not on this computer'}>
-										<input
-											type="checkbox"
-											checked={form.recordings.includes(r.id)}
-											disabled={uploading}
-											onchange={(e) => pick(r.id, e.currentTarget.checked)}
-										/>
-										<span class="name">{r.name}</span>
-										<span class="about">
-											{[
-												started(r.id),
-												r.duration_s !== null && fmtDuration(r.duration_s),
-												fmtSize(recordingSize(r)),
-												r.online && 'online only'
-											]
-												.filter(Boolean)
-												.join(' · ')}
-										</span>
-									</label>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				{:else}
-					<p class="hint">No recordings (ROS 2 bags) were found in the scans folder.</p>
-				{/if}
-			</section>
+			<RawRecordings
+				{recs}
+				online={existing?.recordings ?? []}
+				bind:on={withRecs}
+				bind:chosen={form.recordings}
+				disabled={uploading}
+				onchange={edited}
+			/>
 		{/if}
 
 		{#if account.editing || cover}
@@ -714,33 +655,5 @@
 
 	.error {
 		@include footer-error;
-	}
-
-	.check {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-top: 6px;
-		font-size: 13px;
-	}
-
-	.recs {
-		margin: 4px 0 0;
-		padding: 0;
-		list-style: none;
-
-		.name {
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
-
-		.about {
-			margin-left: auto;
-			flex-shrink: 0;
-			color: $muted;
-			font-size: 12px;
-			font-variant-numeric: tabular-nums;
-		}
 	}
 </style>
