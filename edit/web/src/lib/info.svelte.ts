@@ -19,6 +19,7 @@ import {
 	type FormFileT,
 	type ShareT
 } from '#lib/info.ts';
+import { fileKey, findSame, sameInfo } from '#lib/publish.ts';
 import { refreshShare } from '#lib/share.ts';
 import type { CloudFileT, CloudScanT, InfoAnswerT, InfoStateT, ScanT } from '#lib/types/types.ts';
 import { uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
@@ -230,10 +231,6 @@ export async function makePhoto(file: File): Promise<PhotoT> {
 	return { blob, url: URL.createObjectURL(blob), name };
 }
 
-// The same file online as here: by name and size, as files are uploaded as they are.
-const sameAttachment = (a: { name: string; size: number }, b: { name: string; size: number }) =>
-	a.name === b.name && a.size === b.size;
-
 // Whether a scan here is published, but its online copy shows older info than what's saved.
 export const onlineBehind = (online: CloudScanT | undefined, local: InfoSourceT) =>
 	Boolean(online && !onlineMatches(online, local));
@@ -246,8 +243,7 @@ function onlineMatches(scan: CloudScanT, local: InfoSourceT) {
 	);
 	const online = scan.attachments ?? [];
 	const files =
-		online.length === local.info_files.length &&
-		local.info_files.every((f) => online.some((o) => sameAttachment(o, f)));
+		online.length === local.info_files.length && local.info_files.every((f) => findSame(f, online));
 	return (
 		photos &&
 		files &&
@@ -270,27 +266,23 @@ export async function updateOnline(
 	const { db, fs } = await firebase();
 	const info = local.info ?? emptyInfo();
 	const folder = uploadFolder(scan.id);
-	const old = INFO_PHOTOS.map((p) => scan.files[p.online] ?? null);
+	const same = sameInfo(local, scan);
 	const photos: Partial<CloudScanT['files']> = {};
-	for (const [i, p] of INFO_PHOTOS.entries()) {
+	for (const p of INFO_PHOTOS) {
 		const name = info[p.key];
-		if (!name) photos[p.online] = null;
-		else if (old[i] && old[i].size === local[p.local]?.size) photos[p.online] = old[i];
-		else photos[p.online] = await uploadPhoto(scanId, p.key, folder, name);
+		photos[p.online] = name
+			? (same.get(p.online) ?? (await uploadPhoto(scanId, p.key, folder, name)))
+			: null;
 	}
-	const before = scan.attachments ?? [];
 	const attachments: CloudFileT[] = [];
 	for (const f of local.info_files)
-		attachments.push(
-			before.find((o) => sameAttachment(o, f)) ?? (await uploadAttachment(scanId, folder, f.name))
-		);
-	const online = toCloud(info);
+		attachments.push(same.get(fileKey(f)) ?? (await uploadAttachment(scanId, folder, f.name)));
 	const changes = {
 		name: local.name,
 		slug: await cloud.newSlug(scan.id, local.name),
 		cave: local.cave ?? null,
 		notes: local.notes ?? null,
-		info: online,
+		info: toCloud(info),
 		attachments
 	};
 	await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
@@ -299,9 +291,10 @@ export async function updateOnline(
 		updatedAt: fs.serverTimestamp()
 	});
 	const next = await refreshShare({ ...scan, ...changes, files: { ...scan.files, ...photos } });
-	cloud.scans = cloud.scans.map((s) => (s.id === scan.id ? next : s));
+	cloud.put(next);
 	const kept = new Set([...Object.values(photos), ...attachments].map((f) => f?.path));
-	const gone = [...old, ...before].filter((f): f is CloudFileT => Boolean(f) && !kept.has(f!.path));
+	const before = [...INFO_PHOTOS.map((p) => scan.files[p.online]), ...(scan.attachments ?? [])];
+	const gone = before.filter((f): f is CloudFileT => Boolean(f) && !kept.has(f!.path));
 	if (gone.length) {
 		const { storage, st } = await fileStore();
 		// The update is done: a file that can't be deleted only takes space.

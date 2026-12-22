@@ -40,24 +40,36 @@ export const infoPhotos = (d: ScanDetailT) =>
 		return local && name ? [{ ...p, name, size: local.size }] : [];
 	});
 
-// The Info's photos and files and the markers' photos of a scan published before that can stay
-// online: the same name and size, as they're uploaded as they are. Keyed as UploadT.
-export function sameOnline(d: ScanDetailT, existing: CloudScanT): Map<string, CloudFileT> {
+type FileT = { name: string; size: number };
+
+// The same file online as here: by name and size, as files are uploaded as they are.
+export const findSame = (f: FileT, online: readonly CloudFileT[]) =>
+	online.find((o) => o.name === f.name && o.size === f.size);
+
+// The Info's photos and files of a scan published before that can stay online. Keyed as UploadT.
+export function sameInfo(
+	local: Pick<ScanDetailT, 'info_photo' | 'info_cover' | 'info_files'>,
+	existing: CloudScanT
+): Map<string, CloudFileT> {
 	const kept = new Map<string, CloudFileT>();
 	for (const p of INFO_PHOTOS) {
 		const old = existing.files[p.online];
-		if (old && old.size === d[p.local]?.size) kept.set(p.online, old);
+		if (old && old.size === local[p.local]?.size) kept.set(p.online, old);
 	}
-	const same = (a: { name: string; size: number }) => (o: CloudFileT) =>
-		o.name === a.name && o.size === a.size;
-	for (const a of d.info_files) {
-		const o = existing.attachments?.find(same(a));
-		if (o) kept.set(fileKey(a), o);
+	for (const f of local.info_files) {
+		const old = findSame(f, existing.attachments ?? []);
+		if (old) kept.set(fileKey(f), old);
 	}
+	return kept;
+}
+
+// And the markers' photos too.
+export function sameOnline(d: ScanDetailT, existing: CloudScanT): Map<string, CloudFileT> {
+	const kept = sameInfo(d, existing);
 	const photos = existing.markers.flatMap((mk) => mk.photos ?? []);
 	for (const p of d.marker_photos) {
-		const o = photos.find(same(p));
-		if (o) kept.set(photoKey(p.name), o);
+		const old = findSame(p, photos);
+		if (old) kept.set(photoKey(p.name), old);
 	}
 	return kept;
 }

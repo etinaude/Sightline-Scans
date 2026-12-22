@@ -294,3 +294,18 @@ test('a recording already sent is not compressed again by the next try', async (
 	expect(doc().recordings).toHaveLength(1);
 	expect(publisher.sent).toBe(publisher.total);
 });
+
+test('putting the Info online sends only what changed, and deletes what it replaced', async () => {
+	await publisher.publish(detail, form, false);
+	await cloud.refresh();
+	await Bun.sleep(2); // upload folders are named by the time
+	const [photo, survey] = [doc().files.entrance!.path, doc().attachments![0].path];
+	online.log = [];
+	const info_files = [{ name: 'Survey.pdf', size: 8, modified: 2 }];
+	await updateOnline(cloud.scans[0], 'local1', { ...detail, cave: 'Ogof', info_files });
+	expect(sent()).toEqual(['Survey.pdf']);
+	expect(doc()).toMatchObject({ cave: 'Ogof', files: { entrance: { path: photo } } });
+	expect(online.files.has(survey)).toBe(false);
+	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
+	expect(cloud.scans[0].cave).toBe('Ogof');
+});
