@@ -42,7 +42,8 @@ scripts/test.sh                    # with the slow merges and wall meshes too (~
 publish/firebase.sh test           # the security rules (needs Java 21 and the Firebase CLI)
 publish/firebase.sh emulators      # Firebase on this computer, the website at http://localhost:5050
 MAP_MERGE_EMULATORS=1 ./run.sh edit   # the editor on the emulators; sign in with __testSignIn('owner@example.test')
-pio run -e preview -t exec         # draw every display screen to feedback/display/preview.png (needs libsdl2-dev)
+pio run -e preview -t exec         # draw every display screen to feedback/display/preview.png (needs libsdl2-dev);
+                                   # after a change, copy it to docs/assets/display.png for the README
 ```
 
 CI runs the quick Python tests, the web checks and the security rules' tests on every push.
