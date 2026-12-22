@@ -9,13 +9,16 @@
 	let name = $derived(marker?.photos[i] ?? null);
 	let count = $derived(marker?.photos.length ?? 0);
 
+	let dialog = $state<HTMLDialogElement | null>(null);
 	let shut = $state<HTMLButtonElement | null>(null);
 
-	// Opened, focus goes to Close (from the pin or thumbnail that opened it), and back on closing.
+	// Opened, focus goes to Close (from the pin or thumbnail that opened it), and back on closing:
+	// the dialog is taken off the page rather than closed, which leaves that to do here.
 	$effect(() => {
-		if (!shut) return;
+		if (!dialog) return;
 		const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		shut.focus();
+		dialog.showModal();
+		shut?.focus();
 		return () => {
 			if (opener?.isConnected) opener.focus();
 		};
@@ -40,8 +43,15 @@
 </script>
 
 {#if marker && name}
-	<div class="back" role="presentation" onclick={close}></div>
-	<div class="viewer" role="dialog" aria-modal="true" aria-label="Photos at {marker.name}">
+	<!-- A click beside the photo and its bar is on the dialog itself, or its backdrop. -->
+	<dialog
+		aria-label="Photos at {marker.name}"
+		bind:this={dialog}
+		onclick={(e) => {
+			if (e.target === dialog) close();
+		}}
+		onclose={close}
+	>
 		<div
 			class="frame"
 			role="presentation"
@@ -94,31 +104,35 @@
 				</button>
 			</div>
 		</div>
-	</div>
+	</dialog>
 {/if}
 
 <style lang="scss">
 	@use 'variables' as *;
 	@use 'mixins' as *;
 
-	.back {
-		position: fixed;
-		inset: 0;
-		z-index: 50;
-		background: rgba(5, 7, 9, 0.88);
-	}
-
-	// Clicks beside the photo and its bar fall through to the backdrop, which closes it.
-	.viewer {
+	dialog {
 		position: fixed;
 		inset: 20px;
-		z-index: 51;
+		width: auto;
+		height: auto;
+		max-width: none;
+		max-height: none;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		overflow: visible;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		gap: 10px;
-		pointer-events: none;
+
+		&::backdrop {
+			background: rgba(5, 7, 9, 0.88);
+		}
 
 		@include phone {
 			inset: env(safe-area-inset-top) 0 calc(12px + env(safe-area-inset-bottom));
@@ -127,7 +141,6 @@
 
 	.frame {
 		position: relative;
-		pointer-events: auto;
 
 		img {
 			display: block;
@@ -182,7 +195,6 @@
 		background: $panel;
 		border: 1px solid $line;
 		border-radius: $radius;
-		pointer-events: auto;
 
 		// Pinned to the bottom, so it doesn't jump with each photo's shape.
 		@include phone {
