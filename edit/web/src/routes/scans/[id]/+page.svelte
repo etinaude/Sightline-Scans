@@ -29,9 +29,11 @@
 	let missing = $state(false);
 	let downloaded = $state(0); // bytes of the view and walls
 	let loading = $state(false);
-	let opening = 0; // which open() is current: another scan may be opened before one finishes
-	// Gone to another page: what's still downloading mustn't be drawn in the next one's view.
-	onDestroy(() => opening++);
+	let inView: string | null = null; // the scan the view has all of, by its id
+	// The open() under way, stopped by the next one's or by leaving the page: what it downloads
+	// would hold up the next scan's, and be drawn in its place.
+	let opening = new AbortController();
+	onDestroy(() => opening.abort());
 	let tab = $state<TabIdT>(tabFromUrl('view'));
 
 	// The scan's slug (#lib/slug.ts), or the doc's id in the older addresses.
@@ -76,14 +78,15 @@
 	});
 
 	async function open(scanId: string) {
-		const mine = ++opening;
-		const current = () => mine === opening;
+		opening.abort();
+		opening = new AbortController();
+		const { signal } = opening;
 		if (scan && scan.id !== scanId && cloud.slugOf(scan) !== scanId) scan = null;
 		error = null;
 		missing = false;
 		try {
 			const s = await cloud.find(scanId);
-			if (!current()) return;
+			if (signal.aborted) return;
 			if (!s) {
 				missing = true;
 				return;
@@ -92,37 +95,40 @@
 			// reloads, and Back doesn't step through it).
 			const slug = cloud.slugOf(s);
 			if (slug !== scanId) replaceState(`/scans/${slug}${location.search}${location.hash}`, {});
-			const same = scan?.id === s.id && view.header;
 			scan = s;
-			if (same) return; // signed in or out while looking at it: nothing to load again
+			if (s.id === inView) return; // signed in or out while looking at it: nothing to load again
+			inView = null;
 			const scope = `cloud:${scanId}`;
 			view.setScope(scope, s.levelled ? { up: [0, 0, 1], from: 'saved' } : null);
 			const urls = new Map(s.markers.flatMap((m) => m.photos ?? []).map((f) => [f.name, f.url]));
 			tools.setScope(scope, false, asMarkers(s.markers), { url: (n) => urls.get(n) ?? '' });
 			loading = true;
 			downloaded = 0;
-			const points = await fetchFile(s.files.view.url, true, (b) => current() && (downloaded = b));
-			if (!current()) return;
+			const points = await fetchFile(s.files.view.url, true, {
+				onProgress: (b) => (downloaded = b),
+				signal
+			});
+			if (signal.aborted) return;
 			view.show({ ...s.view, labels: s.labels }, points, false, s.startView ?? null);
 			if (s.mesh && s.files.mesh) {
 				const base = downloaded;
-				const buf = await fetchFile(
-					s.files.mesh.url,
-					true,
-					(b) => current() && (downloaded = base + b)
-				);
-				if (!current()) return;
+				const buf = await fetchFile(s.files.mesh.url, true, {
+					onProgress: (b) => (downloaded = base + b),
+					signal
+				});
+				if (signal.aborted) return;
 				view.setMesh(s.mesh, buf);
 				view.setShow('walls');
 			} else {
 				view.clearMesh();
 			}
+			inView = s.id;
 		} catch (err) {
-			if (!current()) return;
+			if (signal.aborted) return;
 			if (fbCode(err) === 'permission-denied') missing = true;
 			else error = { title: "Couldn't open this scan", text: fbMessage(err) };
 		} finally {
-			if (current()) loading = false;
+			if (!signal.aborted) loading = false;
 		}
 	}
 

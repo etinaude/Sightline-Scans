@@ -249,15 +249,15 @@ export async function removeUnused(scanId: string, keep: ReadonlySet<string> = n
 export const cloud = new Cloud();
 
 // Fetch a file by its link, gunzipping a .gz one (the view's points and walls are stored gzipped),
-// saying how many bytes have come so far.
+// saying how many bytes have come so far. Fails once `signal` aborts it.
 export async function fetchFile(
 	url: string,
 	gzipped: boolean,
-	onProgress?: (bytes: number) => void
+	{ onProgress, signal }: { onProgress?: (bytes: number) => void; signal?: AbortSignal } = {}
 ): Promise<ArrayBuffer> {
 	let res: Response;
 	try {
-		res = await fetch(url);
+		res = await fetch(url, { signal });
 	} catch {
 		throw new Error("Can't download the scan's files: are you online?");
 	}
