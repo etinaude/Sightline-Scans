@@ -353,19 +353,20 @@ class Session {
 		if (this.stage && !this.finalName) this.finalName = defaultName();
 	}
 
-	async #loadStage(s: JobT, keepView: boolean) {
+	// Not once its page is left (`current`): the next one's view would show it.
+	async #loadStage(s: JobT, keepView: boolean, current = () => this.onScreen) {
 		try {
-			await showPoints(`jobs/${this.jobId}`, keepView);
-			if (currentStage(s)?.walls.length) await this.#loadMesh();
+			if (!(await showPoints(`jobs/${this.jobId}`, keepView, current))) return;
+			if (currentStage(s)?.walls.length) await this.#loadMesh(current);
 			else view.clearMesh();
 		} catch (err) {
 			this.setError("Couldn't show the map", message(err));
 		}
 	}
 
-	async #loadMesh() {
+	async #loadMesh(current = () => this.onScreen) {
 		try {
-			await showWalls(`jobs/${this.jobId}`);
+			await showWalls(`jobs/${this.jobId}`, current);
 		} catch (err) {
 			this.setFinishError("Couldn't show the walls", message(err));
 		}
@@ -426,8 +427,9 @@ class Session {
 	}
 
 	// Back to the edit of this scan in hand (from the Publish page, or the Scans page), with the
-	// map as it now stands. False when there's none, or the server has forgotten it (restarted).
-	async resume(scanId: string): Promise<boolean> {
+	// map as it now stands, unless `current` says the page was left meanwhile. False when there's
+	// none, or the server has forgotten it (restarted).
+	async resume(scanId: string, current: () => boolean): Promise<boolean> {
 		if (!this.jobId || this.source?.id !== scanId) return false;
 		let s: JobT;
 		try {
@@ -438,7 +440,7 @@ class Session {
 		}
 		this.job = s;
 		this.#logCount = s.log_total ?? 0;
-		if (this.changed) await this.#loadStage(s, true);
+		if (this.changed) await this.#loadStage(s, true, current);
 		if (this.busy) this.#poll();
 		return true;
 	}

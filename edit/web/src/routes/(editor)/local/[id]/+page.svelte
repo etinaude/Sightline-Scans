@@ -116,9 +116,10 @@
 	});
 
 	// The edit is kept for coming back to; only its steps stop loading into the view. What's still
-	// downloading mustn't be drawn in the next page's view either.
+	// loading or starting mustn't be drawn in the next page's view, or take its tools, either.
 	onDestroy(() => {
 		session.onScreen = false;
+		editFor = null;
 		opening++;
 	});
 
@@ -169,13 +170,14 @@
 		editFor = scanId;
 		const d = detail;
 		if (!d) return;
+		const current = () => editFor === scanId;
 		try {
-			if (!(await session.resume(scanId))) await session.edit(d);
-			if (editFor !== scanId) return;
+			if (!(await session.resume(scanId, current))) await session.edit(d);
+			if (!current()) return;
 			session.onScreen = true;
 			tools.setScope(`edit:${scanId}`, true, markers, scanPhotos(scanId));
 		} catch (err) {
-			if (editFor === scanId) {
+			if (current()) {
 				editFor = null;
 				error = { title: "Couldn't open it for editing", text: message(err) };
 			}
