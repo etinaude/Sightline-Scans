@@ -575,6 +575,7 @@ class App:
                 return None
             if background and (build or os.path.getsize(scan.cloud) > library.BACKGROUND_MAX):
                 return build  # a failed one isn't tried again unasked
+            shutil.rmtree(folder, ignore_errors=True)  # half there: it would stop the rename
             tmp = f'{folder}.part{os.getpid()}'
             cmd = [sys.executable, os.path.join(HERE, 'viewdata.py'), 'build', '--json',
                    *_scan_args(scan), '--', scan.cloud, tmp]
@@ -837,6 +838,7 @@ def _place(tmp, folder, made='view.json'):
     except OSError:
         if not os.path.isfile(os.path.join(folder, made)):
             raise
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _scan_args(scan):

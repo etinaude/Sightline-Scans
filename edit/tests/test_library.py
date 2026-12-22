@@ -12,6 +12,7 @@ import pytest
 import cloudio
 import finish
 import library
+import server
 from serving import api, running, wait
 
 
@@ -158,6 +159,30 @@ def test_a_scan_is_prepared_once_then_served(site, scans):
     assert os.path.isdir(cache) and listing(site)['big_room']['ready']
     # Asking again doesn't build again.
     assert json.loads(api(site, f'library/{big["id"]}/prepare', 'POST')[2])['state'] == 'done'
+
+
+def test_a_view_left_half_made_is_made_again(site, scans):
+    """A view's cache folder without its view.json (a copy of the cache cut short, say) would
+    stop the new one being moved into place."""
+    _, cache = scans
+    sid = library.make_id('demo/two.pcd')
+    key = site.library.get(sid).key
+    (cache / key).mkdir(parents=True)
+    (cache / key / 'view.bin').write_bytes(b'half')
+    assert api(site, f'library/{sid}/prepare', 'POST')[0] == 200
+    assert wait_built(site, sid)['state'] == 'done'
+    assert api(site, f'library/{sid}/view.json')[0] == 200
+
+
+def test_a_view_another_server_made_first_is_kept(tmp_path):
+    """Two editors can build the same view at once: the one there first stays, and the other's
+    copy doesn't."""
+    tmp, folder = tmp_path / 'key.part1', tmp_path / 'key'
+    for d in (tmp, folder):
+        d.mkdir()
+        (d / 'view.json').write_text(d.name)
+    server._place(str(tmp), str(folder), 'view.json')
+    assert os.listdir(tmp_path) == ['key'] and (folder / 'view.json').read_text() == 'key'
 
 
 def test_listing_prepares_thumbnails_in_the_background(site):
