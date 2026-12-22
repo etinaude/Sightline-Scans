@@ -18,18 +18,18 @@
 	let error = $state<string | null>(null);
 	let stop: AbortController | null = null;
 	let fade: ReturnType<typeof setTimeout> | undefined;
-	// Focus follows the button to Cancel and back, so the keyboard doesn't lose its place.
-	let main = $state<HTMLButtonElement>();
-	let cancel = $state<HTMLButtonElement>();
-	let keep = $state(false);
+	let box: HTMLDivElement;
+	let busy = $derived(job !== null);
+	let focused = false; // the button about to be replaced has the focus
 
+	// Focus goes with the button to Cancel and back, so the keyboard doesn't lose its place.
+	$effect.pre(() => {
+		void busy;
+		focused = Boolean(box?.contains(document.activeElement));
+	});
 	$effect(() => {
-		if (!keep) return;
-		if (job) cancel?.focus();
-		else if (main) {
-			main.focus();
-			keep = false;
-		}
+		void busy;
+		if (focused) box.querySelector('button')?.focus();
 	});
 
 	// Its page on the website: this site's own, or from the editor the one set up for it.
@@ -54,7 +54,6 @@
 		if (!scan || job) return;
 		clearTimeout(fade);
 		done = error = null;
-		keep = document.activeElement === main;
 		stop = new AbortController();
 		const { signal } = stop;
 		try {
@@ -89,7 +88,7 @@
 	});
 </script>
 
-<div class="download">
+<div class="download" bind:this={box}>
 	{#if job}
 		<div class="busy">
 			<div>
@@ -98,11 +97,10 @@
 					message="Downloading {fmtSize(job.done)} of {fmtSize(job.total)}"
 				/>
 			</div>
-			<button bind:this={cancel} onclick={() => stop?.abort()}>Cancel</button>
+			<button onclick={() => stop?.abort()}>Cancel</button>
 		</div>
 	{:else}
 		<button
-			bind:this={main}
 			class="primary"
 			disabled={!plan}
 			title={plan ? contents(plan) : 'Loading the scan…'}
