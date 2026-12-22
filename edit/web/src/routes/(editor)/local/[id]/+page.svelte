@@ -169,6 +169,7 @@
 		editFor = scanId;
 		const d = detail;
 		if (!d) return;
+		error = null;
 		const current = () => editFor === scanId;
 		try {
 			await session.edit(d, current);
@@ -196,6 +197,7 @@
 	}
 
 	async function reveal() {
+		error = null;
 		try {
 			await api(`library/${id}/reveal`, { method: 'POST' });
 		} catch (err) {
