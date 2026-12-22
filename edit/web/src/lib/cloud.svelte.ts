@@ -1,6 +1,7 @@
 // The online library: the published scans (Firestore documents scans/{id}, files in Storage).
 // Everyone sees the public ones; the owner sees all of them and can change or delete them. Kept
 // here rather than in a page, so coming back to the list doesn't wait for it again.
+import { untrack } from 'svelte';
 import { account } from '#lib/account.svelte.ts';
 import { cardPicture } from '#lib/files.ts';
 import { configured, fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
@@ -48,6 +49,8 @@ class Cloud {
 	error = $state<string | null>(null);
 	asOwner = false; // whether the list was read as the owner (with the hidden scans)
 	publishing: string | null = null; // the scan a publish is sending files for (publish.svelte.ts)
+	#reads = 0; // reads of the list begun,
+	#shown = 0; // and which of them the list is from
 	#slugs = $derived(assignSlugs(this.scans.map(sluggable)));
 	#backfilled = new Set<string>(); // the scans #backfill() has seen to
 	#carding = new Set<string>(); // the scans #addCards() is making a card for
@@ -67,17 +70,21 @@ class Cloud {
 		return chooseSlug(id, name, this.scans.map(sluggable));
 	}
 
-	// For a page that shows the list, as it starts: read once sign-in is known, and again when the
-	// owner signs in or out.
+	// For a page that shows the list, as it starts: read once sign-in is known, again when the owner
+	// signs in or out, and again if it couldn't be read before.
 	keepListed() {
 		$effect(() => {
-			if (configured && account.ready && (!this.loaded || this.asOwner !== account.owner))
-				void this.refresh();
+			if (!configured || !account.ready) return;
+			// Not followed: a read that fails again mustn't start another.
+			const failed = untrack(() => this.error !== null);
+			if (!this.loaded || this.asOwner !== account.owner || failed) void this.refresh();
 		});
 	}
 
 	// Read the list again; `error` says if that failed.
 	async refresh() {
+		const read = ++this.#reads;
+		const superseded = () => read < this.#shown; // a later read has answered already
 		try {
 			const { db, fs } = await firebase();
 			const owner = account.owner;
@@ -85,6 +92,8 @@ class Cloud {
 			// Rules aren't filters: visitors must ask only for public scans, or be refused.
 			const q = owner ? all : fs.query(all, fs.where('public', '==', true));
 			const snap = await fs.getDocs(q);
+			if (superseded()) return;
+			this.#shown = read;
 			this.scans = snap.docs.map((d) => fromDoc(d.id, d.data()));
 			this.asOwner = owner;
 			this.error = null;
@@ -93,7 +102,7 @@ class Cloud {
 				void this.#backfill();
 			}
 		} catch (err) {
-			this.error = fbMessage(err);
+			if (!superseded()) this.error = fbMessage(err);
 		} finally {
 			this.loaded = true;
 		}
