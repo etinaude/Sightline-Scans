@@ -291,7 +291,7 @@ def _part(path):
 
 
 def _remove_dead_parts(folder):
-    """Remove the temporary files (_part) in folder that an editor was writing when it was killed."""
+    """Remove the temporary files (_part) in folder that an editor was killed writing."""
     with contextlib.suppress(OSError):  # no such folder, or another request removed it first
         for e in os.scandir(folder):
             if (_PART.match(e.name) and e.is_file(follow_symlinks=False)

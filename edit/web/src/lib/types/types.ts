@@ -1,4 +1,4 @@
-// The app's shared types: what edit.sh's server sends (server.py's Job.status() and the files it
+// The app's shared types: what edit.sh's server sends (jobs.py's Job.status() and the files it
 // serves), the online library's documents, and a few of the pages' own.
 import type { CloudInfoT, InfoT } from '#lib/info.ts';
 import type { CameraT } from '#lib/viewer/viewer.ts';

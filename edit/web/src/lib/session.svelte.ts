@@ -27,7 +27,7 @@ const FAILED: Partial<Record<TaskT, string>> = {
 	walls: "Couldn't make the walls",
 	save: "Couldn't save"
 };
-// A name to save a scan as: server.py's NAME.
+// A name to save a scan as: jobs.py's NAME.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
 export const isMerge = (s: JobT) => !s.task || s.task === 'merge';
