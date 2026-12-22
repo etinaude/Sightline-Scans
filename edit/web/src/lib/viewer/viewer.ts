@@ -55,15 +55,14 @@ export type ViewerEventsT = {
 export type ShowOptionsT = {
 	keepView: boolean; // the same map after a clean-up or undo: the camera and height colours stay
 	mode: ColourModeT;
-	pointSize: number;
+	pointSize: number; // metres across
 	level: LevelT | null;
 };
 
-// The point-size slider (0-100) runs from 4 mm to 50 cm on a log scale.
-export const sliderToSize = (slider: number) => 0.004 * Math.pow(125, slider / 100);
-export function defaultSlider(spacing: number | undefined) {
-	const size = Math.min(0.5, Math.max(0.004, (spacing || 0.02) * 1.6));
-	return Math.round((Math.log(size / 0.004) / Math.log(125)) * 100);
+// Metres across a point is drawn, for points `spacing` metres apart (2 cm if not known): a
+// little more than the spacing, so a surface shows solid. 4 mm to 50 cm.
+export function pointSizeFor(spacing: number | undefined) {
+	return Math.min(0.5, Math.max(0.004, (spacing || 0.02) * 1.6));
 }
 
 const PICK = 15; // device pixels around the cursor searched for a point
@@ -682,8 +681,8 @@ export class Viewer {
 		this.dirty = true;
 	}
 
-	setPointSize(slider: number) {
-		this.u.uSize.value = sliderToSize(slider);
+	setPointSize(metres: number) {
+		this.u.uSize.value = metres;
 		this.dirty = true;
 	}
 

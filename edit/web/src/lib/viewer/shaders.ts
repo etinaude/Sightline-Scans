@@ -39,8 +39,8 @@ vec3 colourOf(vec3 p, float intensity, float source, float fit) {
 }
 `;
 
-// Point size: uSize metres, drawn as the old PointsMaterial did (half the drawing buffer's
-// height per metre at 1 m) so the slider looks the same; orthographic views match it.
+// Point size: uSize metres across; uScale px per metre at 1 m (Viewer.render sets it, so plan
+// and elevation draw points as big as 3D).
 const POINT_SIZE = /* glsl */ `
 uniform float uSize;
 uniform float uScale;

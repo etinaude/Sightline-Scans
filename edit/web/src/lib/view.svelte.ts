@@ -16,7 +16,7 @@ import {
 } from '#lib/viewer/route.ts';
 import {
 	Viewer,
-	defaultSlider,
+	pointSizeFor,
 	type CameraT,
 	type CutsT,
 	type PickT,
@@ -52,7 +52,7 @@ class View {
 	heights = $state.raw<[number, number]>([0, 1]); // the height colours' range, above the start
 	extent = $state.raw<[number, number]>([0, 1]); // the lowest and highest point, above the start
 	mode = $state<ColourModeT>('height');
-	pointSize = 40; // fixed per map, from its point spacing
+	pointSize = pointSizeFor(undefined); // metres across: fixed per map, from its point spacing
 	showing = $state<ShowT>('walls');
 	hasMesh = $state(false); // walls to show
 	flying = $state(false);
@@ -136,7 +136,7 @@ class View {
 		this.pause(); // other points: shown whole
 		this.reveal = null;
 		keepView = keepView && this.header !== null;
-		if (!keepView) this.pointSize = defaultSlider(header.spacing);
+		if (!keepView) this.pointSize = pointSizeFor(header.spacing);
 		const many = header.labels.length > 1;
 		const usable = (m: ColourModeT) =>
 			MODES.includes(m) &&
