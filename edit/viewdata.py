@@ -1,4 +1,5 @@
-"""The point data the browser explorer loads: view.json (a description) and view.bin.
+"""The data the browser explorer loads: a map's points as view.json (a description) and view.bin,
+and its walls as mesh.json and mesh.bin (build_mesh).
 
 view.bin holds, for `shown` points: float32 x y z (relative to `centre`), then uint8 intensity
 (scaled over the 1st-99th percentile), then uint8 source (index into `labels`), then, for a
@@ -183,6 +184,28 @@ def write(directory, xyz, intensity, source, labels, centre=None, log=progress.q
     return header
 
 
+def build_mesh(vertices, triangles, xyz, intensity, source, centre):
+    """The walls as the explorer loads them, (header, bytes): float32 vertex positions (relative to
+    centre), uint32 triangle corners, then uint8 intensity and source per vertex (its nearest
+    point's of xyz)."""
+    near = cloudio.knn(xyz, vertices, 1)[0][:, 0]
+    none = np.zeros(len(vertices), np.uint8)
+    inten = none if intensity is None else scale_intensity(intensity[near], intensity)
+    src = none if source is None else source[near].astype(np.uint8)
+    data = ((vertices - np.asarray(centre)).astype('<f4').tobytes()
+            + triangles.astype('<u4').tobytes() + inten.tobytes() + src.tobytes())
+    return {'vertices': int(len(vertices)), 'triangles': int(len(triangles)),
+            'centre': list(map(float, centre))}, data
+
+
+def write_mesh(directory, vertices, triangles, xyz, intensity, source, centre):
+    header, data = build_mesh(vertices, triangles, xyz, intensity, source, centre)
+    with open(os.path.join(directory, 'mesh.bin'), 'wb') as f:
+        f.write(data)
+    with open(os.path.join(directory, 'mesh.json'), 'w') as f:
+        json.dump(header, f)
+
+
 def thumbnail(xyz, size=THUMB, sample=2_000_000):
     """RGBA picture from above (looking down z): the highest point in each pixel, coloured by
     height like merged.ply, centred on a transparent square."""
@@ -253,12 +276,10 @@ def run_build(args, log):
     write_png(os.path.join(args.out, 'thumb.png'), thumbnail(xyz))
     if args.walls:
         log('Reading the walls', 0.7)
-        import finish  # it imports this module; only needed for walls
         mesh = cloudio.o3d().io.read_triangle_mesh(args.walls)
         vertices, triangles = np.asarray(mesh.vertices), np.asarray(mesh.triangles)
         if len(triangles):
-            finish.mesh_view(args.out, vertices, triangles, xyz, intensity, source,
-                             header['centre'])
+            write_mesh(args.out, vertices, triangles, xyz, intensity, source, header['centre'])
     log('Ready', 0.99)
     return {'points': header['total'], 'shown': header['shown']}
 

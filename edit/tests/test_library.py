@@ -10,10 +10,10 @@ import numpy as np
 import pytest
 
 import cloudio
-import finish
 import library
 import server
 from serving import api, running, wait
+from walls import write_ply
 
 
 def blob(n, seed=0, offset=(0, 0, 0)):
@@ -43,8 +43,8 @@ def scans(tmp_path):
     cloudio.write_pcd(str(final / 'big_room.pcd'), xyz, inten, src)
     cloudio.write_ply(str(final / 'big_room.ply'), xyz, inten, src)
     v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
-    finish.write_mesh(str(final / 'big_room_walls.ply'), v, np.array([[0, 1, 2], [0, 1, 3],
-                                                                     [0, 2, 3], [1, 2, 3]]))
+    write_ply(str(final / 'big_room_walls.ply'), v,
+              np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]))
     (final / 'markers.json').write_text(json.dumps(
         {'levelled': True, 'markers': [{'name': 'Sump', 'note': '', 'p': [1, 2, 3]}]}))
     (final / 'report.json').write_text(json.dumps({

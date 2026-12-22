@@ -16,13 +16,13 @@ import threading
 import numpy as np
 
 import cloudio
-import finish
 import library
 import progress
 import publish
 import server
 from serving import api, wait
 from test_library import listing, scans, site  # noqa: F401 (fixtures)
+from walls import write_ply
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -205,7 +205,7 @@ def test_walls_are_decimated_to_the_cap(tmp_path, monkeypatch):
     sphere = o3d.geometry.TriangleMesh.create_sphere(radius=2, resolution=40)
     sphere.translate([1015.0, 2000.0, 300.0])
     walls = str(tmp_path / 'walls.ply')
-    finish.write_mesh(walls, np.asarray(sphere.vertices), np.asarray(sphere.triangles))
+    write_ply(walls, np.asarray(sphere.vertices), np.asarray(sphere.triangles))
     assert len(sphere.triangles) > 3000
     monkeypatch.setattr(publish, 'MESH_MAX', 1000)
     out = prepare(tmp_path, *tunnel(5000), walls=walls)[0]

@@ -56,6 +56,7 @@ import info as scaninfo
 import library
 import publish
 import recordings
+from walls import DETAILS as WALL_DETAILS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, 'web', 'build-editor')  # the editor's build (web/, by edit.sh)
@@ -1117,8 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {'ok': True})
         if rest == ['walls'] and self.command == 'POST':
             detail = self._json_body().get('detail', 'normal')
-            if detail not in finish.DETAILS:
-                raise HttpError(400, f"Detail must be {', '.join(finish.DETAILS)}")
+            if detail not in WALL_DETAILS:
+                raise HttpError(400, f"Detail must be {', '.join(WALL_DETAILS)}")
             app.walls(job, detail)
             return self._send(200, {'ok': True})
         if rest == ['undo'] and self.command == 'POST':

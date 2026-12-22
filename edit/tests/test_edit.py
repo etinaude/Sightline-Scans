@@ -10,12 +10,12 @@ import numpy as np
 import pytest
 
 import cloudio
-import finish
 import library
 import server
 from serving import api, decoded, running, wait
 from synthetic import Cave, strays, write_pcd
 from test_library import snapshot
+from walls import write_ply
 
 CAVE = Cave(7, length=24)
 MERGE = {'tool': 'cave-mapping map_merge',
@@ -40,8 +40,8 @@ def root(tmp_path):
                       rng.uniform(0, 100, len(xyz)).astype(np.float32),
                       (np.arange(len(xyz)) % 2).astype(np.uint8))
     v = xyz[:4] + [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
-    finish.write_mesh(str(final / 'big_room_walls.ply'), v,
-                      np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]))
+    write_ply(str(final / 'big_room_walls.ply'), v,
+              np.array([[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]))
     (final / 'report.json').write_text(json.dumps({
         'name': 'big_room', 'saved': '2026-12-01 10:00:00', 'points': len(xyz),
         'scans': ['a.pcd', 'b.pcd'], 'merged_folder': '/maps/merged_20261130_090000',

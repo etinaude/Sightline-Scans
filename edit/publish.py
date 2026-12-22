@@ -260,15 +260,12 @@ def run_prepare(args, log):
         log('Reading the walls', 0.85)
         vertices, triangles = walls_mesh(args.walls, lambda m, p=None: log(m, 0.87))
         if len(triangles):
-            import finish  # it imports viewdata; only needed for walls
             # The vertices take their colours from the small copy, so they match the points.
-            finish.mesh_view(out, vertices, triangles, s_xyz, s_inten, s_source, view['centre'])
-            bin_path = os.path.join(out, 'mesh.bin')
-            with open(bin_path, 'rb') as f:
-                write_gz(os.path.join(out, 'mesh.bin.gz'), f.read())
-            os.remove(bin_path)
-            with open(os.path.join(out, 'mesh.json')) as f:
-                mesh = json.load(f)
+            mesh, mesh_bin = viewdata.build_mesh(vertices, triangles, s_xyz, s_inten, s_source,
+                                                 view['centre'])
+            write_gz(os.path.join(out, 'mesh.bin.gz'), mesh_bin)
+            with open(os.path.join(out, 'mesh.json'), 'w') as f:
+                json.dump(mesh, f)
 
     log('Drawing the picture from above', 0.95)
     viewdata.write_png(os.path.join(out, 'thumb.png'), viewdata.thumbnail(xyz))
