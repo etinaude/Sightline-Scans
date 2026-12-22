@@ -4,6 +4,8 @@
 
 	let { canvas }: { canvas: HTMLCanvasElement } = $props();
 
+	const STEP = 3; // CSS px between the outline's points, at least
+
 	let line = $state.raw<[number, number][]>([]);
 	let taking = $state(false);
 	let pointer: number | null = null;
@@ -21,7 +23,8 @@
 		const move = (e: PointerEvent) => {
 			if (e.pointerId !== pointer) return;
 			const [x, y] = line[line.length - 1];
-			if (Math.hypot(e.clientX - x, e.clientY - y) >= 3) line = [...line, [e.clientX, e.clientY]];
+			if (Math.hypot(e.clientX - x, e.clientY - y) >= STEP)
+				line = [...line, [e.clientX, e.clientY]];
 		};
 		const up = (e: PointerEvent) => {
 			if (e.pointerId !== pointer) return;

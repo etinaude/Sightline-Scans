@@ -27,12 +27,13 @@
 	const close = () => (tools.showing = null);
 
 	// A swipe across the photo goes to the next or the one before, as in a phone's gallery.
+	const SWIPE = 50; // CSS px it goes at least
 	let swipeFrom: number | null = null;
 	function swiped(e: PointerEvent) {
 		if (swipeFrom === null || count < 2) return;
 		const dx = e.clientX - swipeFrom;
 		swipeFrom = null;
-		if (Math.abs(dx) > 50) tools.stepPhoto(dx < 0 ? 1 : -1);
+		if (Math.abs(dx) > SWIPE) tools.stepPhoto(dx < 0 ? 1 : -1);
 	}
 
 	function goThere() {

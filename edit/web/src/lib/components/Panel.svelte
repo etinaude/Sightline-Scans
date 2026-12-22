@@ -33,6 +33,8 @@
 	let bar = $derived(Math.max(0, bodyOuter - bodyInner));
 	let pull = $state<number | null>(null); // CSS px the sheet is dragged by
 	let grabbed: { y: number; id: number } | null = null;
+	const TAP = 8; // CSS px a tap moves less than,
+	const FLICK = 40; // and a flick more
 
 	// On a phone it's a sheet over the bottom of the map, folded down to the heading until it's
 	// tapped or pulled up: it covers none of the map's width.
@@ -71,8 +73,8 @@
 		if (!grabbed) return;
 		const dy = pull ?? 0;
 		letGo();
-		if (Math.abs(dy) < 8) phone.sheetOpen = !phone.sheetOpen;
-		else if (Math.abs(dy) > 40) phone.sheetOpen = dy < 0;
+		if (Math.abs(dy) < TAP) phone.sheetOpen = !phone.sheetOpen;
+		else if (Math.abs(dy) > FLICK) phone.sheetOpen = dy < 0;
 	}
 </script>
 
