@@ -24,6 +24,7 @@ class Account {
 	error = $state<string | null>(null);
 	denied = $state<string | null>(null); // the address of someone who signed in but can't edit
 	#listening: Promise<void> | null = null;
+	#changes = 0; // times someone signed in or out
 	#asked = false; // signing in was asked for just now (not restored at load)
 
 	// Whether this person can change scans: the owner, or anyone using an editor that has no online
@@ -82,7 +83,9 @@ class Account {
 		} | null,
 		signOut: () => Promise<void>
 	) {
+		const change = ++this.#changes;
 		const owner = u ? await this.#isOwner(u.uid) : false;
+		if (change !== this.#changes) return; // signed in or out again since
 		if (u && !owner) {
 			// Someone else: signing in gives them nothing, so don't leave them signed in.
 			const asked = this.#asked;

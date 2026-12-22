@@ -5,21 +5,26 @@ import * as real from './lib/firebase.ts';
 
 type DocT = Record<string, unknown>;
 type RefT = { fullPath: string };
+type UserT = { uid: string; email: string; displayName: string; photoURL: null };
 type QueryT = { filters: ((d: DocT) => boolean)[] };
 
 export const online = {
 	docs: new Map<string, DocT>(), // scans/{id}
 	files: new Map<string, Blob>(), // by path
 	log: [] as string[], // what was written, in order
+	reading: async () => {}, // called as one document is read: may wait, or throw to refuse it
 	listing: async () => {}, // called as the documents are listed: may wait
 	// Called as each file starts to upload: may wait, or throw to fail it.
 	uploading: async (_path: string) => {},
 	// Called once a document is written: may throw, as if the answer was lost.
 	written: () => {},
+	// Someone signed in, or out (null), as the app hears of it.
+	signedIn: (_user: UserT | null) => {},
 	reset() {
 		this.docs.clear();
 		this.files.clear();
 		this.log = [];
+		this.reading = async () => {};
 		this.listing = async () => {};
 		this.uploading = async () => {};
 		this.written = () => {};
@@ -43,7 +48,10 @@ const fs = {
 	where: (key: string, _is: string, value: unknown) => (d: DocT) => d[key] === value,
 	limit: () => () => true,
 	serverTimestamp: () => timestamp(new Date()),
-	getDoc: async ({ id }: { id: string }) => read(id),
+	async getDoc({ id }: { id: string }) {
+		await online.reading();
+		return read(id);
+	},
 	async getDocs({ filters }: QueryT) {
 		const found = [...online.docs].filter(([, d]) => filters.every((f) => f(d)));
 		await online.listing();
@@ -111,9 +119,16 @@ const st = {
 	}
 };
 
+const authSdk = {
+	getRedirectResult: async () => null,
+	onAuthStateChanged: (_auth: unknown, heard: typeof online.signedIn) => (online.signedIn = heard),
+	signOut: async () => {}
+};
+
 mock.module('#lib/firebase.ts', () => ({
 	...real,
 	configured: true,
+	auth: async () => ({ auth: {}, authSdk }),
 	firebase: async () => ({ db: {}, fs }),
 	fileStore: async () => ({ storage: {}, st })
 }));
