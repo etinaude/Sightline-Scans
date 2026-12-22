@@ -226,6 +226,39 @@ def test_a_cut_keeps_a_stretch_of_time_and_its_path(sessions, tmp_path, capsys):
     assert info['from_s'] == round(0.25 * (t1 - t0), 1) and info['to_s'] is None
 
 
+def test_a_cut_at_both_ends_keeps_the_middle(sessions, tmp_path):
+    a = sessions['a']
+    d = str(tmp_path)
+    xyz, inten = cloudio.read_cloud(a['cloud'])
+    viewdata.write(f'{d}/view0', xyz, inten, None, ['map.pcd'])
+    assert finish.main(['cut', a['cloud'], f'{d}/mid', '--from', '0.25', '--to', '0.5',
+                        '--base-view', f'{d}/view0']) == 0
+    route = track.read(a['cloud'])
+    t0, length = route.time.min(), np.ptp(route.time)
+    lo, hi = t0 + 0.25 * length - 0.01, t0 + 0.5 * length + 0.01
+    kept, _, times = cloudio.read_cloud(f'{d}/mid/points.pcd', with_time=True)
+    assert len(kept) == np.count_nonzero((a['times'] >= lo) & (a['times'] <= hi)) > 0
+    assert times.min() >= lo and times.max() <= hi
+    kept_route = track.read(f'{d}/mid/points.pcd')
+    assert len(kept_route) == np.count_nonzero((route.time >= lo) & (route.time <= hi)) > 0
+
+
+def test_a_cut_to_where_the_path_has_no_rows_leaves_none(tmp_path):
+    """Not the path of the parts cut away."""
+    d = str(tmp_path)
+    xyz = CAVE.sample(0, 3)
+    none = np.zeros(len(xyz), np.uint8)
+    cloudio.write_pcd(f'{d}/map.pcd', xyz, none, none, np.linspace(0, 100, len(xyz)))
+    track.write(f'{d}/map.pcd', track.Path(np.array([0.0, 100.0]), xyz[[0, -1]],
+                                           np.zeros(2, np.int32)))
+    viewdata.write(f'{d}/view0', xyz, None, None, ['map.pcd'])
+    assert finish.main(['cut', f'{d}/map.pcd', f'{d}/mid', '--from', '0.4', '--to', '0.6',
+                        '--base-view', f'{d}/view0']) == 0
+    assert not track.has_path(f'{d}/mid/points.pcd')
+    with open(f'{d}/mid/view.json') as f:
+        assert json.load(f)['path'] is None
+
+
 def test_a_cloud_without_a_path_is_as_before(tmp_path):
     cloud = str(tmp_path / 'plain.pcd')
     write_pcd(cloud, CAVE.sample(0, 3))

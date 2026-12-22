@@ -510,9 +510,9 @@ def _within(x, y, polygon):
     return out
 
 
-def _write_stage(args, cloud, keep, info, log, route=None):
+def _write_stage(args, cloud, keep, info, log):
     """A new stage of the map into args.out: the kept points of cloud (_read's; points.pcd, with
-    their path, or `route` for another), their view, and info with the counts added."""
+    their path), their view, and info with the counts added."""
     xyz, intensity, source, times, path = cloud
     n = len(xyz)
     info.update(points=n, kept=int(keep.sum()), removed=int(n - keep.sum()))
@@ -523,7 +523,6 @@ def _write_stage(args, cloud, keep, info, log, route=None):
     inten = intensity if intensity is not None else np.zeros(n, np.float32)
     src = source if source is not None else np.zeros(n, np.uint8)
     times = None if times is None else times[keep]
-    path = route or path
     points = os.path.join(args.out, 'points.pcd')
     cloudio.write_pcd(points, xyz[keep], inten[keep], src[keep], times)
     if path:
@@ -609,10 +608,9 @@ def run_area(args, log):
 
 
 def run_cut(args, log):
-    cloud = _read(args.map, log)
-    xyz, _, _, times, route = cloud
-    keep, route, info = cut(len(xyz), times, route, args.start, args.end)
-    return _write_stage(args, cloud, keep, info, log, route)
+    *points, times, route = _read(args.map, log)
+    keep, route, info = cut(len(points[0]), times, route, args.start, args.end)
+    return _write_stage(args, (*points, times, route), keep, info, log)
 
 
 def run_walls(args, log):
