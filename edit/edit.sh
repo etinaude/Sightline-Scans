@@ -18,22 +18,21 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../scripts/log.sh"
 source "$here/../scripts/bun.sh"
 source "$here/../scripts/machine.sh"
-tool="$here"
 venv=$(editor_venv)
 
 # Use the system Python, not PlatformIO's or conda's (see scripts/ros.sh).
 unset VIRTUAL_ENV CONDA_PREFIX PYTHONPATH PYTHONHOME
 stamp="$venv/.map_merge_requirements"
-if ! cmp -s "$tool/requirements.txt" "$stamp"; then
+if ! cmp -s "$here/requirements.txt" "$stamp"; then
   log_info "Setting up the editor's Python in $(hl "$venv") (only needed once)..."
   [ -x "$venv/bin/python" ] || /usr/bin/python3 -m venv "$venv"
-  "$venv/bin/pip" install --quiet --disable-pip-version-check -r "$tool/requirements.txt"
-  cp "$tool/requirements.txt" "$stamp"
+  "$venv/bin/pip" install --quiet --disable-pip-version-check -r "$here/requirements.txt"
+  cp "$here/requirements.txt" "$stamp"
 fi
 
 # Build the editor into web/build-editor if it's missing, or its sources or mode changed since.
 build_web() {
-  local web="$tool/web" out="$tool/web/build-editor" script=build:editor bun want log
+  local web="$here/web" out="$here/web/build-editor" script=build:editor bun ver want log
   [ -n "$MAP_MERGE_EMULATORS" ] && [ "$MAP_MERGE_EMULATORS" != 0 ] && script=build:emulators
   # The .env files hold the online library's Firebase config (see web/.env.example), which the
   # build bakes in.
@@ -45,20 +44,18 @@ build_web() {
   fi
   bun=$(find_bun)
   # Bun before 1.4 quits during SvelteKit's last build step. install.sh upgrades it.
-  local ver; ver=$("$bun" --version)
+  ver=$("$bun" --version)
   if [ "$(printf '1.4.0\n%s\n' "$ver" | sort -V | head -n 1)" != 1.4.0 ]; then
     log_error "Bun $ver is too old to build the interface (it needs 1.4 or newer): run bun upgrade"
     return 1
   fi
   log_info "Building the editor's interface (only needed after it changes)..."
-  log=$(mktemp)
-  web_deps "$bun" "$web" >"$log" 2>&1 || { cat "$log" >&2; return 1; }
-  if ! (cd "$web" && "$bun" --bun run "$script") >"$log" 2>&1 || [ ! -f "$out/index.html" ]; then
-    cat "$log" >&2
+  if ! log=$({ web_deps "$bun" "$web" && cd "$web" && "$bun" --bun run "$script"; } 2>&1) ||
+    [ ! -f "$out/index.html" ]; then
+    printf '%s\n' "$log" >&2
     log_error "The interface didn't build (see above)."
     return 1
   fi
-  rm -f "$log"
   echo "$want" > "$out/.sources"
 }
 
@@ -81,4 +78,4 @@ shopt -u nocasematch
 # server.py prints the address: another port when 8790 is taken.
 if $ui; then build_web; fi
 
-exec "$venv/bin/python" "$tool/main.py" "$@"
+exec "$venv/bin/python" "$here/main.py" "$@"
