@@ -257,9 +257,9 @@ class App:
     def _launch(self, job, task, cmd, on_done):
         """Run cmd (JSON events on stdout) as job's task; on_done(event) when it succeeds.
         The caller holds job.lock."""
+        job.proc = _spawn(cmd)
         job.task = task
         job.state, job.log, job.progress, job.error = 'running', [], 0.0, None
-        job.proc = _spawn(cmd)
         threading.Thread(target=self._follow, args=(job, job.proc, task, on_done),
                          daemon=True).start()
 
@@ -455,8 +455,7 @@ class App:
                 except OSError as e:
                     job.log.append(f"Couldn't copy the info: {e}")
                 # Its thumbnail and view files, so it opens at once from the Scans page.
-                scan = next((s for s in self.library.refresh() if s.path == done.get('dir')),
-                            None)
+                scan = next((s for s in self.library.refresh() if s.rel == name), None)
                 if scan and scan.key:
                     self.prepare(scan, background=True)
             self._launch(job, 'save', cmd, saved)

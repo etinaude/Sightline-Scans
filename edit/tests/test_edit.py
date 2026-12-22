@@ -210,6 +210,17 @@ def test_one_file_is_saved_with_the_points_it_has(site, root, tmp_path):
     assert json.load(open(root / 'one' / 'report.json'))['points'] == 20_000
 
 
+def test_a_saved_scans_view_is_made_when_out_root_is_a_link(root, tmp_path):
+    """~/cave_maps may be a link to a folder on another disk."""
+    (tmp_path / 'maps').symlink_to(root)
+    with running(tmp_path / 'maps', tmp_path / 'cache' / 'views') as app:
+        sid = prepared(app, 'Migovec/trip4')
+        job = call(app, f'library/{sid}/edit', 'POST')[1]['id']
+        assert call(app, f'jobs/{job}/save', 'POST', {'name': 'saved'})[0] == 200
+        finished(app, job)
+        assert app.library.get(scan_id('saved')).key in app.builds
+
+
 def test_a_saved_edit_takes_the_scans_markers_as_they_are_then(site, root):
     """Markers are changed on the Publish page, not in an edit: a new scan saved from the edit
     takes the scan's markers and their photos as they are when it's saved, and the scan itself is

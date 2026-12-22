@@ -203,6 +203,17 @@ def test_merges_started_together_get_folders_of_their_own(tmp_path):
         app.close()
 
 
+def test_a_step_that_cant_start_is_not_left_running(tmp_path):
+    app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
+    job = app.new_job()
+    try:
+        with job.lock, pytest.raises(FileNotFoundError):
+            app._launch(job, 'walls', [str(tmp_path / 'gone')], None)
+        assert job.status()['state'] == 'idle'
+    finally:
+        app.close()
+
+
 def test_a_result_that_cant_be_used_fails_the_step(tmp_path):
     """Not left showing as running for ever."""
     app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
