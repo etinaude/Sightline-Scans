@@ -82,9 +82,7 @@ for a in "$@"; do
   esac
 done
 shopt -u nocasematch
-if $ui; then
-  build_web
-  log_ok "Opening the editor at $(hl http://localhost:8790) (Ctrl-C stops it)"
-fi
+# server.py prints the address: another port when 8790 is taken.
+if $ui; then build_web; fi
 
 exec "$venv/bin/python" "$tool/main.py" "$@"
