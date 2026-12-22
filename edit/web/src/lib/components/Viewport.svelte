@@ -31,14 +31,13 @@
 
 	let canvas = $state.raw<HTMLCanvasElement>();
 	let help = $state(false);
-	const EDITING: string[] = ['level', 'ghosts', 'area', 'delete', 'undo']; // keys for an edit only
+	const EDIT_KEYS: string[] = ['level', 'ghosts', 'area', 'delete', 'undo'] satisfies KeyIdT[];
 
 	onMount(() => {
 		view.attach(canvas!, onerror);
 		return () => view.detach();
 	});
 
-	// The picture is centred in the part of the window the panel doesn't cover.
 	$effect(() => view.setLeftInset(inset));
 	// A phone has no room for the axes beside the side bar, and Plan and Elevation do their job.
 	$effect(() => view.setGizmo(!phone.on));
@@ -206,8 +205,6 @@
 	style:cursor={tools.tool === 'none' || tools.tool === 'area' ? null : 'crosshair'}
 ></canvas>
 
-{#if !view.header}{@render children?.()}{/if}
-
 {#if view.header}
 	<Overlay />
 	<PhotoViewer />
@@ -232,7 +229,7 @@
 	<!-- Within the thumb's reach, over the timeline. -->
 	{#if phone.on && tools.tool !== 'none'}
 		<div class="toolbar">
-			<span role="status">{TAP[tools.tool as keyof typeof TAP] ?? HINTS[tools.tool]}</span>
+			<span role="status">{TAP[tools.tool] ?? HINTS[tools.tool]}</span>
 			{#if tools.tool === 'measure' && tools.drawing}
 				<button onclick={() => tools.back()}>Undo</button>
 			{/if}
@@ -270,6 +267,8 @@
 			<div style:width="{bar.px}px"></div>
 		</div>
 	{/if}
+{:else}
+	{@render children?.()}
 {/if}
 
 {#if view.flying}
@@ -291,7 +290,7 @@
 		<h2>Keys</h2>
 		<dl>
 			{#each Object.entries(KEYS) as [id, k] (id)}
-				{#if (id !== 'marker' || tools.canMark) && (id !== 'ride' || view.route) && (!EDITING.includes(id) || tools.canEdit)}
+				{#if (id !== 'marker' || tools.canMark) && (id !== 'ride' || view.route) && (!EDIT_KEYS.includes(id) || tools.canEdit)}
 					<dt><kbd>{k.keys}</kbd></dt>
 					<dd>{k.what}</dd>
 				{/if}
