@@ -299,7 +299,10 @@ class Publisher {
 				this.current = label;
 				const up = await upload(
 					(bytes) => (this.sent = from + bytes),
-					(task) => (this.#task = task)
+					(task) => {
+						this.#task = task;
+						if (this.#cancelled) task.cancel(); // pressed while the file was read
+					}
 				);
 				this.#task = null;
 				this.#uploaded.set(key, up);
@@ -311,7 +314,6 @@ class Publisher {
 					let blob = await (
 						await api(`library/${scanId}/publish/${f.name}?spacing=${spacing}`)
 					).blob();
-					this.#stopIfCancelled(); // pressed while the file was read
 					const pic = part === 'thumb' ? await webp(blob) : null;
 					if (pic) {
 						f = { ...f, name: pic.name, size: pic.blob.size, contentType: pic.blob.type };

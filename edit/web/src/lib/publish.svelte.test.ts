@@ -172,3 +172,13 @@ test('a file deleted online since the list was read is sent again', async () => 
 	expect(sent()).toEqual(['raw.laz']);
 	expect(pathsIn(doc()).sort()).toEqual([...online.files.keys()].sort());
 });
+
+test('Cancel stops it even while a file is being read from this computer', async () => {
+	local.reading = async (name) => {
+		if (name === 'Survey.pdf') publisher.cancelUpload();
+	};
+	await publisher.publish(detail, form, false);
+	expect(publisher.stage).toBe('failed');
+	expect(publisher.error).toStartWith('Cancelled');
+	expect(sent()).toEqual(['thumb.png', 'view.bin.gz', 'small.laz', 'raw.laz', 'entrance.webp']);
+});
