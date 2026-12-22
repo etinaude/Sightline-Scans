@@ -19,3 +19,11 @@ test('a search that could not start does not show what an earlier one found', as
 	expect(session.finishError?.text).toBe('The disk is full');
 	expect(cleanup).toMatchObject({ kind: null, looking: false });
 });
+
+test('Esc leaves another tool while the walls are made', () => {
+	session.job = { state: 'running', task: 'walls' };
+	expect(cleanup.escape()).toBe(false);
+	cleanup.kind = 'ghosts';
+	expect(cleanup.escape()).toBe(true);
+	expect(cleanup.kind).toBe('ghosts');
+});

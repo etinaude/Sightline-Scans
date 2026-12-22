@@ -195,16 +195,16 @@ class Cleanup {
 		else if (tools.canEdit && session.undoable) session.undo();
 	}
 
-	// Esc: what's marked first, then the tool.
+	// Esc: what's marked first, then the tool. Whether there was anything to leave.
 	escape() {
-		if (this.busy && !this.looking) return true;
+		if (!this.kind) return false;
+		if (this.busy && !this.looking) return true; // it's being deleted
 		if (this.kind === 'area' && this.count) {
 			this.outlines = [];
 			this.#marks = null;
 			this.#show(0);
 			return true;
 		}
-		if (!this.kind) return false;
 		this.clear();
 		return true;
 	}
