@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { cmText, estimate, SPACING_MAX, SPACING_MIN, toSpacing } from './spacing.ts';
+import {
+	cmText,
+	estimate,
+	SPACING,
+	SPACING_MAX,
+	SPACING_MIN,
+	startSpacing,
+	toSpacing
+} from './spacing.ts';
 
 describe('toSpacing', () => {
 	test('to the millimetre, as publish.py takes it', () => {
@@ -17,6 +25,13 @@ describe('toSpacing', () => {
 		expect(toSpacing(NaN)).toBeNull();
 		expect(toSpacing(Infinity)).toBeNull();
 	});
+});
+
+test('startSpacing: as published, or the default for an older scan', () => {
+	expect(startSpacing(2.5)).toBe(2.5);
+	expect(startSpacing(undefined)).toBe(SPACING);
+	expect(startSpacing(0)).toBe(SPACING);
+	expect(startSpacing(0.25)).toBe(SPACING); // not one publish.py takes
 });
 
 test('cmText: whole centimetres without a point', () => {

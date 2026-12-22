@@ -55,7 +55,7 @@
 	}
 }
 
-// What a page says when it has nothing to show: a big line, and smaller ones under it.
+// A message in the middle of a page: a big line, and smaller ones under it.
 @mixin centred-message {
 	max-width: 520px;
 	text-align: center;
@@ -93,7 +93,8 @@
 	width: 100%;
 	padding: 9px 14px;
 
-	svg {
+	// Global: the icon can be another component's snippet.
+	:global(svg) {
 		flex: none;
 		fill: none;
 		stroke: currentColor;

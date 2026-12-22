@@ -1,3 +1,7 @@
+<script module lang="ts">
+	export { upArrow };
+</script>
+
 <script lang="ts">
 	// A scan on this computer's panel footer, on every tab: Publish, which opens the Publish page
 	// (the spacing is chosen there); or, when it's published and only its Info has changed since,

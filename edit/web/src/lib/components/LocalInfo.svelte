@@ -349,10 +349,6 @@
 	@use 'variables' as *;
 	@use 'mixins' as *;
 
-	.warn {
-		color: $warn;
-	}
-
 	.alt {
 		display: flex;
 		align-items: center;

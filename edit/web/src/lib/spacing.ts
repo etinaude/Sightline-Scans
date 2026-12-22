@@ -15,6 +15,10 @@ export function toSpacing(cm: number): number | null {
 	return Math.min(SPACING_MAX, Math.max(SPACING_MIN, Math.round(cm * 10) / 10));
 }
 
+// The spacing to start from for a scan published at `cm`: the same, or the default for one
+// published before spacings, which kept a percentage of its points instead.
+export const startSpacing = (cm: number | undefined) => (cm && toSpacing(cm) === cm ? cm : SPACING);
+
 // "2.5 cm", "5 cm".
 export const cmText = (cm: number) => `${Number(cm.toFixed(1))} cm`;
 

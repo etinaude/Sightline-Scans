@@ -200,6 +200,10 @@ p.note {
 	margin: 0;
 	font-size: 13px;
 	line-height: 1.45;
+
+	&.warn {
+		color: $warn;
+	}
 }
 
 p.sub {

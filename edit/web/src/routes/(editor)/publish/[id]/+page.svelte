@@ -4,30 +4,24 @@
 	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { account } from '#lib/account.svelte.ts';
-	import { apiJson, buildText, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
+	import { apiJson, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
 	import { cloud, fetchFile } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
 	import PhotoDrop from '#lib/components/PhotoDrop.svelte';
 	import Progress from '#lib/components/Progress.svelte';
+	import { upArrow } from '#lib/components/PublishBar.svelte';
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { countText, fmtDuration, fmtSize, pointsText, smallPhoto } from '#lib/files.ts';
+	import SpacingControl from '#lib/components/SpacingControl.svelte';
+	import { fmtDuration, fmtSize, smallPhoto } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { INFO_PHOTOS } from '#lib/info.ts';
 	import { drafts } from '#lib/info.svelte.ts';
 	import { savedId } from '#lib/library.svelte.ts';
 	import { PACKED, publisher, recordingSize, type FormT } from '#lib/publish.svelte.ts';
-	import {
-		cmText,
-		estimate,
-		SLIDER_MAX,
-		SPACING,
-		SPACING_MAX,
-		SPACING_MIN,
-		toSpacing
-	} from '#lib/spacing.ts';
+	import { SPACING, startSpacing } from '#lib/spacing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { openedTab, type TabT } from '#lib/tabs.ts';
 	import { asMarkers, tools } from '#lib/tools.svelte.ts';
@@ -36,7 +30,6 @@
 		CloudFileT,
 		CloudScanT,
 		InfoAnswerT,
-		ManifestT,
 		MarkerDetailsT,
 		RecordingsT,
 		ScanDetailT
@@ -44,8 +37,6 @@
 	import { view } from '#lib/view.svelte.ts';
 	import { pointSizeFor, type CameraT } from '#lib/viewer/viewer.ts';
 
-	// Fewer points than this look coarse online (each is drawn bigger, so not sparse).
-	const FEW = 10_000;
 	// Pixels across the cover photo at most: a card is a few hundred wide, and the library loads a
 	// cover for every scan.
 	const COVER_SIZE = 1200;
@@ -59,27 +50,33 @@
 
 	let detail = $state.raw<ScanDetailT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
-	let previewError = $state<string | null>(null);
+	let opening = 0; // which open() is current: another scan may be opened before one finishes
+
 	let form = $state<FormT>({ labels: [], public: true, startView: null, recordings: [] });
+	let touched = false; // the form was changed here (so isn't filled again)
+	let filledFrom: string | null = null; // the online copy it was filled from
+	let separate = $state(false); // publish as a new scan even though it was published before
 	// The raw recordings on this computer (null until listed), and whether to publish those ticked
 	// in form.recordings.
 	let recs = $state.raw<RecordingsT | null>(null);
 	let withRecs = $state(false);
-	let opening = 0; // which open() is current: another scan may be opened before one finishes
-	let touched = false; // the form was changed here (so isn't filled again)
-	let separate = $state(false); // publish as a new scan even though it was published before
+
+	let chosen = false; // a spacing was chosen here (or earlier in this tab)
+	let spacingFrom: string | null = null; // the online copy whose spacing was started from
 	let shownFor = ''; // the manifest the preview is of
-	let slid = $state<number | null>(null); // a spacing slid or typed, not yet asked for
-	let typed = $state(''); // the spacing box's text
-	let typing = false; // the box has focus: what's typed there stays as typed
-	let asking: ReturnType<typeof setTimeout> | undefined;
+	let previewError = $state<string | null>(null);
+
+	// What of the copy online can stay (publisher.kept), for one published before; null until known.
+	let kept = $state.raw<Map<string, CloudFileT> | null>(null);
+	let coverBusy = $state(false);
+	let coverError = $state<string | null>(null);
+	let deleting = $state(false);
+	let deleteError = $state.raw<AlertT | null>(null);
 
 	let id = $derived(page.params.id ?? '');
 	let m = $derived(publisher.scanId === id ? publisher.manifest : null);
 	let before = $derived(detail ? cloud.fromSource(detail.folder) : undefined);
 	let existing = $derived<CloudScanT | null>(separate ? null : (before ?? null));
-	// What of the copy online can stay (publisher.kept), for one published before; null until known.
-	let kept = $state.raw<Map<string, CloudFileT> | null>(null);
 	// The recordings to choose from: those here, then any published with it that aren't any more.
 	let recChoices = $derived.by(() => {
 		const here = recs?.recordings ?? [];
@@ -126,10 +123,6 @@
 				.filter(Boolean)
 				.join('; ')
 	);
-	let deleting = $state(false);
-	let deleteError = $state.raw<AlertT | null>(null);
-	let coverBusy = $state(false);
-	let coverError = $state<string | null>(null);
 	let cover = $derived(
 		detail?.info_cover
 			? tokenUrl(`library/${detail.id}/info/cover?v=${detail.info_cover.modified}`)
@@ -151,25 +144,6 @@
 		if (s) return { saved: savedId(s.dir) };
 		return session.changed ? { saved: null } : null;
 	});
-	// The spacing shown as chosen: the one used once the copies are made; and as slid meanwhile.
-	let spacing = $derived(m ? m.spacing : publisher.scanId === id ? publisher.spacing : SPACING);
-	let shownSpacing = $derived(slid ?? spacing);
-	let counts = $derived(new Map(m?.options.map((o) => [o.spacing, o.points]) ?? []));
-	let capNote = $derived(m ? overNote(m, publisher.spacing) : null);
-	// The counts made last, kept while other copies are made, to estimate from as it's slid.
-	let options = $state.raw<{ list: ManifestT['options']; points: number; max: number } | null>(
-		null
-	);
-	// The spacing to say about how many points it keeps: as slid or typed, or while it's made.
-	let estimating = $derived(slid ?? (preparing ? publisher.spacing : null));
-	let guess = $derived(
-		estimating !== null && options ? estimate(options.list, estimating, options.points) : null
-	);
-	let coarse = $derived(
-		m !== null &&
-			m.smallPoints < FEW &&
-			m.options.some((o) => o.spacing < m.spacing && o.points > m.smallPoints)
-	);
 	// Just published (and changed since): not until the online list has it, or an update would
 	// publish it again as a new scan.
 	let listed = $derived(!publisher.published || separate || Boolean(before));
@@ -189,19 +163,7 @@
 	$effect(() => {
 		const stage = publisher.stage;
 		if (detail?.id === id && publisher.scanId !== id && stage !== 'uploading' && stage !== 'failed')
-			untrack(() => publisher.prepare(id, startSpacing(before)));
-	});
-
-	$effect(() => {
-		if (m) options = { list: m.options, points: m.points, max: m.smallMax };
-	});
-
-	const boxText = (cm: number) => String(Number(cm.toFixed(1)));
-
-	// The box shows the spacing, but not over what's being typed in it.
-	$effect(() => {
-		const text = boxText(shownSpacing);
-		if (!typing) typed = text;
+			untrack(() => publisher.prepare(id, startSpacing(before?.spacing)));
 	});
 
 	// Markers are changed here, signed in to edit.
@@ -226,8 +188,6 @@
 		previewError = null;
 		deleteError = null;
 		separate = false;
-		slid = null;
-		options = null;
 		touched = false;
 		if (!configured) {
 			error = { title: "Can't publish", text: NOT_SET_UP };
@@ -280,7 +240,7 @@
 			// published at.
 			chosen = publisher.scanId === scanId;
 			spacingFrom = before?.id ?? null;
-			const cm = chosen ? publisher.spacing : startSpacing(before);
+			const cm = chosen ? publisher.spacing : startSpacing(before?.spacing);
 			// Published before in this tab: ready again, to publish what's changed since.
 			const stage = publisher.stage;
 			if (publisher.scanId !== scanId || stage === 'idle' || stage === 'failed' || stage === 'done')
@@ -321,24 +281,17 @@
 		});
 
 	// Fill again once the online list arrives, unless something was changed already.
-	let filledFrom: string | null = null;
 	$effect(() => {
 		if (!detail || !before || filledFrom === before.id) return;
 		filledFrom = before.id;
 		if (!touched) fill(detail, before);
 	});
 
-	// The spacing a scan was published at (older scans have a percentage instead: the default).
-	const startSpacing = (s: CloudScanT | undefined) =>
-		s?.spacing && toSpacing(s.spacing) === s.spacing ? s.spacing : SPACING;
-
 	// Likewise start again from the spacing it was published at, unless one was chosen.
-	let chosen = false; // a spacing was chosen here (or earlier in this tab)
-	let spacingFrom: string | null = null;
 	$effect(() => {
 		if (!detail || !before || spacingFrom === before.id) return;
 		spacingFrom = before.id;
-		const cm = startSpacing(before);
+		const cm = startSpacing(before.spacing);
 		if (chosen || cm === publisher.spacing || cm === m?.spacing) return;
 		if (publisher.stage === 'preparing' || publisher.stage === 'ready') untrack(() => restart(cm));
 	});
@@ -358,12 +311,10 @@
 		shownFor = key;
 		preview(id, asked, key);
 	});
-	// Gone to another page: what's still opening or downloading mustn't be shown in its view, and a
-	// spacing still to be asked for isn't this scan's any more.
+	// Gone to another page: what's still opening or downloading mustn't be shown in its view.
 	onDestroy(() => {
 		opening++;
 		shownFor = '';
-		clearTimeout(asking);
 	});
 
 	async function preview(scanId: string, asked: number, key: string) {
@@ -423,44 +374,6 @@
 		if (view.showing === 'walls') view.setShow('points'); // the spacing changes the points
 		if (publisher.stage === 'preparing') await publisher.cancelPrepare();
 		if (scanId === id) publisher.prepare(scanId, cm); // not once another page is open
-	}
-
-	// Slid or typed: shown at once, with about how many points it keeps; asked for once it rests
-	// (let go, or stopped typing), as each one is a new set of copies to make.
-	function slide(cm: number, wait = 0) {
-		const s = toSpacing(cm);
-		if (s === null) return;
-		slid = s;
-		clearTimeout(asking);
-		asking = setTimeout(ask, wait);
-	}
-
-	function ask() {
-		clearTimeout(asking);
-		if (slid === null) return;
-		const cm = slid;
-		chooseSpacing(cm).finally(() => {
-			if (slid === cm) slid = null;
-		});
-	}
-
-	function typedSpacing(final: boolean) {
-		const cm = toSpacing(parseFloat(typed.replace(',', '.')));
-		if (cm === null) {
-			if (final) typed = boxText(shownSpacing); // back to what it is
-			return;
-		}
-		if (final) {
-			slide(cm);
-			typed = String(cm);
-		} else slid = cm; // the estimate follows the typing; Enter or leaving the box asks
-	}
-
-	// Why the spacing asked for wasn't used: it'd keep more points than the viewer handles well.
-	function overNote(m: ManifestT, asked: number): string | null {
-		if (m.spacing === asked) return null;
-		const n = counts.get(asked);
-		return `${cmText(asked)} keeps ${n ? pointsText(n) : 'too many points'}, over the viewer's ${m.smallMax / 1e6} M: using ${cmText(m.spacing)}.`;
 	}
 
 	// Which of the copy online can stay, worked out again as the copies or the Info change.
@@ -566,7 +479,7 @@
 		</div>
 	{:else if publisher.stage === 'failed' && publisher.scanId !== id}
 		<p class="error" role="alert">Another scan's upload stopped: {publisher.error}</p>
-		<button class="primary" onclick={() => publisher.prepare(id, startSpacing(before))}>
+		<button class="primary" onclick={() => publisher.prepare(id, startSpacing(before?.spacing))}>
 			Publish this scan instead
 		</button>
 	{:else if done && publisher.published}
@@ -602,12 +515,6 @@
 	{/if}
 {/snippet}
 
-{#snippet upArrow()}
-	<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-		<path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
-	</svg>
-{/snippet}
-
 <MapPage
 	placeholder={error ? error.title : preparing ? 'Making the copies…' : 'Opening…'}
 	loading={!error}
@@ -637,73 +544,7 @@
 	{/if}
 
 	{#if detail}
-		<section>
-			<h2 id="spacing-label">Points shown online</h2>
-			<div class="spacing">
-				<input
-					type="range"
-					min={SPACING_MIN}
-					max={SLIDER_MAX}
-					step="0.5"
-					aria-labelledby="spacing-label"
-					aria-valuetext="One point every {cmText(shownSpacing)}"
-					disabled={uploading}
-					value={Math.min(shownSpacing, SLIDER_MAX)}
-					oninput={(e) => (slid = toSpacing(e.currentTarget.valueAsNumber))}
-					onchange={(e) => slide(e.currentTarget.valueAsNumber, 400)}
-				/>
-				<label class="cm">
-					<input
-						type="text"
-						inputmode="decimal"
-						aria-label="Point spacing in centimetres"
-						title="{SPACING_MIN} to {SPACING_MAX} cm, to the millimetre"
-						disabled={uploading}
-						bind:value={typed}
-						onfocus={() => (typing = true)}
-						oninput={() => typedSpacing(false)}
-						onkeydown={(e) => {
-							if (e.key === 'Enter') typedSpacing(true);
-							if (e.key === 'Escape') {
-								slid = null;
-								typed = boxText(spacing);
-							}
-						}}
-						onblur={() => {
-							typing = false;
-							typedSpacing(true);
-						}}
-					/>
-					cm
-				</label>
-			</div>
-			{#if guess !== null && options && estimating !== m?.spacing}
-				<p class={guess > options.max ? 'note warn' : 'hint'}>
-					About {pointsText(guess)}{guess > options.max
-						? `: over the viewer's ${options.max / 1e6} M`
-						: ''}
-				</p>
-			{/if}
-			{#if preparing}
-				<Progress
-					progress={publisher.build?.progress ?? 0}
-					message={buildText(publisher.build, 'Starting…')}
-				/>
-				<div class="buttons"><button onclick={() => publisher.cancelPrepare()}>Cancel</button></div>
-			{:else if m && (slid ?? m.spacing) === m.spacing}
-				<p class="hint">Keeps {countText(m.smallPoints)} of {pointsText(m.points)}</p>
-				{#if capNote}<p class="note warn">{capNote}</p>{/if}
-				{#if coarse}
-					<p class="note">Only {m.smallPoints.toLocaleString()} points: may look coarse online.</p>
-				{/if}
-				{#if previewError}<Alert title="Couldn't show it" text={previewError} small />{/if}
-			{:else if publisher.scanId === id && publisher.stage === 'failed' && !uploading}
-				<Alert title="Couldn't make the copies" text={publisher.error ?? ''} small />
-				<div class="buttons">
-					<button onclick={() => publisher.prepare(id, publisher.spacing)}>Try again</button>
-				</div>
-			{/if}
-		</section>
+		<SpacingControl scanId={id} {previewError} onchoose={chooseSpacing} />
 
 		<section>
 			{#if before}
@@ -874,45 +715,6 @@
 
 	.error {
 		@include footer-error;
-	}
-
-	.warn {
-		color: $warn;
-	}
-
-	.spacing {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-
-		input[type='range'] {
-			flex: 1;
-			min-width: 0;
-		}
-
-		.cm {
-			display: flex;
-			align-items: center;
-			gap: 5px;
-			font-size: 13px;
-			color: $muted;
-
-			input {
-				width: 58px;
-				padding: 4px 6px;
-				text-align: right;
-				font-variant-numeric: tabular-nums;
-				color: $text;
-			}
-		}
-	}
-
-	.spacing + .hint {
-		margin-top: 6px;
-	}
-
-	.gap {
-		margin: 0 0 10px;
 	}
 
 	.check {
