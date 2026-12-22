@@ -207,6 +207,19 @@ def test_downloads_only_the_scans_own_files(site):
     assert api(site, f'library/{one["id"]}/file/README.txt')[0] == 404
 
 
+def test_a_file_that_cant_be_read_is_an_error_not_a_download(tmp_path):
+    """The error is the whole answer: written after a file's headers, it would be saved as the
+    file."""
+    trip = tmp_path / 'root' / 'trip'
+    trip.mkdir(parents=True)
+    cloudio.write_pcd(str(trip / 'map.pcd'), *blob(50))
+    (trip / 'private.txt').write_text('x' * 3000)
+    (trip / 'private.txt').chmod(0)
+    with running(tmp_path / 'root', tmp_path / 'cache' / 'views') as app:
+        status, _, body = api(app, f'library/{library.make_id("trip")}/file/private.txt')
+    assert status == 500 and 'Permission denied' in json.loads(body)['error']
+
+
 def test_markers_photos_are_listed_and_served(tmp_path):
     """A marker's photos (in photos/) that are there go in its details, with their sizes, and a
     name that couldn't be one is dropped when read. Any photo there is served, as one just added

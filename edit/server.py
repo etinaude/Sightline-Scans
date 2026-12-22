@@ -980,20 +980,24 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _handle(self):
+        self.answered = False
         try:
             self._route()
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             self.close_connection = True
         except Exception as e:  # report it rather than drop the connection
             self.close_connection = True  # an unread request body must not be parsed as a request
+            if self.answered:  # part way through a file: an error here would be saved as part of it
+                return
             code, msg = ((e.code, str(e)) if isinstance(e, (HttpError, scaninfo.InfoError))
                          else (500, f'{type(e).__name__}: {e}'))
-            with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the client has gone
+            with contextlib.suppress(ConnectionError):  # the client has gone
                 self._send(code, {'error': msg})
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _handle
 
     def _head(self, code, ctype, length, cache, headers):
+        self.answered = True
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(length))
@@ -1013,9 +1017,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _send_file(self, path, ctype, headers=(), cache='no-store'):
-        self._head(200, ctype, os.path.getsize(path), cache, headers)
-        if self.command != 'HEAD':
-            with open(path, 'rb') as f:
+        with open(path, 'rb') as f:
+            self._head(200, ctype, os.fstat(f.fileno()).st_size, cache, headers)
+            if self.command != 'HEAD':
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
 
     def _web(self, parts):
