@@ -33,6 +33,7 @@ livox_connect
 LIVOX_LAUNCH=(ros2 launch --noninteractive "$here/mid360s.launch.py" lidar_ip:="$LIDAR_IP"
   host_ip:="$LIVOX_HOST_IP" out_dir:="$OUT_DIR" xfer_format:=1 rviz:=false record:=true)
 
+mkdir -p "$OUT_DIR"
 log_step "Recording to $(hl "$OUT_DIR/bag")"
 log_warn "Hold the rig still for 10 s, then walk slowly. Ctrl-C stops."
 (

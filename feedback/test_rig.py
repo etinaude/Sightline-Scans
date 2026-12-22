@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rig  # noqa: E402
 
 # Like scan.sh: writes the bag until Ctrl-C, then closes it. FAIL=msg prints that and exits 1
-# before recording; DIE=n stops by itself after n writes; NODATA=1 never writes.
+# before recording; DIE=n stops by itself after n writes; NODATA=1 never writes; SAY=msg prints that
+# once it records.
 FAKE = textwrap.dedent('''\
     #!/usr/bin/env bash
     out=$2
@@ -27,6 +28,7 @@ FAKE = textwrap.dedent('''\
     if [ -n "${NODATA:-}" ]; then while :; do sleep 0.05; done; fi
     for i in $(seq 1000); do
       head -c 262144 /dev/zero >> "$out/bag/bag_0.mcap"
+      if [ "$i" = 1 ]; then echo "${SAY:-}" >&2; fi
       if [ "$i" = "${DIE:-0}" ]; then exit 3; fi
       sleep 0.05
     done
@@ -138,6 +140,15 @@ class RigTest(unittest.TestCase):
             time.sleep(0.02)
         self.assertFalse(alive(pid))
 
+    def test_a_disk_that_stops_saving_shows_while_recording_and_after(self):
+        r = self.make(SAY="The recording isn't being saved: check the SSD and its cable.")
+        r.press(time.monotonic())
+        self.run_until(r, 'rec')
+        self.assertEqual(r.status(time.monotonic())['warn'], 'SSD not saving')
+        r.stop(time.monotonic())
+        self.run_until(r, 'error')
+        self.assertEqual(r.status(time.monotonic())['msg'], 'SSD not saving')
+
     def test_no_data_in_time_gives_up(self):
         self.enterContext(mock.patch.object(rig, 'START_TIMEOUT', 0.3))
         r = self.make(NODATA='1')
@@ -216,10 +227,10 @@ class ReasonsTest(unittest.TestCase):
     def test_our_scripts_still_say_what_reasons_looks_for(self):
         """A reworded message would show as "Couldn't start (1)" on the display."""
         theirs = {'bind failed': 'the driver', 'Not authorized': 'nmcli',
-                  'activation failed': 'nmcli'}
+                  'activation failed': 'nmcli', 'Read-only file system': 'mkdir'}
         scripts = ''.join(p.read_text() for folder in ('scan', 'scripts')
                           for p in sorted((rig.ROOT / folder).glob('*.sh')))
-        for needle, _ in rig.REASONS:
+        for needle, _ in (rig.NOT_SAVING, *rig.REASONS):
             if needle not in theirs:
                 self.assertIn(needle, scripts)
 

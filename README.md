@@ -172,6 +172,7 @@ It hasn't been printed yet, so print `fit_test_foot.step` first to check it fits
 | `isn't installed` or `isn't built`        | Re-run `./install.sh`                                                                                   |
 | The map smears, or Process makes no map   | Hold the rig still for the first 10 s and walk more slowly; start where there's detail                  |
 | The power was cut mid-scan                | Process it as usual: the bag is repaired first, and loses at most its last 10 s                         |
+| The display says _SSD not saving_         | Check the SSD and its cable, then record again: some of this recording is lost                          |
 | The display says _No signal_              | `feedback/setup.sh --check`, then `journalctl -u cave-rig`; check TX goes to the display's RX           |
 | The button does nothing                   | `journalctl -u cave-rig` says why                                                                       |
 | _Sign-in isn't allowed from this address_ | Open the editor at `localhost`, not `127.0.0.1`                                                         |

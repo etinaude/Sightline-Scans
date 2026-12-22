@@ -53,11 +53,13 @@ livox_find_lidar() {
   return 1
 }
 
-# Stop a background loop started with ( while sleep N; do ...; done ) &. Its sleep gets INT
-# because TERM would print "Terminated".
+# Stop a background loop started with ( while sleep N; do ...; done ) &. The loop dies before what
+# it's running, which it would otherwise report as failed.
 livox_stop_loop() {
-  pkill -INT -P "$1" 2>/dev/null || true
-  kill "$1" 2>/dev/null || true
+  local running
+  running=$(pgrep -P "$1" || true)
+  # shellcheck disable=SC2086  # one argument a process
+  kill "$1" $running 2>/dev/null || true
 }
 
 # Put the lidar port on the lidar's subnet and, unless LIDAR_IP is set, find the lidar.
@@ -91,24 +93,24 @@ livox_supervise() {
   while kill -0 "$LIVOX_LAUNCH_PID" 2>/dev/null; do
     wait "$LIVOX_LAUNCH_PID" || true
   done
-  trap - INT TERM HUP
   livox_stop_loop "$syncer"
-  livox_sync_bag  # the bag's index and metadata.yaml, written as it closed
+  livox_sync_session  # the bag's index and metadata.yaml, written as it closed
+  trap - INT TERM HUP
 }
 
-# Force the bag onto the disk every LIVOX_SYNC_SECONDS: Linux can otherwise keep 30 s or more of
-# what was written in memory, lost in a power cut. A bag cut off that way loses at most that much
+# Force the session onto the disk every LIVOX_SYNC_SECONDS: Linux can otherwise keep 30 s or more
+# of what was written in memory, lost in a power cut. A bag cut off that way loses at most that much
 # and opens again after `ros2 bag reindex` (process.sh does it).
 livox_sync_loop() {
   while sleep "$LIVOX_SYNC_SECONDS"; do
-    livox_sync_bag
+    livox_sync_session
   done
 }
 
-livox_sync_bag() {
-  if [ -d "$OUT_DIR/bag" ]; then
-    sync "$OUT_DIR/bag" "$OUT_DIR/bag"/* 2>/dev/null || true
-  fi
+# The only sign of a failing disk: the recorder drops what it can't write without a word.
+livox_sync_session() {
+  find "$OUT_DIR" -exec sync {} + ||
+    log_error "The recording isn't being saved: check the SSD and its cable."
 }
 
 livox_stop() {

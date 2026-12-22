@@ -67,8 +67,10 @@ TRUST_RATE = 1e5          # B/s: a slower measured rate (a stall) isn't used to 
 REOPEN = 10.0             # s between tries to open the display's serial port
 BAUD = 115200             # the display's: board.hpp's LINK_BAUD
 
-# What scan.sh, or the driver or nmcli under it, says when it fails, shortened to fit the display.
+# What scan.sh, or what it runs, says when it fails, shortened to fit the display.
+NOT_SAVING = ("isn't being saved", 'SSD not saving')
 REASONS = (
+    ('Read-only file system', 'SSD is read-only'),
     ('No Ethernet link', 'LiDAR not connected'),
     ('No lidar found', 'LiDAR not found'),
     ('bind failed', 'LiDAR port busy'),
@@ -325,6 +327,7 @@ class Recorder:
     def __init__(self, cmd, session):
         self.session = session
         self.lines = collections.deque(maxlen=50)
+        self.not_saving = False  # data has been lost, even if later writes work
         log('Starting:', ' '.join(cmd))
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -336,6 +339,7 @@ class Recorder:
         for line in self.proc.stdout:
             line = line.rstrip()
             self.lines.append(line)
+            self.not_saving = self.not_saving or NOT_SAVING[0] in line
             log(f'  | {line}')
         self.proc.stdout.close()
 
@@ -499,7 +503,7 @@ class Rig:
         # Its last lines, which say why, may still be in the pipe. Not for ever: a process it left
         # behind can hold the pipe open.
         self.recorder.reader.join(timeout=1)
-        lines = list(self.recorder.lines)
+        lines, not_saving = list(self.recorder.lines), self.recorder.not_saving
         self.recorder = None
         log(f'Recorder exited with {code}')
         self.measure(now)
@@ -507,7 +511,9 @@ class Rig:
             self.end_at = self.end_at or now
             self.last_t, self.last_size = self.end_at - self.rec_at, self.size
             self.last_rate = self.size / max(self.last_t, 1)
-        if self.state == 'stopping':
+        if not_saving:
+            self.msg = NOT_SAVING[1]
+        elif self.state == 'stopping':
             self.msg = self.stop_reason  # asked to stop: only our own reason is an error
         elif self.state == 'starting':
             self.msg = reason(lines, f'Couldn\'t start ({code})')
@@ -556,6 +562,8 @@ class Rig:
         if self.state in ('starting', 'rec') and now < self.hint_until:
             return f'Hold {HOLD_TO_STOP:g} s to stop'
         if self.state == 'rec':
+            if self.recorder.not_saving:
+                return NOT_SAVING[1]
             if self.lidar == 0:
                 return 'LiDAR unplugged'
             if now - self.grew_at > STALL:
