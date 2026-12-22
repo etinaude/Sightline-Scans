@@ -47,10 +47,8 @@ def labels_for(paths):
         if names.count(n) > 1:
             n = os.path.join(os.path.basename(os.path.dirname(os.path.abspath(p))), n)
         labels.append(n)
-    for i, l in enumerate(labels):
-        if labels.count(l) > 1:
-            labels[i] = f'{l} ({labels[:i + 1].count(l)})'
-    return labels
+    return [f'{l} ({labels[:i + 1].count(l)})' if labels.count(l) > 1 else l
+            for i, l in enumerate(labels)]
 
 
 def out_dir_for(out):

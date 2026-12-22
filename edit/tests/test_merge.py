@@ -173,6 +173,9 @@ def test_a_merged_map_can_be_merged_again(pieces, tmp_path):
 def test_labels_tell_repeated_names_apart():
     assert main.labels_for(['/x/s1/map.pcd', '/x/s2/map.pcd', '/y/b.pcd']) == \
         ['s1/map.pcd', 's2/map.pcd', 'b.pcd']
+    # The same session's map dropped three times: numbered, none the same.
+    assert main.labels_for(['/a/trip/map.pcd', '/b/trip/map.pcd', '/c/trip/map.pcd']) == \
+        ['trip/map.pcd (1)', 'trip/map.pcd (2)', 'trip/map.pcd (3)']
 
 
 def test_coverage_tells_a_patch_on_a_wall_from_the_same_surface():
