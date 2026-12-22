@@ -15,6 +15,7 @@
 
 	let job = $state<{ done: number; total: number } | null>(null);
 	let done = $state<'Downloaded' | 'Cancelled' | null>(null); // how the last one went
+	let savedAs = $state(''); // the last one's name, which the Save dialog can change
 	let error = $state<string | null>(null);
 	let stop: AbortController | null = null;
 	let fade: ReturnType<typeof setTimeout> | undefined;
@@ -54,7 +55,9 @@
 			const name = await saveZip(zipPlan(scan, link), signal, (done, total) => {
 				if (!signal.aborted) job = { done, total };
 			});
-			if (name) finished('Downloaded');
+			if (!name) return;
+			savedAs = name;
+			finished('Downloaded');
 		} catch (err) {
 			const message = (err as Error).message;
 			if (signal.aborted) finished('Cancelled');
@@ -111,7 +114,7 @@
 		</button>
 	{/if}
 	<span class="said" role="status">
-		{done === 'Downloaded' ? `Downloaded ${plan?.zip}` : done ? 'Download cancelled' : ''}
+		{done === 'Downloaded' ? `Downloaded ${savedAs}` : done ? 'Download cancelled' : ''}
 	</span>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
