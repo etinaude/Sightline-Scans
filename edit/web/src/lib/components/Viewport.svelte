@@ -2,13 +2,14 @@
 	// The 3D view and everything drawn over it. Its keys work on every page with a map.
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import CleanupBar from '#lib/components/CleanupBar.svelte';
+	import KeysHelp from '#lib/components/KeysHelp.svelte';
 	import Lasso from '#lib/components/Lasso.svelte';
 	import Overlay from '#lib/components/Overlay.svelte';
 	import PhotoViewer from '#lib/components/PhotoViewer.svelte';
 	import RangeBar from '#lib/components/RangeBar.svelte';
 	import Timeline from '#lib/components/Timeline.svelte';
 	import { cleanup } from '#lib/cleanup.svelte.ts';
-	import { BINDINGS, KEYS, typing, type KeyIdT } from '#lib/keys.ts';
+	import { BINDINGS, typing, type KeyIdT } from '#lib/keys.ts';
 	import { EDITOR } from '#lib/mode.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { HINTS, tools } from '#lib/tools.svelte.ts';
@@ -31,7 +32,6 @@
 
 	let canvas = $state.raw<HTMLCanvasElement>();
 	let help = $state(false);
-	const EDIT_KEYS: string[] = ['level', 'ghosts', 'area', 'delete', 'undo'] satisfies KeyIdT[];
 
 	onMount(() => {
 		view.attach(canvas!, onerror);
@@ -50,7 +50,7 @@
 	});
 
 	// What a tool wants tapped, on a phone: the keys in HINTS aren't there.
-	const TAP: Partial<Record<keyof typeof HINTS, string>> = {
+	const TAP: typeof HINTS = {
 		measure: 'Tap points',
 		section: 'Tap the passage'
 	};
@@ -286,39 +286,7 @@
 	</div>
 {/if}
 
-{#if help}
-	<div class="help-back" role="presentation" onclick={() => (help = false)}></div>
-	<div class="help" role="dialog" aria-label="Keys">
-		<h2>Keys</h2>
-		<dl>
-			{#each Object.entries(KEYS) as [id, k] (id)}
-				{#if (id !== 'marker' || tools.canMark) && (id !== 'ride' || view.route) && (!EDIT_KEYS.includes(id) || tools.canEdit)}
-					<dt><kbd>{k.keys}</kbd></dt>
-					<dd>{k.what}</dd>
-				{/if}
-			{/each}
-			<dt><kbd>Drag</kbd></dt>
-			<dd>Turn · right-drag or Shift-drag pans · scroll zooms</dd>
-			<dt><kbd>Double-click</kbd></dt>
-			<dd>Orbit around that point</dd>
-			<dt><kbd>Side bar</kbd></dt>
-			<dd>
-				Drag a handle to hide above or below · right-click to cut there · by intensity when coloured
-				by it
-			</dd>
-			<dt><kbd>Timeline</kbd></dt>
-			<dd>
-				Click or drag to go to a moment of the scan{tools.canEdit
-					? ' · drag an end in to cut it off'
-					: ''}
-			</dd>
-			{#if tools.canEdit}
-				<dt><kbd>Area</kbd></dt>
-				<dd>Drag to draw · Alt takes away · right-drag turns</dd>
-			{/if}
-		</dl>
-	</div>
-{/if}
+{#if help}<KeysHelp onclose={() => (help = false)} />{/if}
 
 <style lang="scss">
 	@use 'variables' as *;
@@ -482,47 +450,5 @@
 		pointer-events: none;
 		max-width: 70vw;
 		text-align: center;
-	}
-
-	.help-back {
-		position: fixed;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.45);
-		z-index: 30;
-	}
-
-	.help {
-		position: fixed;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		background: $panel;
-		border: 1px solid $line;
-		border-radius: 10px;
-		padding: 16px 20px;
-		z-index: 31;
-		max-height: 85vh;
-		overflow-y: auto;
-
-		dl {
-			display: grid;
-			grid-template-columns: auto 1fr;
-			gap: 6px 14px;
-			margin: 0;
-		}
-
-		dd {
-			margin: 0;
-		}
-	}
-
-	kbd {
-		font-family: $mono;
-		font-size: 12px;
-		background: $button;
-		border: 1px solid $button-line;
-		border-radius: 4px;
-		padding: 1px 6px;
-		white-space: nowrap;
 	}
 </style>
