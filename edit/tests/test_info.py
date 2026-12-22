@@ -117,7 +117,7 @@ def test_the_entrance_photo(site, root):
 
     assert send(site, f'library/{scan}/info/photo', 'PUT', raw=b'<svg/>')[0] == 415
     try:
-        scaninfo.write_photo(str(folder), WEBP + bytes(scaninfo.PHOTO_MAX))
+        scaninfo.write_photo(str(folder), WEBP + bytes(scaninfo.PHOTO_MAX), 'photo')
         raise AssertionError('took a photo too big')
     except scaninfo.InfoError as e:
         assert e.code == 413

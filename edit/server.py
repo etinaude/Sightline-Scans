@@ -526,7 +526,7 @@ class App:
                          'recordings': recordings.made_from(self.out_root, scan.dir,
                                                             scan.report),
                          # Its Info and markers, which a save takes as they are then.
-                         'place': None if scaninfo.problem(scan) else scaninfo.place(scan)}
+                         'place': scaninfo.place(scan)}
         return job, self.suggest_name(scan)
 
     def suggest_name(self, scan):
@@ -949,6 +949,13 @@ def _spacing(value, text=False):
     return spacing
 
 
+def _check_changeable(scan):
+    """A 409 if the scan's Info and markers can't be changed (info.why_read_only)."""
+    why = scaninfo.why_read_only(scan)
+    if why:
+        raise HttpError(409, why)
+
+
 def _attachment(name):
     """Content-Disposition to save a file as name: an ASCII name for old browsers, and the real
     one (RFC 6266), so any name fits in a header."""
@@ -982,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except Exception as e:  # report it rather than drop the connection
             self.close_connection = True  # an unread request body must not be parsed as a request
-            code, msg = ((e.code, str(e)) if isinstance(e, HttpError)
+            code, msg = ((e.code, str(e)) if isinstance(e, (HttpError, scaninfo.InfoError))
                          else (500, f'{type(e).__name__}: {e}'))
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the client has gone
                 self._send(code, {'error': msg})
@@ -1304,58 +1311,43 @@ class Handler(BaseHTTPRequestHandler):
                                     'tags': scan.tags})
         if rest == [] and get:
             return answer()
-        why = scaninfo.problem(scan)
-        try:
-            if len(rest) == 2 and rest[0] == 'files':
-                return self._info_file(where, rest[1], why, answer)
-            if rest == [] and self.command == 'PUT':
-                body = self._json_body()
-                if why:
-                    raise scaninfo.InfoError(409, why)
-                scaninfo.write(where, body)
-                return answer()
-            key = rest[0] if len(rest) == 1 and rest[0] in scaninfo.PHOTO_STEMS else None
-            if key and get:
-                path = None if why else scaninfo.photo_path(where, key)
-                if path is None or not self.app.library.inside(path):
-                    raise HttpError(404, 'No photo')
-                return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]])
-            if key and self.command == 'PUT':
-                length = self._length()
-                if length > scaninfo.PHOTO_MAX:
-                    raise HttpError(413, f'The photo is too big (at most '
-                                         f'{scaninfo.PHOTO_MAX >> 20} MB)')
-                data = self._read(length, 'Photo')
-                if why:
-                    raise scaninfo.InfoError(409, why)
-                scaninfo.write_photo(where, data, key)
-                return answer()
-            if key and self.command == 'DELETE':
-                if why:
-                    raise scaninfo.InfoError(409, why)
-                scaninfo.remove_photo(where, key)
-                return answer()
-        except scaninfo.InfoError as e:
-            raise HttpError(e.code, str(e))
+        if len(rest) == 2 and rest[0] == 'files':
+            return self._info_file(scan, where, rest[1], answer)
+        if rest == [] and self.command == 'PUT':
+            body = self._json_body()
+            _check_changeable(scan)
+            scaninfo.write(where, body)
+            return answer()
+        key = rest[0] if len(rest) == 1 and rest[0] in scaninfo.PHOTO_STEMS else None
+        if key and get:
+            path = None if scaninfo.why_read_only(scan) else scaninfo.photo_path(where, key)
+            if path is None or not self.app.library.inside(path):
+                raise HttpError(404, 'No photo')
+            return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]])
+        if key and self.command == 'PUT':
+            length = self._length()
+            scaninfo.check_photo_size(length)
+            data = self._read(length, 'Photo')
+            _check_changeable(scan)
+            scaninfo.write_photo(where, data, key)
+            return answer()
+        if key and self.command == 'DELETE':
+            _check_changeable(scan)
+            scaninfo.remove_photo(where, key)
+            return answer()
         raise HttpError(404, 'Not found')
 
-    def _info_file(self, where, name, why, answer):
+    def _info_file(self, scan, where, name, answer):
         """One of the files added to the Info: downloaded, added (or replaced), or taken away."""
         if self.command in ('GET', 'HEAD'):
-            path = None if why else scaninfo.file_path(where, name)
+            path = None if scaninfo.why_read_only(scan) else scaninfo.file_path(where, name)
             if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No such file')
             return self._send_file(path, 'application/octet-stream',
                                    [('Content-Disposition', _attachment(name))])
-        if why:
-            raise scaninfo.InfoError(409, why)
+        _check_changeable(scan)
         if self.command == 'PUT':
-            length = self._length()
-            try:
-                scaninfo.write_file(where, name, length, self.rfile.read)
-            except scaninfo.InfoError:
-                self.close_connection = True  # what's left of the body isn't read
-                raise
+            scaninfo.write_file(where, name, self._length(), self.rfile.read)
             return answer()
         if self.command == 'DELETE':
             scaninfo.remove_file(where, name)
@@ -1420,28 +1412,17 @@ class Handler(BaseHTTPRequestHandler):
         """A photo for one of the scan's markers (made small by the page), kept in its folder
         under a new name, which the answer gives. It's on no marker until the markers are put."""
         length = self._length()
-        if length > scaninfo.PHOTO_MAX:
-            raise HttpError(413, f'The photo is too big (at most {scaninfo.PHOTO_MAX >> 20} MB)')
+        scaninfo.check_photo_size(length)
         data = self._read(length, 'Photo')
-        why = scaninfo.problem(scan)
-        try:
-            if why:
-                raise scaninfo.InfoError(409, why)
-            return self._send(200, {'name': scaninfo.add_marker_photo(scaninfo.place(scan), data)})
-        except scaninfo.InfoError as e:
-            raise HttpError(e.code, str(e))
+        _check_changeable(scan)
+        return self._send(200, {'name': scaninfo.add_marker_photo(scaninfo.place(scan), data)})
 
     def _put_markers(self, scan):
         """The scan's markers, as placed on the Publish page, in place of its own. The answer is
         them as they now are, with their photos (as the scan's details have them)."""
         body = self._json_body()
-        why = scaninfo.problem(scan)
-        try:
-            if why:
-                raise scaninfo.InfoError(409, why)
-            scan.markers = scaninfo.set_markers(scaninfo.place(scan), body.get('markers'))
-        except scaninfo.InfoError as e:
-            raise HttpError(e.code, str(e))
+        _check_changeable(scan)
+        scan.markers = scaninfo.set_markers(scaninfo.place(scan), body.get('markers'))
         return self._send(200, scan.marker_details())
 
     def _upload_path(self, job, fid):

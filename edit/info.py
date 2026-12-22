@@ -109,16 +109,16 @@ def _entrance(value, strict):
 
 
 def _tags(value, strict):
-    if not isinstance(value, list) or (strict and (
-            len(value) > MAX_TAGS or not all(isinstance(t, str) and TAG.match(t) for t in value))):
-        if strict:
-            raise InfoError(400, 'Bad tags')
+    """The tag ids in value, each once, at most MAX_TAGS. Strict: anything else is an error, not
+    left out."""
+    def good(t):
+        return isinstance(t, str) and TAG.match(t)
+    if strict and not (isinstance(value, list) and len(value) <= MAX_TAGS
+                       and all(good(t) for t in value)):
+        raise InfoError(400, 'Bad tags')
+    if not isinstance(value, list):
         return []
-    out = []
-    for t in value:
-        if isinstance(t, str) and TAG.match(t) and t not in out:
-            out.append(t)
-    return out[:MAX_TAGS]
+    return list(dict.fromkeys(t for t in value if good(t)))[:MAX_TAGS]
 
 
 def _text(value, most):
@@ -195,17 +195,18 @@ def _at(where):
     return where if isinstance(where, Place) else Place(where)
 
 
-def _json(path):
+def read_json(path):
+    """A JSON file's object, or None if there's none (missing, unreadable, or not an object)."""
     try:
         with open(path, encoding='utf-8') as f:
             value = json.load(f)
-        return value if isinstance(value, dict) else {}
+        return value if isinstance(value, dict) else None
     except (OSError, ValueError):
-        return {}
+        return None
 
 
 def _raw(where):
-    return _json(_at(where).path(FILE))
+    return read_json(_at(where).path(FILE)) or {}
 
 
 def read(where):
@@ -220,7 +221,7 @@ def read(where):
     return info
 
 
-def problem(scan):
+def why_read_only(scan):
     """Why a library scan's info can't be changed, or None."""
     if scan.kind == 'saving':
         return "It's still being saved."
@@ -238,13 +239,18 @@ def state(scan):
                 st = os.stat(where.path(info[key]))
                 return {'name': info[key], 'size': st.st_size, 'modified': st.st_mtime_ns}
         return None
-    why = problem(scan)
+    why = why_read_only(scan)
     return {'info': info, 'info_photo': photo('photo'), 'info_cover': photo('cover'),
             'info_files': list_files(where),
             'info_problem': why, 'info_writable': why is None and os.access(scan.dir, os.W_OK)}
 
 
-class _Keep:
+# The server answers on many threads: info.json is read, changed and written back under this, so
+# two saves at once (an autosave and a photo, say) can't drop one another's changes.
+_SAVING = threading.RLock()
+
+
+class _FolderTimeKept:
     """Puts the folder's modified time back after writing in it (see the module's note). Writes
     at once in one folder share the time from before the first, put back after the last."""
 
@@ -290,9 +296,16 @@ def _writable(where):
         raise _refused(where.dir, PermissionError(errno.EACCES, 'read-only'))
 
 
-# The server answers on many threads: info.json is read, changed and written back under this, so
-# two saves at once (an autosave and a photo, say) can't drop one another's changes.
-_SAVING = threading.RLock()
+@contextlib.contextmanager
+def _changing(where):
+    """Change files there: refused at once if its folder is read-only, then with the folder's
+    time kept and an OSError explained (_refused)."""
+    _writable(where)
+    with _FolderTimeKept(where.dir):
+        try:
+            yield
+        except OSError as e:
+            raise _refused(where.dir, e)
 
 
 def write_whole(path, data):
@@ -325,70 +338,56 @@ def write(where, body):
     stay as they are."""
     values = validate(body)
     where = _at(where)
-    _writable(where)
-    with _Keep(where.dir), _SAVING:
-        try:
-            current = read(where) or empty()
-            _save(where, {**values, **{key: current[key] for key in PHOTO_STEMS}})
-        except OSError as e:
-            raise _refused(where.dir, e)
+    with _changing(where), _SAVING:
+        current = read(where) or empty()
+        _save(where, {**values, **{key: current[key] for key in PHOTO_STEMS}})
     return read(where)
 
 
-def photo_ext(data):
-    """A photo's extension from its first bytes: .webp, .jpg, or None for anything else (the
-    Info's photos, and the markers' photos)."""
+def check_photo_size(length):
+    """Before a photo (the Info's, or a marker's) is read: too big is an InfoError."""
+    if length > PHOTO_MAX:
+        raise InfoError(413, f'The photo is too big (at most {PHOTO_MAX >> 20} MB)')
+
+
+def _photo_ext(data):
+    """A photo's extension from its first bytes, .webp or .jpg; anything else is an InfoError."""
+    check_photo_size(len(data))
     if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
         return '.webp'
     if data[:3] == b'\xff\xd8\xff':
         return '.jpg'
-    return None
+    raise InfoError(415, 'The photo must be a WebP or JPEG image')
 
 
-def write_photo(where, data, key='photo'):
+def write_photo(where, data, key):
     """One of the Info's photos (WebP, or JPEG; key as in PHOTO_STEMS), in place of any before
     it."""
-    if len(data) > PHOTO_MAX:
-        raise InfoError(413, f'The photo is too big (at most {PHOTO_MAX >> 20} MB)')
-    ext = photo_ext(data)
-    if not ext:
-        raise InfoError(415, 'The photo must be a WebP or JPEG image')
-    name = PHOTO_STEMS[key] + ext
+    name = PHOTO_STEMS[key] + _photo_ext(data)
     where = _at(where)
-    _writable(where)
-    with _Keep(where.dir), _SAVING:
-        try:
-            write_whole(where.path(name), data)
-            for other in _photo_names(key):
-                if other != name and os.path.isfile(where.path(other)):
-                    os.remove(where.path(other))
-            _save(where, {**(read(where) or empty()), key: name})
-        except OSError as e:
-            raise _refused(where.dir, e)
+    with _changing(where), _SAVING:
+        write_whole(where.path(name), data)
+        for other in _photo_names(key):
+            if other != name and os.path.isfile(where.path(other)):
+                os.remove(where.path(other))
+        _save(where, {**(read(where) or empty()), key: name})
     return read(where)
 
 
-def remove_photo(where, key='photo'):
+def remove_photo(where, key):
+    where = _at(where)
     with _SAVING:
-        return _remove_photo(_at(where), key)
-
-
-def _remove_photo(where, key):
-    info = read(where)
-    if not info or not info[key]:
-        return info
-    _writable(where)
-    with _Keep(where.dir):
-        try:
+        info = read(where)
+        if not info or not info[key]:
+            return info
+        with _changing(where):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(where.path(info[key]))
             _save(where, {**info, key: None})
-        except OSError as e:
-            raise _refused(where.dir, e)
-    return read(where)
+        return read(where)
 
 
-def photo_path(where, key='photo'):
+def photo_path(where, key):
     where = _at(where)
     info = read(where)
     return where.path(info[key]) if info and info[key] else None
@@ -469,7 +468,6 @@ def check_file(where, name, length):
         raise InfoError(413, f'{name} is too big (at most {FILE_MAX >> 20} MB)')
     if file_path(where, name) is None and len(list_files(where)) >= MAX_FILES:
         raise InfoError(409, f'The Info has {MAX_FILES} files already, the most it takes')
-    _writable(_at(where))
 
 
 def receive(read_chunk, length, f):
@@ -491,7 +489,7 @@ def write_file(where, name, length, read_chunk):
     where = _at(where)
     check_file(where, name, length)
     files = where.path(FILES)
-    with _Keep(where.dir):
+    with _changing(where):
         tmp = os.path.join(files, f'.{name}.{secrets.token_hex(4)}.part')
         try:
             os.makedirs(files, exist_ok=True)
@@ -500,8 +498,6 @@ def write_file(where, name, length, read_chunk):
             if left:
                 raise InfoError(400, f'{name}: the upload stopped before the end')
             os.replace(tmp, os.path.join(files, name))
-        except OSError as e:
-            raise _refused(where.dir, e)
         finally:
             with contextlib.suppress(OSError):
                 os.remove(tmp)
@@ -514,14 +510,10 @@ def remove_file(where, name):
     if path is None:
         raise InfoError(404, 'No such file')
     files = where.path(FILES)
-    _writable(where)
-    with _Keep(where.dir):
-        try:
-            os.remove(path)
-            if not os.listdir(files):
-                os.rmdir(files)
-        except OSError as e:
-            raise _refused(where.dir, e)
+    with _changing(where):
+        os.remove(path)
+        if not os.listdir(files):
+            os.rmdir(files)
 
 
 def validate_markers(value):
@@ -551,7 +543,7 @@ def validate_markers(value):
 def read_markers(where):
     """The markers kept there, each with the names in its photos that could be one's
     (photos_there says which are there)."""
-    markers = _json(_at(where).path(MARKERS)).get('markers')
+    markers = (read_json(_at(where).path(MARKERS)) or {}).get('markers')
     out = []
     for m in markers if isinstance(markers, list) else []:
         if not (isinstance(m, dict) and isinstance(m.get('p'), list) and len(m['p']) == 3):
@@ -606,35 +598,23 @@ def set_markers(where, value):
     where = _at(where)
     if any(marker_photo(where, n) is None for m in markers for n in m.get('photos', [])):
         raise InfoError(409, "A marker's photo isn't here any more: take it off and add it again")
-    _writable(where)
-    with _Keep(where.dir), _SAVING:
-        try:
-            before = {n for m in read_markers(where) for n in m['photos']}
-            write_markers(where, markers, _json(where.path(MARKERS)).get('levelled', False))
-            # Only those that were on a marker: one just added is on none until the page sends it.
-            for n in before - {n for m in markers for n in m.get('photos', [])}:
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(os.path.join(where.path(PHOTO_DIR), n))
-        except OSError as e:
-            raise _refused(where.dir, e)
+    with _changing(where), _SAVING:
+        before = {n for m in read_markers(where) for n in m['photos']}
+        levelled = (read_json(where.path(MARKERS)) or {}).get('levelled', False)
+        write_markers(where, markers, levelled)
+        # Only those that were on a marker: one just added is on none until the page sends it.
+        for n in before - {n for m in markers for n in m.get('photos', [])}:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(where.path(PHOTO_DIR), n))
     return read_markers(where)
 
 
 def add_marker_photo(where, data):
     """A photo for a marker (WebP or JPEG, made small by the page), kept in photos/ under a new
     name, which it returns. It's on no marker until set_markers puts it on one."""
-    if len(data) > PHOTO_MAX:
-        raise InfoError(413, f'The photo is too big (at most {PHOTO_MAX >> 20} MB)')
-    ext = photo_ext(data)
-    if not ext:
-        raise InfoError(415, 'The photo must be a WebP or JPEG image')
+    name = secrets.token_hex(6) + _photo_ext(data)
     where = _at(where)
-    _writable(where)
-    name = secrets.token_hex(6) + ext
-    with _Keep(where.dir):
-        try:
-            os.makedirs(where.path(PHOTO_DIR), exist_ok=True)
-            write_whole(os.path.join(where.path(PHOTO_DIR), name), data)
-        except OSError as e:
-            raise _refused(where.dir, e)
+    with _changing(where):
+        os.makedirs(where.path(PHOTO_DIR), exist_ok=True)
+        write_whole(os.path.join(where.path(PHOTO_DIR), name), data)
     return name
