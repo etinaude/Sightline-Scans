@@ -215,7 +215,6 @@ export class Viewer {
 		});
 		this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 		this.renderer.localClippingEnabled = true;
-		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.scene.background = new THREE.Color(0x0d1014);
 		this.scene.add(this.map);
 		this.overlay.add(this.overlayMap);
@@ -348,7 +347,10 @@ export class Viewer {
 		for (const [target, type, fn, options] of this.listeners) {
 			target.removeEventListener(type, fn, options);
 		}
-		if (this.flying) this.fly.unlock();
+		if (this.flying) {
+			this.fly.unlock();
+			this.flyStopped(); // the unlock event comes too late to be heard
+		}
 		this.orbit.dispose();
 		this.fly.dispose();
 		this.clearMesh();
@@ -380,7 +382,10 @@ export class Viewer {
 	private resize() {
 		const w = window.innerWidth;
 		const h = window.innerHeight;
+		// It changes when the page is zoomed or moved to another screen.
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(w, h, false);
+		if (this.ride) this.u.uMaxSize.value = RIDE_POINT * this.renderer.getPixelRatio();
 		const aspect = w / h;
 		this.persp.aspect = aspect;
 		const half = this.orthoHeight / 2;
@@ -1012,12 +1017,18 @@ export class Viewer {
 		const r = this.canvas.getBoundingClientRect();
 		const x = e.clientX - r.left;
 		const y = e.clientY - r.top;
-		if (this.points && this.gizmoShown && this.gizmo.contains(x, y, r.width, r.height)) {
+		if (this.onGizmo(e)) {
 			const dir = this.gizmo.hit(x, y, r.width, r.height);
 			if (dir) this.lookAlong(dir);
 			return;
 		}
 		this.events.onClick?.(this.pick(e.clientX, e.clientY));
+	}
+
+	private onGizmo(e: MouseEvent) {
+		if (!this.points || !this.gizmoShown) return false;
+		const r = this.canvas.getBoundingClientRect();
+		return this.gizmo.contains(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
 	}
 
 	// A tool takes the clicks: no recentring on a double-click, and no moving on a finger held.
@@ -1068,7 +1079,7 @@ export class Viewer {
 
 	// Double-click: orbit around the point under the cursor.
 	private centreOn(e: MouseEvent) {
-		if (this.toolActive || this.flying || this.ride) return;
+		if (this.toolActive || this.flying || this.ride || this.onGizmo(e)) return;
 		const hit = this.pick(e.clientX, e.clientY);
 		if (hit) this.lookAt(hit.map);
 	}
@@ -1092,6 +1103,7 @@ export class Viewer {
 		this.flying = false;
 		this.keys.clear();
 		this.orbitAhead();
+		this.moving = true; // turned by the mouse alone, it has moved too: onRest once still
 		this.events.onFly?.(false);
 	}
 
@@ -1151,7 +1163,6 @@ export class Viewer {
 		this.projection = '3d';
 		this.persp.up.set(0, 1, 0);
 		this.persp.fov = RIDE_FOV;
-		this.u.uMaxSize.value = RIDE_POINT * this.renderer.getPixelRatio();
 		this.use(this.persp, 0, Math.PI);
 		this.resize();
 		this.events.onFollow?.(true);
