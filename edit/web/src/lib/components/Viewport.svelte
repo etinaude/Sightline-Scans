@@ -15,6 +15,7 @@
 	import { view } from '#lib/view.svelte.ts';
 	import { formatLength } from '#lib/viewer/coords.ts';
 	import { niceLength } from '#lib/viewer/scale.ts';
+	import { fitCm, NO_FIT } from '#lib/viewer/shaders.ts';
 
 	let {
 		inset,
@@ -90,7 +91,7 @@
 		const p = f.levelled ? f.levelledOf(h.map) : h.map;
 		const height = f.height(h.map);
 		const labels = view.header?.labels ?? [];
-		const fit = h.fit === null || h.fit === 255 ? null : (h.fit / 254) ** 2 * 10;
+		const fit = h.fit === null || h.fit === NO_FIT ? null : fitCm(h.fit);
 		return {
 			xyz: p.map((v) => v.toFixed(2)),
 			frame: f.levelled ? 'levelled' : 'map frame, not levelled',
@@ -106,7 +107,7 @@
 				? null
 				: fit !== null
 					? `Scans disagree by ${fit.toFixed(1)} cm`
-					: h.fit === 255 && view.header?.fit
+					: h.fit === NO_FIT && view.header?.fit
 						? 'Only one scan saw this: not checked'
 						: null,
 			wall: h.index === null

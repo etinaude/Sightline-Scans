@@ -6,8 +6,11 @@ import { PALETTE, RAMP, VIRIDIS, hexRgb } from './colours';
 
 export const MODES = { height: 0, scan: 1, intensity: 2, fit: 3 } as const;
 
-// Fit values: 0-254 is 0-10 cm on a square-root scale, 255 is "no overlap, so not checked".
+// Fit values (view.bin's fit byte, viewdata.py): 0-254 is 0-10 cm on a square-root scale, 255 is
+// "no overlap, so not checked".
 export const FIT_MAX_M = 0.1;
+export const NO_FIT = 255;
+export const fitCm = (byte: number) => (byte / 254) ** 2 * (FIT_MAX_M * 100);
 
 const COLOUR = /* glsl */ `
 uniform int uMode;

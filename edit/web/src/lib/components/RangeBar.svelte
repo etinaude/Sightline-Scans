@@ -2,7 +2,7 @@
 	// The bar down the right of the view, like a slicer's layer slider: its handles hide what's
 	// above and below them, by height, or by intensity while the map is coloured by intensity. It
 	// changes only what's drawn, not the scan.
-	import { RAMP } from '#lib/viewer/colours.ts';
+	import { INTENSITY_CSS, RAMP_CSS } from '#lib/viewer/colours.ts';
 	import { view } from '#lib/view.svelte.ts';
 
 	type HandleT = 'above' | 'below';
@@ -46,12 +46,12 @@
 	// The colours: intensity's grey; the height colours, stretched over the part of the bar their
 	// range covers.
 	let gradient = $derived.by(() => {
-		if (byIntensity) return 'linear-gradient(to top, rgb(35,35,43), rgb(255,255,250))';
+		if (byIntensity) return INTENSITY_CSS;
 		if (view.mode !== 'height') return null;
 		const [a, b] = view.heights;
-		const stops = RAMP.map((c, i) => {
-			const h = a + ((b - a) * i) / (RAMP.length - 1);
-			return `rgb(${c.map((v) => Math.round(v * 255)).join(',')}) ${(100 - pct(h)).toFixed(1)}%`;
+		const stops = RAMP_CSS.map((c, i) => {
+			const h = a + ((b - a) * i) / (RAMP_CSS.length - 1);
+			return `${c} ${(100 - pct(h)).toFixed(1)}%`;
 		});
 		return `linear-gradient(to top, ${stops.join(', ')})`;
 	});

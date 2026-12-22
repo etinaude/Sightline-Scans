@@ -6,6 +6,7 @@
 	import type { ColourModeT, ViewHeaderT } from '#lib/types/types.ts';
 	import { NO_FIT_CSS, PALETTE, VIRIDIS_CSS } from '#lib/viewer/colours.ts';
 	import { clock } from '#lib/viewer/route.ts';
+	import { FIT_MAX_M } from '#lib/viewer/shaders.ts';
 	import { MODES, view } from '#lib/view.svelte.ts';
 
 	let { header }: { header: ViewHeaderT } = $props();
@@ -87,7 +88,7 @@
 					<input
 						type="range"
 						min="1"
-						max="10"
+						max={FIT_MAX_M * 100}
 						step="0.5"
 						value={view.fitMax * 100}
 						oninput={(e) => view.setFitMax(Number(e.currentTarget.value) / 100)}

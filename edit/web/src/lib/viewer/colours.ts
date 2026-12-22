@@ -25,10 +25,10 @@ export const PALETTE = [
 	'#c8c8c8'
 ];
 
-export const HEIGHT_CSS = `linear-gradient(to right, ${RAMP.map(
-	(s) => `rgb(${s.map((v) => Math.round(v * 255)).join(',')})`
-).join(', ')})`;
-export const INTENSITY_CSS = 'linear-gradient(to right, rgb(35,35,43), rgb(255,255,250))';
+// For the side bar (RangeBar): the ramp as CSS colours, lowest first; and the shader's greys for
+// intensity, from none at the bottom to the most.
+export const RAMP_CSS = RAMP.map((s) => `rgb(${s.map((v) => Math.round(v * 255)).join(',')})`);
+export const INTENSITY_CSS = 'linear-gradient(to top, rgb(35,35,43), rgb(255,255,250))';
 
 // Viridis (perceptually even, colour-blind safe) for the fit colouring: a polynomial in t, lowest
 // power first, per channel. The shader (shaders.ts) evaluates the same one.
