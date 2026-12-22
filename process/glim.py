@@ -19,6 +19,7 @@ import re
 import struct
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -146,17 +147,23 @@ def config(out, installed=None):
         (Path(out) / name).write_text(json.dumps(settings, indent=2) + '\n')
 
 
+class Submap(NamedTuple):
+    """One submap of a GLIM dump."""
+    T: np.ndarray               # 4x4: from its own frame into the session's, as GLIM placed it
+    stamps: list                # when each of its frames was scanned (s)
+    xyz: np.ndarray             # float32 (N, 3), in its own frame
+    intensity: np.ndarray       # float32 (N,)
+
+
 def read_submap(folder):
-    """(T_world_origin 4x4, frame stamps s, points float32 (N, 3) in the submap's frame,
-    intensities float32 (N,) or None) from one submap of a GLIM dump."""
     lines = [line.strip() for line in (folder / 'data.txt').read_text().split('\n')]
     at = lines.index('T_world_origin:')
     T = np.array([[float(v) for v in lines[at + 1 + r].split()] for r in range(4)])
     stamps = [float(line.split()[1]) for line in lines if line.startswith('stamp:')]
     xyz = np.fromfile(folder / 'points_compact.bin', '<f4').reshape(-1, 3)
-    intensity_file = folder / 'intensities_compact.bin'
-    intensity = np.fromfile(intensity_file, '<f4') if intensity_file.exists() else None
-    return T, stamps, xyz, intensity
+    intensities = folder / 'intensities_compact.bin'
+    return Submap(T, stamps, xyz, np.fromfile(intensities, '<f4') if intensities.exists()
+                  else np.zeros(len(xyz), np.float32))
 
 
 # Loop closing (export). GLIM links submaps only where they overlap as it already has them, so
@@ -195,17 +202,14 @@ def _matrix(row):
 
 
 def read_session(dump):
-    """One GLIM dump: its trajectory (TUM rows) and submaps (dicts: T, stamps, xyz, intensity)."""
+    """One GLIM dump: its trajectory (TUM rows) and its Submaps, in the order mapped."""
     dump = Path(dump)
     if not (dump / 'traj_lidar.txt').stat().st_size:
         sys.exit(f'GLIM mapped nothing in {dump}: was the rig still for the first few seconds '
                  'after --skip?')
     traj = np.loadtxt(dump / 'traj_lidar.txt', ndmin=2)  # TUM: stamp x y z qx qy qz qw
-    submaps = []
-    for folder in sorted(p for p in dump.iterdir() if p.is_dir() and p.name.isdigit()):
-        T, stamps, xyz, intensity = read_submap(folder)
-        submaps.append(dict(T=T, stamps=stamps, xyz=xyz, intensity=intensity))
-    return traj, submaps
+    folders = sorted(p for p in dump.iterdir() if p.is_dir() and p.name.isdigit())
+    return traj, [read_submap(folder) for folder in folders]
 
 
 class Loops:
@@ -218,14 +222,14 @@ class Loops:
         self.clouds, self.poses, self.session = [], [], []
         for k, (_, submaps) in enumerate(sessions):
             for sub in submaps:
-                pc = cloudio.cloud(sub['xyz']).voxel_down_sample(LOOP_VOXEL)
+                pc = cloudio.cloud(sub.xyz).voxel_down_sample(LOOP_VOXEL)
                 pc.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(
                     radius=3 * LOOP_VOXEL, max_nn=30))
                 self.clouds.append(pc)
-                self.poses.append(sub['T'])
+                self.poses.append(sub.T)
                 self.session.append(k)
         self.graph = self.reg.PoseGraph()
-        self.links = {}
+        self.links = set()       # the (i, j) of revisits fitted
 
     def rel(self, i, j):
         """Submap i's frame into j's, as placed now."""
@@ -271,8 +275,8 @@ class Loops:
     def close(self):
         """Find and fit revisits, optimise, repeat: the submaps' new poses."""
         n = len(self.poses)
-        for i in range(n):
-            self.graph.nodes.append(self.reg.PoseGraphNode(self.poses[i]))
+        for pose in self.poses:
+            self.graph.nodes.append(self.reg.PoseGraphNode(pose))
         for i in range(n - 1):  # GLIM's chain within a session, trusted
             if self.session[i] == self.session[i + 1]:
                 self.link(i, i + 1, self.rel(i, i + 1), uncertain=False, reach=2 * LOOP_ACCEPT)
@@ -292,7 +296,7 @@ class Loops:
                     T, fitness = self.fit(i, j, init)
                     tried[i, j] = init[:3, 3]
                     if fitness >= LOOP_MIN_FIT:
-                        self.links[i, j] = T
+                        self.links.add((i, j))
                         self.link(i, j, T, uncertain=True)
                         added += 1
             if not added:
@@ -307,6 +311,35 @@ class Loops:
         kept = sum(edge.uncertain for edge in self.graph.edges)
         print(f'Closed loops: {len(self.links)} revisits fitted, {kept} kept')
         return self.poses
+
+
+def assemble(sessions, poses):
+    """The sessions as one map, with their submaps, in order, at poses: its points' xyz,
+    intensity, source (which session, uint8) and times, and its path, as map.path.csv's rows.
+    Times are in s from the first session's start, each session's after the one before."""
+    xyz, intensity, source, times, path = [], [], [], [], []
+    at, start = 0, 0.0
+    for k, (traj, submaps) in enumerate(sessions):
+        t0 = traj[0, 0]
+        placed = poses[at:at + len(submaps)]
+        for sub, P in zip(submaps, placed):
+            xyz.append(sub.xyz.astype(np.float64) @ P[:3, :3].T + P[:3, 3])
+            intensity.append(sub.intensity)
+            source.append(np.full(len(sub.xyz), k, np.uint8))
+            # A submap keeps no per-point times: give its points its middle frame's, for Play.
+            middle = sub.stamps[len(sub.stamps) // 2] - t0
+            times.append(np.full(len(sub.xyz), start + middle, np.float32))
+        # Each pose moves with the submap it was mapped in.
+        moves = [P @ np.linalg.inv(sub.T) for sub, P in zip(submaps, placed)]
+        firsts = [sub.stamps[0] for sub in submaps]
+        owner = np.maximum(np.searchsorted(firsts, traj[:, 0], 'right') - 1, 0)
+        for row, m in zip(traj, owner):
+            P = moves[m] @ _matrix(row)
+            path.append([start + row[0] - t0, *P[:3, 3], *_quat(P[:3, :3]), k])
+        at += len(submaps)
+        start += traj[-1, 0] - t0
+    return (np.concatenate(xyz), np.concatenate(intensity), np.concatenate(source),
+            np.concatenate(times), np.array(path))
 
 
 def export(dumps, out):
@@ -326,43 +359,15 @@ def export(dumps, out):
         before, submaps = sessions[k - 1]
         first += len(submaps)
         end = before[-1, 1:4]  # as GLIM had it, so moved with the submap it was mapped in
-        there = loops.poses[first - 1] @ np.linalg.inv(submaps[-1]['T']) @ [*end, 1]
+        there = loops.poses[first - 1] @ np.linalg.inv(submaps[-1].T) @ [*end, 1]
         loops.place(k, first, sessions[k][0][0, 1:4], there[:3])
-    new = loops.close()
-
-    xyz, intensity, source, time, path = [], [], [], [], []
-    at, start = 0, 0.0
-    for k, (traj, submaps) in enumerate(sessions):
-        t0 = traj[0, 0]
-        moves = [new[at + m] @ np.linalg.inv(sub['T']) for m, sub in enumerate(submaps)]
-        for m, sub in enumerate(submaps):
-            P = new[at + m]
-            points = sub['xyz'].astype(np.float64)
-            xyz.append(points @ P[:3, :3].T + P[:3, 3])
-            values = sub['intensity']
-            intensity.append(values if values is not None else np.zeros(len(points), np.float32))
-            source.append(np.full(len(points), k, np.uint8))
-            # A submap keeps no per-point times: give its points its middle frame's, for Play.
-            stamps = sub['stamps']
-            mid = stamps[len(stamps) // 2] - t0 if stamps else 0
-            time.append(np.full(len(points), start + mid, np.float32))
-        # Each pose moves with the submap it was mapped in.
-        firsts = [sub['stamps'][0] if sub['stamps'] else np.inf for sub in submaps]
-        owner = np.clip(np.searchsorted(firsts, traj[:, 0], 'right') - 1, 0, len(submaps) - 1)
-        for row, m in zip(traj, owner):
-            P = moves[m] @ _matrix(row)
-            path.append([start + row[0] - t0, *P[:3, 3], *_quat(P[:3, :3]), k])
-        at += len(submaps)
-        start += traj[-1, 0] - t0
-    xyz = np.concatenate(xyz)
-    path = np.array(path)
+    xyz, intensity, source, times, path = assemble(sessions, loops.close())
     # So the map's raw recordings can be published with it, wherever its folder is moved.
     ids = list(dict.fromkeys(i for d in dumps
                              for i in recordings.ids_beside(Path(d).resolve().parent)))
     # process.sh takes a folder with a map.pcd as done.
     with cloudio.staged(out, into_existing=True, last='map.pcd') as part:
-        cloudio.write_pcd(os.path.join(part, 'map.pcd'), xyz, np.concatenate(intensity),
-                          np.concatenate(source), np.concatenate(time))
+        cloudio.write_pcd(os.path.join(part, 'map.pcd'), xyz, intensity, source, times)
         np.savetxt(os.path.join(part, 'map.path.csv'), path,
                    fmt='%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.6f,%d',
                    header='time,x,y,z,qx,qy,qz,qw,segment', comments='')
