@@ -9,6 +9,7 @@ import numpy as np
 
 import cloudio
 import progress
+import track
 
 SPACING = {'coarse': 0.10, 'normal': 0.05, 'fine': 0.03}  # metres between the points used
 DETAILS = tuple(SPACING)
@@ -32,9 +33,7 @@ def _rotations():
     for seed in (1, 2, 3):
         q = np.random.default_rng(seed).normal(size=4)
         w, x, y, z = q / np.linalg.norm(q)
-        out.append(np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-                             [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-                             [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]))
+        out.append(track.rotation(x, y, z, w))
     return out
 
 

@@ -8,7 +8,8 @@ import numpy as np
 
 import glim
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'edit' / 'tests'))
+EDIT = Path(__file__).resolve().parent.parent / 'edit'
+sys.path[:0] = [str(EDIT), str(EDIT / 'tests')]
 from synthetic import Cave  # noqa: E402
 
 CAVE = Cave(1)

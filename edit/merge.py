@@ -57,11 +57,9 @@ COVERAGE_REACH = 10         # voxels
 MIN_VOXEL = 0.05
 RANSAC_SEEDS = (1, 2, 3)
 MAX_PARTS = 12
-# Sessions are started where the last one ended (to within about 1 m), facing any way, so one
-# map's path end is tried on the other's start at this many headings, fitted on what both saw
-# within HANDOVER_REACH of there. Maps from GLIM, or levelled at the start, share "up".
-HANDOVER_HEADINGS = 24
-HANDOVER_REACH = 20.0  # m
+# Sessions are started where the last one ended (to within about 1 m), so one map's path end is
+# tried on the other's start, fitted on what both saw this near there.
+HANDOVER_REACH = 20.0       # m
 
 
 class MergeError(Exception):
@@ -311,6 +309,16 @@ def _distinct(A, B, v):
     return angle > 5 or np.linalg.norm(D[:3, 3]) > 5 * v
 
 
+def _best(fits, v):
+    """The fit with the highest score, marked ambiguous if another clearly different one scores
+    about as well."""
+    best = max(fits, key=lambda f: f.score)
+    best.ambiguous = best.score > 0 and any(
+        f.score >= AMBIGUOUS * best.score and _distinct(f.T, best.T, v)
+        for f in fits if f is not best)
+    return best
+
+
 def _parts(pts, v):
     """Overlapping local parts of a cloud (index arrays). Maps from separate sessions often share
     only a stretch of passage; matching a part that lies in that stretch is far likelier to find
@@ -364,11 +372,7 @@ def register(src, src_fpfh, tgt, tgt_fpfh, v, tick=lambda done, total: None):
         fit.proposal = name
         fits.append(fit)
         tick(len(fits), total)
-    best = max(fits, key=lambda f: f.score)
-    best.ambiguous = best.score > 0 and any(
-        f.score >= AMBIGUOUS * best.score and _distinct(f.T, best.T, v)
-        for f in fits if f is not best)
-    return best
+    return _best(fits, v)
 
 
 def _path_ends(scan, T):
@@ -397,7 +401,6 @@ def handovers(scan, scans, placed):
 def register_handover(src, tgt, pairs, v):
     """The best fit of src onto tgt with one of the handovers() pairs as a starting point, or
     None if at no pair do both maps have enough points."""
-    o3d = cloudio.o3d()
     src_pts, tgt_pts = np.asarray(src.points), np.asarray(tgt.points)
     local = []
     for here, there in pairs:
@@ -407,25 +410,18 @@ def register_handover(src, tgt, pairs, v):
             np.flatnonzero(np.linalg.norm(tgt_pts - there, axis=1) < HANDOVER_REACH))
         if min(len(near_src.points), len(near_tgt.points)) < MIN_AGREEING_POINTS:
             continue
-        for k in range(HANDOVER_HEADINGS):
-            T = np.eye(4)
-            T[:3, :3] = o3d.geometry.get_rotation_matrix_from_axis_angle(
-                [0, 0, 2 * np.pi * k / HANDOVER_HEADINGS])
-            T[:3, 3] = there - T[:3, :3] @ here
+        for T in track.handover_guesses(here, there):
             # Coarse first: half a step off in heading puts walls metres from where they go.
             T = refine(near_src, near_tgt, refine(near_src, near_tgt, T, 4 * v), v)
             local.append(evaluate(near_src, near_tgt, T, v))
     if not local:
         return None
-    best = max(local, key=lambda f: f.score)
-    ambiguous = best.score > 0 and any(
-        f.score >= AMBIGUOUS * best.score and _distinct(f.T, best.T, v)
-        for f in local if f is not best)
+    best = _best(local, v)
     # The whole maps may bend apart away from the hand-over (drift): keep whichever of the
     # local fit and its whole-map refinement lies better on the whole map.
     fit = max((evaluate(src, tgt, T, v) for T in (best.T, refine(src, tgt, best.T, v))),
               key=lambda f: f.score)
-    fit.proposal, fit.ambiguous = 'hand-over', ambiguous
+    fit.proposal, fit.ambiguous = 'hand-over', best.ambiguous
     return fit
 
 

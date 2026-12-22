@@ -23,9 +23,6 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / 'edit'))
-import cloudio  # noqa: E402
-import recordings  # noqa: E402
 
 LIDAR, IMU = '/livox/lidar', '/livox/imu'
 
@@ -45,7 +42,10 @@ def read_custom_msg(buf):
     for each of its ~20k points."""
     if buf[1] != 1:
         raise ValueError('not little-endian CDR')
-    aligned = lambda o, n: 4 + (o - 4 + n - 1) // n * n  # CDR aligns from after its 4-byte header
+
+    def aligned(o, n):  # CDR aligns from after its 4-byte header
+        return 4 + (o - 4 + n - 1) // n * n
+
     o = 4 + 8  # header.stamp (sec, nanosec)
     (n,) = struct.unpack_from('<I', buf, o)
     frame_id = bytes(buf[o + 4:o + 4 + n - 1]).decode()
@@ -117,9 +117,12 @@ def convert(bag, out):
 
 def load_json(path):
     """GLIM's settings files: JSON with // and /* */ comments."""
+    def without_comments(match):  # what's in a string stays, // and all
+        return match.group(0) if match.group(0).startswith('"') else ''
+
     text = Path(path).read_text()
-    strip = lambda m: m.group(0) if m.group(0).startswith('"') else ''
-    return json.loads(re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', strip, text, flags=re.S))
+    return json.loads(re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', without_comments, text,
+                             flags=re.S))
 
 
 def config(out, installed=None):
@@ -171,8 +174,6 @@ LOOP_ROUNDS = 5         # fit, optimise, look again: each round brings more revi
 # Measured on the 2026-12-11 courtyard: at Open3D's default (1) the pose graph kept GLIM's drift
 # and dropped the loops; at 5 they agree to 2-7 cm.
 LOOP_PREFERENCE = 5.0
-# A session is started where the last one ended (to within about 1 m), facing any way.
-HANDOVER_HEADINGS = 24
 
 
 def _quat(R):
@@ -186,11 +187,9 @@ def _quat(R):
 
 def _matrix(row):
     """4x4 pose of a TUM row: stamp x y z qx qy qz qw."""
-    x, y, z, w = row[4:8] / np.linalg.norm(row[4:8])
+    import track
     T = np.eye(4)
-    T[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-                 [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-                 [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    T[:3, :3] = track.rotation(*(row[4:8] / np.linalg.norm(row[4:8])))
     T[:3, 3] = row[1:4]
     return T
 
@@ -213,6 +212,7 @@ class Loops:
     """GLIM's submaps of one or more sessions as one pose graph, in the first session's frame."""
 
     def __init__(self, sessions):
+        import cloudio
         o3d = cloudio.o3d()
         self.reg = o3d.pipelines.registration
         self.clouds, self.poses, self.session = [], [], []
@@ -248,21 +248,16 @@ class Loops:
         self.graph.edges.append(self.reg.PoseGraphEdge(i, j, T, info + 100 * np.eye(6),
                                                        uncertain=uncertain))
 
-    def place(self, k, first, last, here, there):
+    def place(self, k, first, here, there):
         """Move session k (submaps from `first`) so its path's start (`here`, in its frame) sits
-        on the path end (`there`) of the session before, whose last submap is `last`."""
-        o3d = cloudio.o3d()
-        best = (-1.0, None, None)
-        for h in range(HANDOVER_HEADINGS):
-            S = np.eye(4)
-            S[:3, :3] = o3d.geometry.get_rotation_matrix_from_axis_angle(
-                [0, 0, 2 * np.pi * h / HANDOVER_HEADINGS])  # GLIM's frames share "up"
-            S[:3, 3] = there - S[:3, :3] @ here
-            init = np.linalg.inv(self.poses[last]) @ S @ self.poses[first]
-            T, fitness = self.fit(first, last, init, reach=(4.0, 2.0, 1.0, 0.5, LOOP_ACCEPT))
-            if fitness > best[0]:
-                best = (fitness, T, S)
-        fitness, T, _ = best
+        on the path end (`there`) of the session before."""
+        import track
+        last = first - 1
+        fits = []
+        for guess in track.handover_guesses(here, there):
+            init = np.linalg.inv(self.poses[last]) @ guess @ self.poses[first]
+            fits.append(self.fit(first, last, init, reach=(4.0, 2.0, 1.0, 0.5, LOOP_ACCEPT)))
+        T, fitness = max(fits, key=lambda fit: fit[1])
         if fitness < LOOP_MIN_FIT:
             sys.exit(f'Session {k + 1} doesn\'t start where session {k} ended (only '
                      f'{fitness:.0%} of it fits there): were they given in the order scanned?')
@@ -272,7 +267,6 @@ class Loops:
                 self.poses[i] = move @ self.poses[i]
         self.link(first, last, T, uncertain=False)
         print(f'Session {k + 1} starts where session {k} ended ({fitness:.0%} of it fits there)')
-        return move
 
     def close(self):
         """Find and fit revisits, optimise, repeat: the submaps' new poses."""
@@ -319,15 +313,22 @@ def export(dumps, out):
     """GLIM's result as out/map.pcd and out/map.path.csv, loops closed. Several dumps: sessions
     in the order scanned, each started where the one before ended, joined into one map with
     their paths end to end (one segment each)."""
+    # The editor's modules, for export alone: under ROS's Python, in convert and config, names
+    # like info and track could hide its own.
+    sys.path.insert(0, str(HERE.parent / 'edit'))
+    import cloudio
+    import recordings
+
     out = Path(out)
     sessions = [read_session(d) for d in dumps]
     loops = Loops(sessions)
     first = 0
     for k in range(1, len(sessions)):
-        first += len(sessions[k - 1][1])
-        there = _matrix(sessions[k - 1][0][-1])[:3, 3]  # GLIM's frame for session k - 1...
-        there = loops.poses[first - 1] @ np.linalg.inv(sessions[k - 1][1][-1]['T']) @ [*there, 1]
-        loops.place(k, first, first - 1, sessions[k][0][0, 1:4], there[:3])  # ...moved
+        before, submaps = sessions[k - 1]
+        first += len(submaps)
+        end = before[-1, 1:4]  # as GLIM had it, so moved with the submap it was mapped in
+        there = loops.poses[first - 1] @ np.linalg.inv(submaps[-1]['T']) @ [*end, 1]
+        loops.place(k, first, sessions[k][0][0, 1:4], there[:3])
     new = loops.close()
 
     xyz, intensity, source, time, path = [], [], [], [], []

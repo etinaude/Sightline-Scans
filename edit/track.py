@@ -25,6 +25,7 @@ COLUMNS = ('time', 'x', 'y', 'z')
 VIEW_STEP = 0.1     # metres: the view keeps a path row when the scanner has moved this far...
 VIEW_EVERY = 2.0    # ...or this many seconds have gone by
 TIME_SLACK = 0.005  # seconds
+HANDOVER_HEADINGS = 24
 
 
 @dataclass
@@ -104,6 +105,26 @@ def join(parts):
     """One path of several, already moved and renumbered."""
     return Path(np.concatenate([p.time for p in parts]), np.vstack([p.xyz for p in parts]),
                 np.concatenate([p.segment for p in parts]).astype(np.int32))
+
+
+def rotation(x, y, z, w):
+    """The 3x3 rotation matrix of a unit quaternion."""
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def handover_guesses(here, there):
+    """Where to try a session that started about where another ended, or the other way about: 4x4
+    transforms that put `here`, in its map, on `there`, in the other's. Sessions start facing any
+    way, so HANDOVER_HEADINGS of them; maps from GLIM, or levelled at the start, share "up"."""
+    for k in range(HANDOVER_HEADINGS):
+        heading = 2 * np.pi * k / HANDOVER_HEADINGS
+        c, s = np.cos(heading), np.sin(heading)
+        T = np.eye(4)
+        T[:2, :2] = [[c, -s], [s, c]]
+        T[:3, 3] = there - T[:3, :3] @ here
+        yield T
 
 
 def filled(times):
