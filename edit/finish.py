@@ -399,9 +399,11 @@ def run_area(args, log):
     with open(args.outlines) as f:
         outlines = json.load(f)
     centre = _base_view(args.base_view)['centre']
-    shade = None if intensity is None else viewdata.scale_intensity(intensity, intensity)
+    shown = _shown_points(args.view, xyz)
+    # Scaled over the points shown, as the view's are: the outlines' limits are in its shades.
+    shade = None if intensity is None else viewdata.scale_intensity(intensity, intensity[shown])
     # A point is as far along as the points the view shows before it.
-    order = np.searchsorted(np.sort(_shown_points(args.view, xyz)), np.arange(len(xyz)))
+    order = np.searchsorted(np.sort(shown), np.arange(len(xyz)))
     gone = inside((xyz - np.asarray(centre)).astype('<f4'), shade, order, outlines)
     if not gone.any():
         raise FinishError('There are no points there.')

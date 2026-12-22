@@ -205,6 +205,29 @@ def test_an_outline_takes_only_what_was_shown():
     assert np.array_equal(chosen(bite), xyz[:, 1] < np.abs(xyz[:, 0]))
 
 
+def test_an_area_leaves_what_the_intensity_bar_hid(tmp_path):
+    """The view of a big map shows only some of its points, and scales their intensity over those:
+    the outline's limits are in the view's shades, so no hidden point of it may go."""
+    d = str(tmp_path)
+    rng = np.random.default_rng(5)
+    xyz = rng.uniform(-0.99, 0.99, (20_000, 3)).astype(np.float32)
+    intensity = rng.uniform(0, 100, 20_000).astype(np.float32)
+    shown = np.arange(0, 20_000, 10)
+    intensity[shown] /= 2
+    cloudio.write_pcd(f'{d}/map.pcd', xyz, intensity, np.zeros(20_000, np.uint8))
+    header = viewdata.write(f'{d}/view', xyz[shown], intensity[shown], None, ['map.pcd'],
+                            centre=[0, 0, 0])
+    n = header['shown']
+    shade = np.fromfile(f'{d}/view/view.bin', np.uint8, n, offset=12 * n) / 255
+    with open(f'{d}/lines.json', 'w') as f:
+        json.dump([{**LEFT_HALF, 'shades': [0.5, 0.8]}], f)
+    assert finish.main(['area', f'{d}/map.pcd', f'{d}/out', '--outlines', f'{d}/lines.json',
+                        '--view', f'{d}/view', '--base-view', f'{d}/view']) == 0
+    left = cloudio.read_cloud(f'{d}/out/points.pcd')[0]
+    gone = cloudio.knn(left, xyz[shown], 1)[1][:, 0] > 0
+    assert np.array_equal(gone, (xyz[shown, 0] < 0) & (shade >= 0.5) & (shade <= 0.8))
+
+
 def test_level_rotation_is_the_smallest_turn_to_up():
     tilt = np.radians(20)
     up = np.array([np.sin(tilt), 0, np.cos(tilt)])
