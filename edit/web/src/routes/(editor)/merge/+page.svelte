@@ -66,6 +66,7 @@
 		dragDepth = 0;
 		if (session.busy || !e.dataTransfer) return;
 		panelHidden = false;
+		tab = 'edit'; // where the files are listed
 		session.addFiles(await filesFromDrop(e.dataTransfer));
 	}
 </script>
