@@ -2,7 +2,7 @@
 	// A scan on this computer's Info tab: a form for the owner, read-only otherwise. Changes save
 	// themselves a moment after they're made (drafts.changed); putting them online for a published
 	// scan is the panel's footer's (PublishBar).
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { message, tokenUrl } from '#lib/api.ts';
 	import EntranceMap from '#lib/components/EntranceMap.svelte';
 	import InfoView from '#lib/components/InfoView.svelte';
@@ -41,18 +41,19 @@
 		{ value: 'none', label: 'Nothing', title: 'Visitors don’t see where it is' }
 	];
 
-	let busy = $state<'photo' | null>(null);
+	let shrinking = $state(false); // the photo chosen is being made smaller
 	let error = $state<string | null>(null);
 	let overFiles = $state(false); // files dragged over the list
 	let entranceMap = $state<ReturnType<typeof EntranceMap>>();
 
-	let d = $derived(drafts.all[detail.id]);
-	let saved = $derived(drafts.saves[detail.id]);
+	// Another scan is another LocalInfo (the page drops this one first), but what was begun here can
+	// end after it.
+	const id = untrack(() => detail.id);
+	let d = $derived(drafts.all[id]);
+	let saved = $derived(drafts.saves[id]);
 	let disabled = $derived(!detail.info_writable);
 	let savedPhoto = $derived(
-		detail.info_photo
-			? tokenUrl(`library/${detail.id}/info/photo?v=${detail.info_photo.modified}`)
-			: null
+		detail.info_photo ? tokenUrl(`library/${id}/info/photo?v=${detail.info_photo.modified}`) : null
 	);
 	let photo = $derived(d?.photo === undefined ? savedPhoto : (d.photo?.url ?? null));
 	let savedFiles = $derived(
@@ -61,26 +62,23 @@
 
 	// The draft begins from what's saved (or carries on from before: another tab, say).
 	$effect.pre(() => {
-		if (editable && !drafts.all[detail.id]) drafts.get(detail.id, detail);
+		if (editable && !drafts.all[id]) drafts.get(id, detail);
 	});
 
 	// Leaving the tab saves what's waiting to be.
 	onDestroy(() => {
-		if (editable) drafts.flush(detail.id);
+		if (editable) drafts.flush(id);
 	});
 
 	const fileUrl = (name: string) =>
-		tokenUrl(`library/${detail.id}/info/files/${encodeURIComponent(name)}`);
+		tokenUrl(`library/${id}/info/files/${encodeURIComponent(name)}`);
 
-	const changed = () => {
-		const { id } = detail;
-		// A save can end once another scan is open: what it says isn't that one's.
-		drafts.changed(id, (state) => detail?.id === id && onchange(state));
-	};
+	// What a save that ends once another scan is open says isn't that one's.
+	const changed = () => drafts.changed(id, (state) => detail?.id === id && onchange(state));
 
-	function toggle(id: string) {
+	function toggle(tag: string) {
 		if (!d) return;
-		d.tags = toggleTag(d.tags, id);
+		d.tags = toggleTag(d.tags, tag);
 		changed();
 	}
 
@@ -107,17 +105,18 @@
 
 	async function choosePhoto(file: File | undefined) {
 		if (!file || !d || disabled) return;
-		busy = 'photo';
+		shrinking = true;
 		error = null;
 		try {
 			const p = await makePhoto(file);
-			if (d.photo) URL.revokeObjectURL(d.photo.url);
-			d.photo = p;
+			const draft = drafts.all[id]; // not d: a save meanwhile began another
+			if (draft.photo) URL.revokeObjectURL(draft.photo.url);
+			draft.photo = p;
 			changed();
 		} catch (err) {
 			error = `Can’t use that photo: ${message(err)}`;
 		} finally {
-			busy = null;
+			shrinking = false;
 		}
 	}
 
@@ -183,7 +182,7 @@
 		<p class="hint">{detail.info_problem}</p>
 	</section>
 {:else if d}
-	{#if !detail.info_writable}
+	{#if disabled}
 		<section>
 			<p class="note warn">This scan’s folder is read-only, so its info can’t be saved.</p>
 		</section>
@@ -192,7 +191,7 @@
 	<p class="status" class:failed={saved?.failed} role="status">
 		{saved?.busy || saved?.failed
 			? saved.text
-			: drafts.dirty(detail.id)
+			: drafts.dirty(id)
 				? 'Saving…'
 				: saved
 					? 'Saved'
@@ -258,7 +257,7 @@
 			{photo}
 			label="Photo of the place, such as its entrance"
 			alt="The place"
-			busy={busy === 'photo'}
+			busy={shrinking}
 			{disabled}
 			onchoose={choosePhoto}
 			onremove={removePhoto}
