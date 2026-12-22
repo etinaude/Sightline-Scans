@@ -1,10 +1,10 @@
 // The dropped files, the merge of them on the server, and the finishing steps since (cleaning up,
-// walls, save). The server runs one task at a time per job; this polls it and loads what it makes. A scan
-// from the library can be finished the same way (edit): its job starts from the scan as it is.
+// walls, save). The server runs one task at a time per job; this polls it and loads what it makes.
+// A scan from the library is finished the same way (edit): its job starts from the scan as it is.
 import { replaceState } from '$app/navigation';
-import { api, apiBuffer, apiJson, message, upload } from '#lib/api.ts';
+import { api, apiBuffer, apiJson, message, sleep, upload } from '#lib/api.ts';
 import { CLOUD_TYPES, defaultName, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
-import { writeHash } from '#lib/hash.ts';
+import { readHash, writeHash } from '#lib/hash.ts';
 import { tools } from '#lib/tools.svelte.ts';
 import type {
 	AlertT,
@@ -26,13 +26,14 @@ const FAILED: Partial<Record<TaskT, string>> = {
 	walls: "Couldn't make the walls",
 	save: "Couldn't save"
 };
+// A name to save a scan as: server.py's NAME.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const isMerge = (s: JobT) => !s.task || s.task === 'merge';
-export const currentStage = (s: JobT): StageT | null => s.stages?.at(-1) ?? null;
+const currentStage = (s: JobT): StageT | null => s.stages?.at(-1) ?? null;
 
-// The merge's settings when left empty, as server.py's.
+// The merge's settings when left empty: main.py's defaults (--min-overlap %, --voxel, --resolution
+// m).
 const MERGE_DEFAULTS = { minOverlap: 5, voxel: 0, resolution: 0.02 };
 
 // A number setting, or the fallback when it's empty or out of range.
@@ -125,6 +126,12 @@ class Session {
 		this.finishError = { title, text: text || '' };
 	}
 
+	// In the finishing steps' alert, else the merge's.
+	#fail(finishing: boolean, title: string, text?: string | null) {
+		if (finishing) this.setFinishError(title, text);
+		else this.setError(title, text);
+	}
+
 	#uniqueLabel(label: string) {
 		let out = label;
 		for (let n = 2; this.files.some((f) => f.label === out); n++) out = `${label} (${n})`;
@@ -174,7 +181,8 @@ class Session {
 		this.#uploading = true;
 		try {
 			await this.#ensureJob();
-			for (let f; (f = this.files.find((x) => x.status === 'queued'));) {
+			let f: FileItemT | undefined;
+			while ((f = this.files.find((x) => x.status === 'queued'))) {
 				f.status = 'uploading';
 				try {
 					await this.#upload(f);
@@ -277,8 +285,7 @@ class Session {
 		try {
 			await api(`jobs/${this.jobId}/cancel`, { method: 'POST' });
 		} catch (err) {
-			if (fromFinish) this.setFinishError('Cancel failed', message(err));
-			else this.setError('Cancel failed', message(err));
+			this.#fail(fromFinish, 'Cancel failed', message(err));
 		}
 	}
 
@@ -319,11 +326,9 @@ class Session {
 	}
 
 	#showFailure(s: JobT) {
-		if (isMerge(s)) {
+		if (isMerge(s))
 			this.setError(s.result ? 'Something went wrong' : "Can't merge these files", s.error);
-		} else {
-			this.setFinishError(FAILED[s.task!] || 'Something went wrong', s.error);
-		}
+		else this.setFinishError(FAILED[s.task!] || 'Something went wrong', s.error);
 	}
 
 	async #finished(s: JobT) {
@@ -348,7 +353,6 @@ class Session {
 		if (this.stage && !this.finalName) this.finalName = defaultName();
 	}
 
-	// The current stage of the map: its points and its walls.
 	async #loadStage(s: JobT, keepView: boolean) {
 		try {
 			await showPoints(`jobs/${this.jobId}`, keepView);
@@ -367,8 +371,7 @@ class Session {
 		}
 	}
 
-	// This page's earlier merge on reload, or
-	// the one in hand when coming back from the Scans page.
+	// This page's earlier merge on reload, or the one in hand back from the Scans page.
 	async restore() {
 		if (this.jobId) {
 			this.#useJob(this.jobId);
@@ -376,16 +379,16 @@ class Session {
 			if (this.busy) this.#poll();
 			return;
 		}
-		const m = location.hash.match(/job=([A-Za-z0-9_-]+)/);
-		if (!m) return;
+		const id = readHash().get('job');
+		if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return;
 		let s: JobT;
 		try {
-			s = await apiJson<JobT>(`jobs/${m[1]}`);
+			s = await apiJson<JobT>(`jobs/${id}`);
 		} catch {
 			replaceState(location.pathname, {}); // from an earlier run of the server
 			return;
 		}
-		this.#useJob(m[1]);
+		this.#useJob(id);
 		this.job = s;
 		this.files = (s.files ?? []).map((f): FileItemT => ({
 			...f,
@@ -508,8 +511,7 @@ class Session {
 				json: what === 'final' ? { what } : undefined
 			});
 		} catch (err) {
-			if (what === 'final') this.setFinishError("Couldn't open the folder", message(err));
-			else this.setError("Couldn't open the folder", message(err));
+			this.#fail(what === 'final', "Couldn't open the folder", message(err));
 		}
 	}
 }
@@ -535,9 +537,8 @@ export async function showWalls(at: string, current = () => true) {
 	return true;
 }
 
-// A reload or closing the tab would lose an unsaved edit of a library scan (its page can't find
-// the job again; a merge's comes back from the address, restore()): the browser asks first, as
-// for the Info (info.svelte.ts). Unsaved as the scan's badge says.
+// A reload would lose an unsaved edit of a library scan (a merge's comes back from the address):
+// ask first.
 if (typeof window !== 'undefined')
 	addEventListener('beforeunload', (e) => {
 		if (session.source && !session.job.saved && session.changed) e.preventDefault();
