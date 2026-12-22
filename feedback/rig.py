@@ -47,10 +47,11 @@ ROOT = Path(__file__).resolve().parent.parent
 MACHINE = ROOT / 'scripts' / 'machine.sh'
 SCAN = ROOT / 'scan' / 'scan.sh'
 
-NOMINAL_RATE = 15e9 / 3600  # B/s: what the Mid-360S records (README), until we've measured it
+NOMINAL_RATE = 15e9 / 3600  # B/s: what the Mid-360S records, about 15 GB an hour
+LOW_RATE = 1e6            # B/s: below this its points aren't coming (its IMU alone makes ~0.1 MB/s)
 DATA_BYTES = 1 << 20      # a session with this much data is recording, not still starting
 START_TIMEOUT = 90        # s without data before giving up on a start (scan.sh retries ~20 s)
-STALL = 10                # s without the session growing before warning of no data
+STALL = 6                 # s at a low rate before warning of no data
 HOLD = 10                 # s to hold the rig still at the start (README: "~10 s")
 MIN_FREE = 2e9            # B: below this, stop recording (and don't start) so the bag closes cleanly
 LOW_FREE = 10e9           # B: below this, warn
@@ -63,7 +64,6 @@ HINT = 3.0                # s a short press while recording shows how to stop
 MEASURE_EVERY = 1.0       # s between looks at the disk, the lidar port and the temperature
 FIND_PORT = 5.0           # s between looks for the lidar on another port, while it has no link
 RATE_WINDOW = 5.0         # s of samples the recording rate is measured over
-TRUST_RATE = 1e5          # B/s: a slower measured rate (a stall) isn't used to estimate time left
 REOPEN = 10.0             # s between tries to open the display's serial port
 BAUD = 115200             # the display's: board.hpp's LINK_BAUD
 
@@ -402,11 +402,10 @@ class Rig:
         self.started = self.rec_at = self.stop_at = self.end_at = 0.0
         self.stop_reason = ''
         self.size = 0
-        self.grew_at = 0.0
+        self.flowed_at = 0.0  # when the rate was last above LOW_RATE
         self.samples = collections.deque()  # (time, size) over the last few seconds
         self.rate = 0.0
         self.last_t = self.last_size = 0  # the last recording's, shown while idle
-        self.last_rate = 0.0  # its average
         self.measured_at = -1.0
         self.free = self.total = 0
         self.ssd_missing = False  # recordings would go to the system's card
@@ -461,7 +460,7 @@ class Rig:
             session = self.maps / f'livox_{stamp}_{n}'
         self.session = session
         self.size, self.samples, self.rate = 0, collections.deque(), 0.0
-        self.started = self.grew_at = now
+        self.started = now
         self.rec_at = self.end_at = 0.0
         try:
             self.recorder = Recorder(self.command(session), session)
@@ -514,7 +513,6 @@ class Rig:
         if self.rec_at:
             self.end_at = self.end_at or now
             self.last_t, self.last_size = self.end_at - self.rec_at, self.size
-            self.last_rate = self.size / max(self.last_t, 1)
         if not_saving:
             self.msg = NOT_SAVING[1]
         elif self.state == 'stopping':
@@ -531,7 +529,8 @@ class Rig:
     def _watch(self, now):
         if self.state == 'starting':
             if self.size >= DATA_BYTES:
-                self.state, self.rec_at = 'rec', now
+                self.state, self.rec_at, self.flowed_at = 'rec', now, now
+                self.samples.clear()  # the rate so far counts the wait for the lidar
                 self.count += 1
             elif now - self.started > START_TIMEOUT:
                 self.stop(now, 'No LiDAR data')
@@ -556,15 +555,14 @@ class Rig:
             self.lidar = link_up(self.iface)
         self.temp = temperature()
         if self.session is not None and self.state in ('starting', 'rec', 'stopping'):
-            size = dir_size(self.session)
-            if size > self.size:
-                self.grew_at = now
-            self.size = size
-            self.samples.append((now, size))
+            self.size = dir_size(self.session)
+            self.samples.append((now, self.size))
             while len(self.samples) > 2 and now - self.samples[0][0] > RATE_WINDOW:
                 self.samples.popleft()
             (t0, s0), (t1, s1) = self.samples[0], self.samples[-1]
             self.rate = (s1 - s0) / (t1 - t0) if t1 > t0 else 0.0
+            if self.rate > LOW_RATE:
+                self.flowed_at = now
 
     def warning(self, now):
         if self.state in ('starting', 'rec') and now < self.hint_until:
@@ -572,9 +570,9 @@ class Rig:
         if self.state == 'rec':
             if self.recorder.not_saving:
                 return NOT_SAVING[1]
-            if self.lidar == 0:
+            if self.lidar != 1:
                 return 'LiDAR unplugged'
-            if now - self.grew_at > STALL:
+            if now - self.flowed_at > STALL:
                 return 'No LiDAR data'
         if self.ssd_missing:
             return 'SSD not mounted'
@@ -594,8 +592,7 @@ class Rig:
             t = (self.end_at or now) - self.rec_at
         else:
             t, size = self.last_t, self.last_size
-        trusted = rate if self.state == 'rec' and rate > TRUST_RATE else self.last_rate
-        per_s = trusted or NOMINAL_RATE
+        per_s = rate if rate > LOW_RATE else NOMINAL_RATE  # a stall doesn't make the SSD last longer
         return {
             'v': 1,
             'state': self.state,

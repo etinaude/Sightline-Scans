@@ -20,7 +20,7 @@ import rig  # noqa: E402
 
 # Like scan.sh: writes the bag until Ctrl-C, then closes it. FAIL=msg prints that and exits 1
 # before recording; DIE=n stops by itself after n writes; NODATA=1 never writes; SAY=msg prints that
-# once it records.
+# once it records; SLOW=1 writes at 80 kB/s, as with the lidar's IMU alone.
 FAKE = textwrap.dedent('''\
     #!/usr/bin/env bash
     out=$2
@@ -28,6 +28,10 @@ FAKE = textwrap.dedent('''\
     trap 'echo "Bag: $out/bag" >&2; touch "$out/bag/metadata.yaml"; exit 0' INT
     mkdir -p "$out/bag"
     if [ -n "${NODATA:-}" ]; then while :; do sleep 0.05; done; fi
+    if [ -n "${SLOW:-}" ]; then
+      head -c 524288 /dev/zero > "$out/bag/bag_0.mcap"
+      while :; do head -c 4096 /dev/zero >> "$out/bag/bag_0.mcap"; sleep 0.05; done
+    fi
     for i in $(seq 1000); do
       head -c 262144 /dev/zero >> "$out/bag/bag_0.mcap"
       if [ "$i" = 1 ]; then echo "${SAY:-}" >&2; fi
@@ -155,6 +159,26 @@ class RigTest(unittest.TestCase):
         r.stop(time.monotonic())
         self.run_until(r, 'error')
         self.assertEqual(r.status(time.monotonic())['msg'], 'SSD not saving')
+
+    def test_the_imu_alone_is_no_lidar_data(self):
+        self.enterContext(mock.patch.object(rig, 'STALL', 0.3))
+        self.enterContext(mock.patch.object(rig, 'link_up', lambda port: 1))
+        for env, warning in (({}, ''), ({'SLOW': '1'}, 'No LiDAR data')):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                r = self.make()
+                most_left = r.status(0)['left'] * 1.01  # the SSD doesn't last longer for a stall
+                r.press(time.monotonic())
+                self.run_until(r, 'rec')
+                end = time.monotonic() + 0.8
+                while time.monotonic() < end:
+                    r.update(time.monotonic())
+                    time.sleep(0.02)
+                status = r.status(time.monotonic())
+                self.assertEqual(status['warn'], warning)
+                self.assertLess(status['left'], most_left)
+                r.stop(time.monotonic())
+                self.run_until(r, 'idle')
+                self.assertLess(r.status(time.monotonic())['left'], most_left)
 
     def test_no_data_in_time_gives_up(self):
         self.enterContext(mock.patch.object(rig, 'START_TIMEOUT', 0.3))

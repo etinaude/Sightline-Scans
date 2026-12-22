@@ -206,7 +206,7 @@ void footer(LGFX_Sprite& c, const Status& s) {
     line(c, Y_SSD, {txt("SSD", SMALL, GREY), txt(free, BODY, col), txt(unit, SMALL, GREY),
                     dot(FAINT, 2), txt(left, BODY, col), txt(hours ? "h" : "min", SMALL, GREY)});
 
-  uint32_t lidarCol = s.lidar > 0 ? GREEN : s.lidar == 0 ? RED : GREY;
+  uint32_t lidarCol = s.lidar == 1 ? GREEN : RED;
   if (s.hasTemp) {
     char temp[8];
     snprintf(temp, sizeof temp, "%d", (int)lroundf(s.temp));
@@ -223,7 +223,7 @@ void footer(LGFX_Sprite& c, const Status& s) {
 void ready(LGFX_Sprite& c, const Status& s) {
   ring(c, TEAL);
   label(c, "READY", TEAL);
-  bool noLidar = s.lidar == 0;
+  bool noLidar = s.lidar != 1;
   // The record symbol: what the button does.
   c.fillArc(CX, Y_HERO - 4, 21, 23, 0, 360, noLidar ? FAINT : dim(WHITE, 0.55f));
   c.fillSmoothCircle(CX, Y_HERO - 4, 13, noLidar ? dim(RED, 0.35f) : RED);
