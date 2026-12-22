@@ -57,6 +57,7 @@ import library
 import publish
 import recordings
 import track
+from info import HttpError
 from walls import DETAILS as WALL_DETAILS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,12 +84,6 @@ PUBLISH_LIMIT = 10 << 30  # bytes of publish copies kept, least recently used go
 GRACE = 5.0  # seconds a cancelled step has to clean up before it's killed
 # A photo's name never changes what it shows (a new photo gets a new name), so it's kept.
 PHOTO_CACHE = 'private, max-age=31536000, immutable'
-
-
-class HttpError(Exception):
-    def __init__(self, code, msg):
-        super().__init__(msg)
-        self.code = code
 
 
 class Job:
@@ -460,7 +455,8 @@ class App:
                 job.saved = done
                 # The cave's info goes with it (the Info tab's, as it is now).
                 try:
-                    scaninfo.copy(prior.get('place'), done.get('dir'))
+                    if where:
+                        scaninfo.copy(where, scaninfo.Place(done['dir']))
                 except OSError as e:
                     job.log.append(f"Couldn't copy the info: {e}")
                 # Its thumbnail and view files, so it opens at once from the Scans page.
@@ -525,7 +521,7 @@ class App:
                          'recordings': recordings.made_from(self.out_root, scan.dir,
                                                             scan.report),
                          # Its Info and markers, which a save takes as they are then.
-                         'place': scaninfo.place(scan)}
+                         'place': scan.place}
         return job, self.suggest_name(scan)
 
     def suggest_name(self, scan):
@@ -954,10 +950,9 @@ def _spacing(value, text=False):
 
 
 def _check_changeable(scan):
-    """A 409 if the scan's Info and markers can't be changed (info.why_read_only)."""
-    why = scaninfo.why_read_only(scan)
-    if why:
-        raise HttpError(409, why)
+    """A 409 if the scan's Info and markers can't be changed (Scan.info_problem)."""
+    if scan.info_problem:
+        raise HttpError(409, scan.info_problem)
 
 
 def _attachment(name):
@@ -996,8 +991,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # an unread request body must not be parsed as a request
             if self.answered:  # part way through a file: an error here would be saved as part of it
                 return
-            code, msg = ((e.code, str(e)) if isinstance(e, (HttpError, scaninfo.InfoError))
-                         else (500, f'{type(e).__name__}: {e}'))
+            code, msg = ((e.code, str(e)) if isinstance(e, HttpError) else
+                         (500, f'{type(e).__name__}: {e}'))
             with contextlib.suppress(ConnectionError):  # the client has gone
                 self._send(code, {'error': msg})
 
@@ -1310,11 +1305,12 @@ class Handler(BaseHTTPRequestHandler):
         files, in the scan's own folder or, for a loose cloud, beside it (info.py). The page
         offers changing them only to whoever can edit (signed in, as for Edit). Each answer is the Info as it now is, with the scan's name,
         cave, notes and tags that it sets."""
-        where = scaninfo.place(scan)
+        where = scan.place
 
         def answer():
-            scan.set_info(scaninfo.read(where))
-            return self._send(200, {**scaninfo.state(scan), 'name': scan.name(),
+            state = scan.info_state()
+            scan.set_info(state['info'])
+            return self._send(200, {**state, 'name': scan.name(),
                                     'cave': scan.detail('cave'), 'notes': scan.detail('notes'),
                                     'tags': scan.tags})
         if rest == [] and get:
@@ -1328,7 +1324,7 @@ class Handler(BaseHTTPRequestHandler):
             return answer()
         key = rest[0] if len(rest) == 1 and rest[0] in scaninfo.PHOTO_STEMS else None
         if key and get:
-            path = None if scaninfo.why_read_only(scan) else scaninfo.photo_path(where, key)
+            path = scaninfo.photo_path(where, key)
             if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No photo')
             return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]])
@@ -1348,7 +1344,7 @@ class Handler(BaseHTTPRequestHandler):
     def _info_file(self, scan, where, name, answer):
         """One of the files added to the Info: downloaded, added (or replaced), or taken away."""
         if self.command in ('GET', 'HEAD'):
-            path = None if scaninfo.why_read_only(scan) else scaninfo.file_path(where, name)
+            path = scaninfo.file_path(where, name)
             if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No such file')
             return self._send_file(path, 'application/octet-stream',
@@ -1425,14 +1421,14 @@ class Handler(BaseHTTPRequestHandler):
         scaninfo.check_photo_size(length)
         data = self._read(length, 'Photo')
         _check_changeable(scan)
-        return self._send(200, {'name': scaninfo.add_marker_photo(scaninfo.place(scan), data)})
+        return self._send(200, {'name': scaninfo.add_marker_photo(scan.place, data)})
 
     def _put_markers(self, scan):
         """The scan's markers, as placed on the Publish page, in place of its own. The answer is
         them as they now are, with their photos (as the scan's details have them)."""
         body = self._json_body()
         _check_changeable(scan)
-        scan.markers = scaninfo.set_markers(scaninfo.place(scan), body.get('markers'))
+        scan.markers = scaninfo.set_markers(scan.place, body.get('markers'))
         return self._send(200, scan.marker_details())
 
     def _upload_path(self, job, fid):

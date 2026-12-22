@@ -31,7 +31,7 @@ import info as scaninfo
 import track
 import viewdata
 
-SAVING_FOR = 120        # seconds: a final scan's folder without report.json yet is still saving
+SAVING_FOR = 120        # seconds a folder with <name>.pcd but no report.json is still being saved
 CACHE_LIMIT = 5 << 30   # bytes of view caches kept, least recently opened go first
 BACKGROUND_MAX = 1 << 30  # clouds bigger than this are only prepared when opened
 VIEW_FILES = ('view.json', 'view.bin', 'mesh.json', 'mesh.bin', 'thumb.png')
@@ -80,6 +80,23 @@ class Scan:
         self.info = None                       # the Info tab's info.json (info.py), if any
         self.tags = []
 
+    @property
+    def place(self):
+        """Where its Info and markers are kept."""
+        if self.kind == 'cloud':
+            return scaninfo.Place(self.dir, os.path.basename(self.path) + '.')
+        return scaninfo.Place(self.dir)
+
+    @property
+    def info_problem(self):
+        """Why its Info and markers can't be changed, or None."""
+        return "It's still being saved." if self.kind == 'saving' else None
+
+    def info_state(self):
+        """What its page needs to show and edit its Info."""
+        return {**scaninfo.state(self.place), 'info_problem': self.info_problem,
+                'info_writable': self.info_problem is None and os.access(self.dir, os.W_OK)}
+
     def set_info(self, info):
         self.info = info
         self.tags = (info or {}).get('tags', [])
@@ -113,8 +130,8 @@ class Scan:
         return self.detail('cave') or self.saved_name()
 
     def detail(self, key):
-        """Its cave (the place) or notes: the Info tab's once set there (if only to nothing), else the
-        save's (report.json)."""
+        """Its cave (the place) or notes: the Info tab's once set there (if only to nothing), else
+        the save's (report.json)."""
         mine = (self.info or {}).get(key)
         if mine is not None:
             return mine or None
@@ -178,7 +195,7 @@ class Scan:
 
     def marker_details(self):
         """Its markers, each with those of its photos that are there, and those photos' sizes."""
-        markers, sizes = scaninfo.photos_there(scaninfo.place(self), self.markers)
+        markers, sizes = scaninfo.photos_there(self.place, self.markers)
         return {'markers_list': markers,
                 'marker_photos': [{'name': n, 'size': b} for n, b in sizes.items()]}
 
@@ -187,7 +204,7 @@ class Scan:
                 'report': self.report, 'labels': self.labels(), **self.marker_details(),
                 'files': self.files(),
                 'level': {'up': [0, 0, 1], 'from': 'saved'} if (self.report or {}).get('levelled')
-                else None, **scaninfo.state(self)}
+                else None, **self.info_state()}
 
 
 def _clouds(names):
@@ -223,9 +240,9 @@ def classify(root, folder):
         if walls and kind == 'final':
             scan.walls = os.path.join(folder, sorted(walls)[0])
         if scaninfo.MARKERS in has:
-            scan.markers = scaninfo.read_markers(folder)
+            scan.markers = scaninfo.read_markers(scan.place)
         if scaninfo.FILE in has:
-            scan.set_info(scaninfo.read(folder))
+            scan.set_info(scaninfo.read(scan.place))
         return scan
 
     # A final scan (finish.py save): report.json with its name, and <name>.pcd.
@@ -245,7 +262,8 @@ def classify(root, folder):
     if 'map.pcd' in has:
         return [made('session', 'map.pcd')]
     if base + '.pcd' in has:
-        # run_save writes report.json last, so this may be a save in progress.
+        # A final scan being copied here (from a USB drive, say) can have its cloud before its
+        # report.json.
         try:
             recent = time.time() - os.path.getmtime(folder) < SAVING_FOR
         except OSError:
@@ -260,9 +278,9 @@ def classify(root, folder):
         scan = Scan(root, os.path.join(folder, n), 'cloud')
         scan.cloud = scan.path
         if n + '.' + scaninfo.FILE in has:  # its Info, beside it (info.py's Place)
-            scan.set_info(scaninfo.read(scaninfo.place(scan)))
+            scan.set_info(scaninfo.read(scan.place))
         if n + '.' + scaninfo.MARKERS in has:
-            scan.markers = scaninfo.read_markers(scaninfo.place(scan))
+            scan.markers = scaninfo.read_markers(scan.place)
         out.append(scan)
     return out
 
@@ -339,7 +357,7 @@ class Library:
 
     def photo(self, scan, name):
         """One of its markers' photos, to show: its path, or None."""
-        path = scaninfo.marker_photo(scaninfo.place(scan), name)
+        path = scaninfo.marker_photo(scan.place, name)
         return path if path and self.inside(path) else None
 
 

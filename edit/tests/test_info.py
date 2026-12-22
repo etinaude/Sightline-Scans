@@ -117,9 +117,9 @@ def test_the_entrance_photo(site, root):
 
     assert send(site, f'library/{scan}/info/photo', 'PUT', raw=b'<svg/>')[0] == 415
     try:
-        scaninfo.write_photo(str(folder), WEBP + bytes(scaninfo.PHOTO_MAX), 'photo')
+        scaninfo.write_photo(scaninfo.Place(folder), WEBP + bytes(scaninfo.PHOTO_MAX), 'photo')
         raise AssertionError('took a photo too big')
-    except scaninfo.InfoError as e:
+    except scaninfo.HttpError as e:
         assert e.code == 413
     status, body = send(site, f'library/{scan}/info/photo', 'DELETE')
     assert status == 200 and body['info']['photo'] is None and body['info_photo'] is None
@@ -237,7 +237,7 @@ def test_a_loose_cloud_keeps_its_info_beside_it(site, root, tmp_path):
 
     new = root / 'from_loose'
     new.mkdir()
-    assert scaninfo.copy(scaninfo.Place(str(demo), 'my scan (1).pcd.'), str(new))
+    scaninfo.copy(scaninfo.Place(demo, 'my scan (1).pcd.'), scaninfo.Place(new))
     assert json.loads((new / 'info.json').read_text())['cave'] == 'Xitu'
     assert (new / 'entrance.webp').read_bytes() == WEBP
     assert (new / 'attachments' / 'survey.pdf').read_bytes() == b'%PDF'
@@ -264,7 +264,7 @@ def test_markers_are_checked():
         try:
             scaninfo.validate_markers(bad)
             raise AssertionError(f'took {bad!r}')
-        except scaninfo.InfoError as e:
+        except scaninfo.HttpError as e:
             assert e.code == 400
 
 
@@ -433,20 +433,21 @@ def test_files_added_to_the_info(site, root):
 
 
 def test_files_are_checked(root, monkeypatch):
-    folder = str(root / 'big_room')
+    folder = root / 'big_room'
+    where = scaninfo.Place(folder)
     monkeypatch.setattr(scaninfo, 'MAX_FILES', 2)
     for name in ('a', 'b'):
-        scaninfo.write_file(folder, name, 1, lambda n: b'x')
+        scaninfo.write_file(where, name, 1, lambda n: b'x')
     for name, length, code in (('c', 1, 409), ('a', scaninfo.FILE_MAX + 1, 413),
                                ('a', 10, 400)):  # 400: the upload stopped, so nothing changes
         try:
-            scaninfo.write_file(folder, name, length, lambda n: b'')
+            scaninfo.write_file(where, name, length, lambda n: b'')
             raise AssertionError('took it')
-        except scaninfo.InfoError as e:
+        except scaninfo.HttpError as e:
             assert e.code == code, (name, e)
-    with open(scaninfo.file_path(folder, 'a'), 'rb') as f:
+    with open(scaninfo.file_path(where, 'a'), 'rb') as f:
         assert f.read() == b'x'
-    assert sorted(os.listdir(os.path.join(folder, 'attachments'))) == ['a', 'b']
+    assert sorted(os.listdir(folder / 'attachments')) == ['a', 'b']
     assert not scaninfo.file_name('a/b') and not scaninfo.file_name('e\u0301')  # not NFC
     assert scaninfo.file_name('Cueva Pozu del Xitu – survey (2019).pdf')
 

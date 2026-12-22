@@ -72,15 +72,12 @@ MARKER_PHOTO = re.compile(r'^[A-Za-z0-9_-]{1,40}\.(webp|jpg)\Z')  # a name add_m
 MARKER_PHOTOS = 50           # photos on one marker, at most (web/src/lib/tools.svelte.ts's)
 
 
-class InfoError(Exception):
+class HttpError(Exception):
+    """A request refused: the HTTP status to answer it with, and why, for the user."""
+
     def __init__(self, code, msg):
         super().__init__(msg)
         self.code = code
-
-
-def empty():
-    return {'cave': None, 'notes': None, 'description': '', 'tags': [],
-            'entrance': None, 'photo': None, 'entrance_online': DEFAULT_SHARE, 'cover': None}
 
 
 def _photo_names(key):
@@ -101,7 +98,7 @@ def _entrance(value, strict):
         ok = False
     if not ok:
         if strict:
-            raise InfoError(400, 'The location needs a latitude (-90 to 90), a longitude (-180 to '
+            raise HttpError(400, 'The location needs a latitude (-90 to 90), a longitude (-180 to '
                                  '180) and, if given, an altitude in metres')
         return None
     return {'lat': round(lat, 7), 'lon': round(lon, 7),
@@ -115,7 +112,7 @@ def _tags(value, strict):
         return isinstance(t, str) and TAG.match(t)
     if strict and not (isinstance(value, list) and len(value) <= MAX_TAGS
                        and all(good(t) for t in value)):
-        raise InfoError(400, 'Bad tags')
+        raise HttpError(400, 'Bad tags')
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(t for t in value if good(t)))[:MAX_TAGS]
@@ -145,25 +142,25 @@ def normalise(raw):
 def validate(body):
     """What the page sends to save (all but the photos, which have their own calls), checked."""
     if not isinstance(body, dict):
-        raise InfoError(400, 'Bad info')
+        raise HttpError(400, 'Bad info')
     description = body.get('description', '')
     if not isinstance(description, str):
-        raise InfoError(400, 'The description must be text')
+        raise HttpError(400, 'The description must be text')
     if len(description) > MAX_DESCRIPTION:
-        raise InfoError(400, f'The description is too long (at most {MAX_DESCRIPTION:,} '
+        raise HttpError(400, f'The description is too long (at most {MAX_DESCRIPTION:,} '
                              f'characters)')
     share = body.get('entrance_online', DEFAULT_SHARE)
     if share not in SHARES:
-        raise InfoError(400, f"entrance_online must be {', '.join(SHARES)}")
+        raise HttpError(400, f"entrance_online must be {', '.join(SHARES)}")
     details = {}
     for key, most in TEXTS.items():  # each only when sent: an older page's save keeps them
         if key not in body:
             continue
         value = body[key]
         if value is not None and not isinstance(value, str):
-            raise InfoError(400, f'The {key} must be text')
+            raise HttpError(400, f'The {key} must be text')
         if value and len(value.strip()) > most:
-            raise InfoError(400, f'The {key} is too long (at most {most:,} characters)')
+            raise HttpError(400, f'The {key} is too long (at most {most:,} characters)')
         details[key] = (value or '').strip()
     return {**details, 'description': description.strip(),
             'tags': _tags(body.get('tags', []), True),
@@ -183,18 +180,6 @@ class Place:
         return os.path.join(self.dir, self.prefix + name)
 
 
-def place(scan):
-    """Where a library scan's Info and markers are kept."""
-    if scan.kind == 'cloud':
-        return Place(scan.dir, os.path.basename(scan.path) + '.')
-    return Place(scan.dir)
-
-
-def _at(where):
-    """A Place: as given, or a scan's own folder."""
-    return where if isinstance(where, Place) else Place(where)
-
-
 def read_json(path):
     """A JSON file's object, or None if there's none (missing, unreadable, or not an object)."""
     try:
@@ -206,12 +191,11 @@ def read_json(path):
 
 
 def _raw(where):
-    return read_json(_at(where).path(FILE)) or {}
+    return read_json(where.path(FILE)) or {}
 
 
 def read(where):
-    """The info kept there (a scan's folder, or a Place), or None when it has none."""
-    where = _at(where)
+    """The info kept there, or None when it has none."""
     if not os.path.isfile(where.path(FILE)):
         return None
     info = normalise(_raw(where))
@@ -221,16 +205,8 @@ def read(where):
     return info
 
 
-def why_read_only(scan):
-    """Why a library scan's info can't be changed, or None."""
-    if scan.kind == 'saving':
-        return "It's still being saved."
-    return None
-
-
-def state(scan):
-    """What a scan's page needs to show and edit its info."""
-    where = place(scan)
+def state(where):
+    """What a scan's page needs to show its info."""
     info = read(where)
 
     def photo(key):
@@ -239,10 +215,8 @@ def state(scan):
                 st = os.stat(where.path(info[key]))
                 return {'name': info[key], 'size': st.st_size, 'modified': st.st_mtime_ns}
         return None
-    why = why_read_only(scan)
     return {'info': info, 'info_photo': photo('photo'), 'info_cover': photo('cover'),
-            'info_files': list_files(where),
-            'info_problem': why, 'info_writable': why is None and os.access(scan.dir, os.W_OK)}
+            'info_files': list_files(where)}
 
 
 # The server answers on many threads: info.json is read, changed and written back under this, so
@@ -284,23 +258,19 @@ class _FolderTimeKept:
 
 
 def _refused(folder, err):
-    if isinstance(err, OSError) and err.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
-        return InfoError(409, f"Can't save the info: the scan's folder is read-only ({folder}). "
+    if err.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return HttpError(409, f"Can't save the info: the scan's folder is read-only ({folder}). "
                               'Copy the scan somewhere you can write to, or change the '
                               "folder's permissions.")
-    return InfoError(500, f"Couldn't save the info in {folder}: {err}")
-
-
-def _writable(where):
-    if not os.access(where.dir, os.W_OK):
-        raise _refused(where.dir, PermissionError(errno.EACCES, 'read-only'))
+    return HttpError(500, f"Couldn't save the info in {folder}: {err}")
 
 
 @contextlib.contextmanager
 def _changing(where):
     """Change files there: refused at once if its folder is read-only, then with the folder's
     time kept and an OSError explained (_refused)."""
-    _writable(where)
+    if not os.access(where.dir, os.W_OK):
+        raise _refused(where.dir, PermissionError(errno.EACCES, 'read-only'))
     with _FolderTimeKept(where.dir):
         try:
             yield
@@ -337,58 +307,51 @@ def write(where, body):
     """Save the details, description, tags, entrance and its sharing; the photos and the files
     stay as they are."""
     values = validate(body)
-    where = _at(where)
     with _changing(where), _SAVING:
-        current = read(where) or empty()
+        current = read(where) or normalise({})
         _save(where, {**values, **{key: current[key] for key in PHOTO_STEMS}})
-    return read(where)
 
 
 def check_photo_size(length):
-    """Before a photo (the Info's, or a marker's) is read: too big is an InfoError."""
+    """Before a photo (the Info's, or a marker's) is read: too big is an HttpError."""
     if length > PHOTO_MAX:
-        raise InfoError(413, f'The photo is too big (at most {PHOTO_MAX >> 20} MB)')
+        raise HttpError(413, f'The photo is too big (at most {PHOTO_MAX >> 20} MB)')
 
 
 def _photo_ext(data):
-    """A photo's extension from its first bytes, .webp or .jpg; anything else is an InfoError."""
+    """A photo's extension from its first bytes, .webp or .jpg; anything else is an HttpError."""
     check_photo_size(len(data))
     if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
         return '.webp'
     if data[:3] == b'\xff\xd8\xff':
         return '.jpg'
-    raise InfoError(415, 'The photo must be a WebP or JPEG image')
+    raise HttpError(415, 'The photo must be a WebP or JPEG image')
 
 
 def write_photo(where, data, key):
     """One of the Info's photos (WebP, or JPEG; key as in PHOTO_STEMS), in place of any before
     it."""
     name = PHOTO_STEMS[key] + _photo_ext(data)
-    where = _at(where)
     with _changing(where), _SAVING:
         write_whole(where.path(name), data)
         for other in _photo_names(key):
             if other != name and os.path.isfile(where.path(other)):
                 os.remove(where.path(other))
-        _save(where, {**(read(where) or empty()), key: name})
-    return read(where)
+        _save(where, {**(read(where) or normalise({})), key: name})
 
 
 def remove_photo(where, key):
-    where = _at(where)
     with _SAVING:
         info = read(where)
         if not info or not info[key]:
-            return info
+            return
         with _changing(where):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(where.path(info[key]))
             _save(where, {**info, key: None})
-        return read(where)
 
 
 def photo_path(where, key):
-    where = _at(where)
     info = read(where)
     return where.path(info[key]) if info and info[key] else None
 
@@ -402,29 +365,21 @@ def link_or_copy(src, dest):
         shutil.copyfile(src, dest)
 
 
-def copy(src, dest):
-    """Carry a scan's info (from its folder, or a Place) over to a new scan saved from it, in the
-    folder dest (Save as a new scan): info.json, its photos and its files (linked where they can
-    be: they're never changed in place). True if there was any."""
-    if not src:
-        return False
-    src, to = _at(src), Place(dest)
-    names = list_files(src)
-    has_info = os.path.isfile(src.path(FILE))
-    if not has_info and not names:
-        return False
-    if has_info:
+def copy(src, to):
+    """Carry a scan's info over to a new scan saved from it (Save as a new scan): info.json, its
+    photos and its files (linked where they can be: they're never changed in place)."""
+    info = read(src)
+    if info:
         _put_json(to.path(FILE), _raw(src))
-        info = read(src) or {}
         for key in PHOTO_STEMS:
-            if info.get(key):
+            if info[key]:
                 shutil.copyfile(src.path(info[key]), to.path(info[key]))
-    if names:
+    files = list_files(src)
+    if files:
         os.makedirs(to.path(FILES), exist_ok=True)
-        for f in names:
+        for f in files:
             link_or_copy(os.path.join(src.path(FILES), f['name']),
                          os.path.join(to.path(FILES), f['name']))
-    return True
 
 
 def file_name(name):
@@ -440,7 +395,7 @@ def list_files(where):
     hand are listed too, if they have names the page could have given."""
     out = []
     try:
-        entries = list(os.scandir(_at(where).path(FILES)))
+        entries = list(os.scandir(where.path(FILES)))
     except OSError:
         return out
     for e in entries:
@@ -455,19 +410,19 @@ def file_path(where, name):
     """An added file's path, or None if there's no such file."""
     if not file_name(name):
         return None
-    path = os.path.join(_at(where).path(FILES), name)
+    path = os.path.join(where.path(FILES), name)
     return path if os.path.isfile(path) else None
 
 
 def check_file(where, name, length):
-    """Why a file can't be added (an InfoError), before any of it is read."""
+    """Why a file can't be added (an HttpError), before any of it is read."""
     if not file_name(name):
-        raise InfoError(400, "That file name can't be used: no / \\ : * ? \" < > |, not starting "
+        raise HttpError(400, "That file name can't be used: no / \\ : * ? \" < > |, not starting "
                              f'with a dot, at most {FILE_NAME_MAX} characters')
     if length > FILE_MAX:
-        raise InfoError(413, f'{name} is too big (at most {FILE_MAX >> 20} MB)')
+        raise HttpError(413, f'{name} is too big (at most {FILE_MAX >> 20} MB)')
     if file_path(where, name) is None and len(list_files(where)) >= MAX_FILES:
-        raise InfoError(409, f'The Info has {MAX_FILES} files already, the most it takes')
+        raise HttpError(409, f'The Info has {MAX_FILES} files already, the most it takes')
 
 
 def receive(read_chunk, length, f):
@@ -486,7 +441,6 @@ def receive(read_chunk, length, f):
 def write_file(where, name, length, read_chunk):
     """Add a file (or put a new one in place of one so named): length bytes from read_chunk(n),
     written to a temporary file and renamed."""
-    where = _at(where)
     check_file(where, name, length)
     files = where.path(FILES)
     with _changing(where):
@@ -496,7 +450,7 @@ def write_file(where, name, length, read_chunk):
             with open(tmp, 'wb') as f:
                 left = receive(read_chunk, length, f)
             if left:
-                raise InfoError(400, f'{name}: the upload stopped before the end')
+                raise HttpError(400, f'{name}: the upload stopped before the end')
             os.replace(tmp, os.path.join(files, name))
         finally:
             with contextlib.suppress(OSError):
@@ -505,10 +459,9 @@ def write_file(where, name, length, read_chunk):
 
 def remove_file(where, name):
     """Take an added file away (and its folder, once that's empty)."""
-    where = _at(where)
     path = file_path(where, name)
     if path is None:
-        raise InfoError(404, 'No such file')
+        raise HttpError(404, 'No such file')
     files = where.path(FILES)
     with _changing(where):
         os.remove(path)
@@ -520,7 +473,7 @@ def validate_markers(value):
     """The markers the page sends ([{name, note, p: [x, y, z], photos: [name]}]), checked. photos
     is left out of a marker that has none."""
     if not isinstance(value, list) or len(value) > MAX_MARKERS:
-        raise InfoError(400, 'Bad markers')
+        raise HttpError(400, 'Bad markers')
     out = []
     for m in value:
         try:
@@ -529,12 +482,12 @@ def validate_markers(value):
             note = str(m.get('note') or '').strip()[:500]
             photos = m.get('photos') or []
         except (TypeError, KeyError, ValueError, AttributeError):
-            raise InfoError(400, 'Bad markers')
+            raise HttpError(400, 'Bad markers')
         if len(p) != 3 or not all(math.isfinite(v) for v in p):
-            raise InfoError(400, 'Bad markers')
+            raise HttpError(400, 'Bad markers')
         if not isinstance(photos, list) or len(photos) > MARKER_PHOTOS or not all(
                 isinstance(n, str) and MARKER_PHOTO.match(n) for n in photos):
-            raise InfoError(400, 'Bad marker photos')
+            raise HttpError(400, 'Bad marker photos')
         out.append({'name': name, 'note': note, 'p': p,
                     **({'photos': list(dict.fromkeys(photos))} if photos else {})})
     return out
@@ -543,7 +496,7 @@ def validate_markers(value):
 def read_markers(where):
     """The markers kept there, each with the names in its photos that could be one's
     (photos_there says which are there)."""
-    markers = (read_json(_at(where).path(MARKERS)) or {}).get('markers')
+    markers = (read_json(where.path(MARKERS)) or {}).get('markers')
     out = []
     for m in markers if isinstance(markers, list) else []:
         if not (isinstance(m, dict) and isinstance(m.get('p'), list) and len(m['p']) == 3):
@@ -557,7 +510,7 @@ def read_markers(where):
 def photos_there(where, markers):
     """The markers with only those of their photos that are there, and those photos' sizes:
     ([marker], {name: bytes})."""
-    folder = _at(where).path(PHOTO_DIR)
+    folder = where.path(PHOTO_DIR)
     sizes = {}
     for m in markers:
         for n in m.get('photos', []):
@@ -571,14 +524,14 @@ def marker_photo(where, name):
     yet is shown too, as the page shows it before it sends the markers with it."""
     if not (isinstance(name, str) and MARKER_PHOTO.match(name)):
         return None
-    path = os.path.join(_at(where).path(PHOTO_DIR), name)
+    path = os.path.join(where.path(PHOTO_DIR), name)
     return path if os.path.isfile(path) else None
 
 
 def write_markers(where, markers, levelled):
     """markers.json and markers.csv, each written all at once. The CSV has a photos column (each
     photo's file, joined by ;) only when there are photos."""
-    where = _at(where)
+    where = where if isinstance(where, Place) else Place(where)
     _put_json(where.path(MARKERS), {'levelled': levelled, 'markers': markers})
     photos = any(m.get('photos') for m in markers)
     text = io.StringIO()
@@ -595,9 +548,8 @@ def set_markers(where, value):
     """Put the markers sent from the Publish tab in place of those kept there, and delete the
     photos that were on them and aren't any more. Returns them as read_markers does."""
     markers = validate_markers(value)
-    where = _at(where)
     if any(marker_photo(where, n) is None for m in markers for n in m.get('photos', [])):
-        raise InfoError(409, "A marker's photo isn't here any more: take it off and add it again")
+        raise HttpError(409, "A marker's photo isn't here any more: take it off and add it again")
     with _changing(where), _SAVING:
         before = {n for m in read_markers(where) for n in m['photos']}
         levelled = (read_json(where.path(MARKERS)) or {}).get('levelled', False)
@@ -613,7 +565,6 @@ def add_marker_photo(where, data):
     """A photo for a marker (WebP or JPEG, made small by the page), kept in photos/ under a new
     name, which it returns. It's on no marker until set_markers puts it on one."""
     name = secrets.token_hex(6) + _photo_ext(data)
-    where = _at(where)
     with _changing(where):
         os.makedirs(where.path(PHOTO_DIR), exist_ok=True)
         write_whole(os.path.join(where.path(PHOTO_DIR), name), data)
