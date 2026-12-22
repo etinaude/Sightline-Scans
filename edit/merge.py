@@ -207,7 +207,7 @@ def evaluate(src, tgt, T, v):
     corr = np.asarray(reg.evaluate_registration(src, tgt, NEAR * v, T).correspondence_set)
     if len(corr) == 0:
         return Fit(T, 0.0, 0.0, float('inf'), 0, 0, 0.0, voxel=v)
-    p = np.asarray(src.points)[corr[:, 0]] @ T[:3, :3].T + T[:3, 3]
+    p = cloudio.transformed(np.asarray(src.points)[corr[:, 0]], T)
     q = np.asarray(tgt.points)[corr[:, 1]]
     n = np.asarray(tgt.normals)[corr[:, 1]]
     d = np.abs(np.einsum('ij,ij->i', p - q, n))
@@ -250,7 +250,7 @@ def free_space_conflict(src, tgt, T, v):
     as a fraction of src's points. If the maps are of the same place that can't happen: one
     session saw a wall where the other saw through. It catches look-alikes such as two
     different box rooms, whose walls line up at one corner and agree there."""
-    a = np.asarray(src.points) @ T[:3, :3].T + T[:3, 3]
+    a = cloudio.transformed(np.asarray(src.points), T)
     b = np.asarray(tgt.points)
     margin = max(5 * v, 0.5)
     rng = np.random.default_rng(0)
@@ -275,7 +275,7 @@ def coverage(src, tgt, T, v):
     on src (within NEAR voxels). Where two maps of one place meet, each has the other's surfaces
     around it. A wrong fit can still lay part of one map snugly on a surface of the other (a
     desk on a cave wall), but then the other map's surfaces nearby have no counterpart."""
-    a = np.asarray(src.points) @ T[:3, :3].T + T[:3, 3]
+    a = cloudio.transformed(np.asarray(src.points), T)
     b = np.asarray(tgt.points)
     reach = COVERAGE_REACH * v
     b = b[np.all((b > a.min(0) - reach) & (b < a.max(0) + reach), axis=1)]
@@ -376,8 +376,7 @@ def _path_ends(scan, T):
     if scan.route is None:
         return None
     order = np.argsort(scan.route.time, kind='stable')
-    ends = scan.route.xyz[[order[0], order[-1]]]
-    return ends @ T[:3, :3].T + T[:3, 3]
+    return cloudio.transformed(scan.route.xyz[[order[0], order[-1]]], T)
 
 
 def handovers(scan, scans, placed):
@@ -480,7 +479,7 @@ def fit_scan(scan, placed_map, labels, pairs, opts, v, log, tick):
 
 def _map_features(scans, placed, v):
     """The placed scans as one downsampled cloud with features, in the anchor's frame."""
-    pts = [np.asarray(features(scans[i], v)[0].points) @ T[:3, :3].T + T[:3, 3]
+    pts = [cloudio.transformed(np.asarray(features(scans[i], v)[0].points), T)
            for i, T in placed.items()]
     return _features(cloudio.cloud(np.vstack(pts)), v)
 
@@ -557,7 +556,7 @@ def merge(paths, labels=None, opts=None, log=progress.text):
     to_first = np.linalg.inv(placed[0])
     transforms = [to_first @ placed[i] for i in range(len(scans))]
     log('Combining', 0.93)
-    xyz = np.vstack([s.xyz @ T[:3, :3].T + T[:3, 3] for s, T in zip(scans, transforms)])
+    xyz = np.vstack([cloudio.transformed(s.xyz, T) for s, T in zip(scans, transforms)])
     intensity = np.concatenate([
         s.intensity if s.intensity is not None else np.zeros(len(s.xyz), np.float32)
         for s in scans])

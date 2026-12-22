@@ -10,7 +10,7 @@ import pytest
 import cloudio
 import main
 import merge
-from synthetic import (Cave, apply, pose_error, random_transform, room, walk, write_pcd,
+from synthetic import (Cave, apply, pose_error, random_transform, room, turn, walk, write_pcd,
                        write_session)
 
 CAVE = Cave(1)
@@ -224,10 +224,7 @@ def test_a_session_started_where_the_last_ended_is_placed_there(tmp_path):
     a_pts, a_t, a_pt, a_xyz = walk(CAVE, 0, 30, seed=1)
     b_pts, b_t, b_pt, b_xyz = walk(CAVE, 0, 30, seed=2)
     duration = b_pt[-1] + 0.3
-    T = np.eye(4)
-    c, s = np.cos(np.radians(130)), np.sin(np.radians(130))
-    T[:2, :2] = [[c, -s], [s, c]]
-    T[:3, 3] = [12.0, -7.0, 0.4]
+    T = turn(130, (12.0, -7.0, 0.4))
     for name, args in (('a', (a_pts, a_t, a_pt, a_xyz)),
                        ('b', (apply(T, b_pts), duration - b_t, (duration - b_pt)[::-1],
                               apply(T, b_xyz)[::-1]))):

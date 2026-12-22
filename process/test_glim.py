@@ -12,7 +12,7 @@ import glim
 
 EDIT = Path(__file__).resolve().parent.parent / 'edit'
 sys.path[:0] = [str(EDIT), str(EDIT / 'tests')]
-from synthetic import Cave  # noqa: E402
+from synthetic import Cave, turn  # noqa: E402
 
 CAVE = Cave(1)
 STEP = 5.0  # m of passage between submaps
@@ -24,14 +24,6 @@ CUSTOM_MSG = bytes.fromhex(
     '0001000007000000000000000300000061620079141a99be1c0000000300000005000000'
     '030000000000000000000000000000c000004040091003000a0000000000c03f000000c0'
     '00004040091003001400000000004040000000c000004040091003')
-
-
-def turn(degrees, shift=(0.0, 0.0, 0.0)):
-    T = np.eye(4)
-    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
-    T[:2, :2] = [[c, -s], [s, c]]
-    T[:3, 3] = shift
-    return T
 
 
 def write_dump(dump, arcs, poses, t0, seed):

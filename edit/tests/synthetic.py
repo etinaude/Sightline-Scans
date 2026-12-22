@@ -4,6 +4,8 @@ transform, stand in for maps from separate SLAM sessions."""
 
 import numpy as np
 
+import track
+
 
 class Cave:
     def __init__(self, seed, length=80.0):
@@ -102,10 +104,17 @@ def random_transform(rng, max_shift=30.0):
     q = rng.normal(size=4)
     w, x, y, z = q / np.linalg.norm(q)
     T = np.eye(4)
-    T[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-                 [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-                 [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    T[:3, :3] = track.rotation(x, y, z, w)
     T[:3, 3] = rng.uniform(-max_shift, max_shift, 3)
+    return T
+
+
+def turn(degrees, shift=(0.0, 0.0, 0.0)):
+    """A turn about the vertical, then a shift, as a 4x4 matrix."""
+    T = np.eye(4)
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    T[:2, :2] = [[c, -s], [s, c]]
+    T[:3, 3] = shift
     return T
 
 

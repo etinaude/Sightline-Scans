@@ -65,13 +65,13 @@ class _Patches:
         self._dims = np.ceil((xyz.max(0) + CELL - self._low) / CELL).astype(np.int64) + 1
         key = self._key(xyz)
         order = np.lexsort((times, key))
-        k, t = key[order], times[order]
-        new = np.r_[True, (np.diff(k) != 0) | (np.diff(t) > VISIT_S)]
+        cube, t = key[order], times[order]
+        new = np.r_[True, (np.diff(cube) != 0) | (np.diff(t) > VISIT_S)]
         self.of = np.empty(len(xyz), np.int64)       # each point's patch
         self.of[order] = np.cumsum(new) - 1
         starts = np.flatnonzero(new)
         self.first, self.last = t[starts], t[np.r_[starts[1:], len(t)] - 1]
-        self._cubes, self._at, self._visits = np.unique(k[starts], return_index=True,
+        self._cubes, self._at, self._visits = np.unique(cube[starts], return_index=True,
                                                         return_counts=True)
         self.count = np.bincount(self.of)
         self.middle = self._mean(xyz)
@@ -101,8 +101,7 @@ class _Patches:
         for a, b in pairs:
             scatter[:, a, b] = scatter[:, b, a] = np.bincount(self.of, d[:, a] * d[:, b])
         w = self.count[self.near] * self.close
-        mean = _dot(w[..., None].swapaxes(1, 2), self.middle[self.near].swapaxes(1, 2)) \
-            / w.sum(1)[:, None]
+        mean = np.einsum('ij,ijk->ik', w, self.middle[self.near]) / w.sum(1)[:, None]
         d = self.middle[self.near] - mean[:, None]
         around = np.einsum('ij,ijk,ijl->ikl', w, d, d, optimize=True) \
             + np.einsum('ij,ijkl->ikl', self.close, scatter[self.near], optimize=True)

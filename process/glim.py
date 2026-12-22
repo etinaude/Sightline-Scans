@@ -317,13 +317,14 @@ def assemble(sessions, poses):
     """The sessions as one map, with their submaps, in order, at poses: its points' xyz,
     intensity, source (which session, uint8) and times, and its path, as map.path.csv's rows.
     Times are in s from the first session's start, each session's after the one before."""
+    import cloudio
     xyz, intensity, source, times, path = [], [], [], [], []
     at, start = 0, 0.0
     for k, (traj, submaps) in enumerate(sessions):
         t0 = traj[0, 0]
         placed = poses[at:at + len(submaps)]
         for sub, P in zip(submaps, placed):
-            xyz.append(sub.xyz.astype(np.float64) @ P[:3, :3].T + P[:3, 3])
+            xyz.append(cloudio.transformed(sub.xyz.astype(np.float64), P))
             intensity.append(sub.intensity)
             source.append(np.full(len(sub.xyz), k, np.uint8))
             # A submap keeps no per-point times: give its points its middle frame's, for Play.

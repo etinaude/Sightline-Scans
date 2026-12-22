@@ -35,13 +35,13 @@ def staged(dest, into_existing=False, last='report.json'):
         yield part
         for here, _, files in os.walk(part):  # on the disk before it has its name
             for name in files:
-                fsync(os.path.join(here, name))
-            fsync_folder(here)
+                _fsync(os.path.join(here, name))
+            _fsync_folder(here)
         with contextlib.suppress(FileNotFoundError):
             if into_existing and os.listdir(dest):
                 for name in sorted(os.listdir(part), key=lambda n: n == last):
                     os.replace(os.path.join(part, name), os.path.join(dest, name))
-                fsync_folder(dest)
+                _fsync_folder(dest)
                 os.rmdir(part)
                 return
             try:
@@ -52,13 +52,13 @@ def staged(dest, into_existing=False, last='report.json'):
                 raise
         os.rename(part, dest)
         # Else a power cut could undo the rename, and remove_parts would then clear the save away.
-        fsync_folder(os.path.dirname(dest))
+        _fsync_folder(os.path.dirname(dest))
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
 
 
-def fsync(path):
+def _fsync(path):
     """Wait until a file's content is on the disk."""
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -67,10 +67,10 @@ def fsync(path):
         os.close(fd)
 
 
-def fsync_folder(path):
+def _fsync_folder(path):
     """Wait until the names in a folder (new files, renames) are on the disk."""
     try:
-        fsync(path)
+        _fsync(path)
     except OSError as e:
         if e.errno != errno.EINVAL:  # a network share (CIFS) can't
             raise
@@ -165,6 +165,11 @@ def cloud(points):
     return o.geometry.PointCloud(o.utility.Vector3dVector(np.asarray(points, np.float64)))
 
 
+def transformed(xyz, T):
+    """Points moved by a 4x4 rigid transform."""
+    return xyz @ T[:3, :3].T + T[:3, 3]
+
+
 def knn(points, queries, k, chunk=500_000):
     """Indices (int32, (len(queries), k)) and squared distances (float32) of the k nearest of
     `points` to each query, searched in chunks to bound memory. float32 inside: pass coordinates
@@ -225,10 +230,12 @@ def write_pcd(path, xyz, intensity, source, time=None):
     """Binary PCD with fields x y z intensity source (the input file each point came from), and
     time (when it was scanned, s; track.py) if given."""
     rec = _records(xyz, intensity, source, time)
-    more = (' time', ' 4', ' F', ' 1') if time is not None else ('',) * 4
+    types = [rec.dtype[name] for name in rec.dtype.names]
     header = ('# .PCD v0.7 - Point Cloud Data file format\nVERSION 0.7\n'
-              f'FIELDS x y z intensity source{more[0]}\nSIZE 4 4 4 4 1{more[1]}\n'
-              f'TYPE F F F F U{more[2]}\nCOUNT 1 1 1 1 1{more[3]}\n'
+              f'FIELDS {" ".join(rec.dtype.names)}\n'
+              f'SIZE {" ".join(str(t.itemsize) for t in types)}\n'
+              f'TYPE {" ".join(t.kind.upper() for t in types)}\n'
+              f'COUNT {" ".join("1" for _ in types)}\n'
               f'WIDTH {len(xyz)}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS {len(xyz)}\n'
               'DATA binary\n')
     with open(path, 'wb') as f:
@@ -242,12 +249,11 @@ def write_ply(path, xyz, intensity, source, time=None):
     rec = _records(xyz, intensity, source, time, [('red', 'u1'), ('green', 'u1'), ('blue', 'u1')])
     rgb = height_colours(xyz[:, 2])
     rec['red'], rec['green'], rec['blue'] = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+    kinds = {'f': 'float', 'u': 'uchar'}
+    properties = ''.join(f'property {kinds[rec.dtype[name].kind]} {name}\n'
+                         for name in rec.dtype.names)
     header = ('ply\nformat binary_little_endian 1.0\ncomment merged by cave-mapping map_merge\n'
-              f'element vertex {len(xyz)}\n'
-              'property float x\nproperty float y\nproperty float z\nproperty float intensity\n'
-              'property uchar source\nproperty uchar red\nproperty uchar green\n'
-              'property uchar blue\n' + ('property float time\n' if time is not None else '')
-              + 'end_header\n')
+              f'element vertex {len(xyz)}\n{properties}end_header\n')
     with open(path, 'wb') as f:
         f.write(header.encode('ascii'))
         f.write(rec.tobytes())

@@ -60,9 +60,9 @@ def spacing(xyz, sample=1_000_000):
 
 
 def scale_intensity(values, reference):
-    """values as uint8, 0-255 over the 1st-99th percentile of reference (all zeros if none)."""
-    if values is None or reference is None or not np.any(reference):
-        return np.zeros(0 if values is None else len(values), np.uint8)
+    """values as uint8, 0-255 over the 1st-99th percentile of reference (all 0 if that is)."""
+    if not np.any(reference):
+        return np.zeros(len(values), np.uint8)
     a, b = np.percentile(reference, [1, 99])
     return np.clip((values - a) / max(b - a, 1e-9) * 255, 0, 255).astype(np.uint8)
 

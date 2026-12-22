@@ -41,12 +41,12 @@ class Path:
     def end(self):
         return float(self.time.max())
 
-    def moved(self, rot=None, shift=None, delay=0.0, first_segment=0):
+    def moved(self, rot, shift=None, delay=0.0, first_segment=0):
         """The path turned by rot (3x3), then shifted, its times delayed by `delay` and its
         segments renumbered from first_segment, in their order."""
-        xyz = self.xyz if rot is None else self.xyz @ np.asarray(rot)[:3, :3].T
+        xyz = self.xyz @ rot.T
         if shift is not None:
-            xyz = xyz + np.asarray(shift)
+            xyz = xyz + shift
         _, seg = np.unique(self.segment, return_inverse=True)
         return Path(self.time + delay, xyz, (seg.reshape(-1) + first_segment).astype(np.int32))
 
@@ -81,7 +81,7 @@ def read(cloud, warn=None):
             rows = rows[:rows.rfind('\n') + 1].splitlines()
             data = (np.loadtxt(rows, delimiter=',', usecols=use, ndmin=2, dtype=np.float64)
                     if rows else np.empty((0, len(use))))
-    except (OSError, ValueError, UnicodeDecodeError) as e:
+    except (OSError, ValueError) as e:
         if warn:
             warn(f"{os.path.basename(name)} can't be read ({e}), so the scan has no path")
         return None
