@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Firestore rules for the online scan library (see "Your own online library" in the README).
+// Firestore rules for the online scan library (see .github/CONTRIBUTING.md).
 //
 // A template: publish/firebase.sh replaces __OWNER_EMAIL__ and writes the result to
 // publish/.generated/ (gitignored), which firebase.json points at. Don't deploy this file as is.

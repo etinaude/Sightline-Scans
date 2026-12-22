@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # The online library's Firebase side (project cave-mapping: the scans' details, their files, and
-# the owner's sign-in), or all of it on the local emulators. The website itself is on Cloudflare
-# Pages, which builds it from GitHub (see the README); nothing here deploys it.
+# the owner's sign-in), or all of it on the local emulators. Cloudflare Pages builds the website
+# from GitHub (.github/CONTRIBUTING.md); nothing here deploys it.
 #
-#   publish/firebase.sh rules [EMAIL]     render the rules for EMAIL (default: the owner)
-#   publish/firebase.sh test              run the rules tests on the emulators
-#   publish/firebase.sh emulators         a blank local Firebase, with the website on it
-#                                                   at http://localhost:5050 (Ctrl-C stops)
-#   publish/firebase.sh deploy [--dry-run]
-#                                                   deploy the security rules to cave-mapping
-#   publish/firebase.sh cors              let browsers fetch scan files from Storage (once)
+#   publish/firebase.sh rules [EMAIL]        render the rules for EMAIL (default: the owner)
+#   publish/firebase.sh test                 run the rules tests on the emulators
+#   publish/firebase.sh emulators            a blank local Firebase, with the website on it at
+#                                            http://localhost:5050 (Ctrl-C stops)
+#   publish/firebase.sh deploy [--dry-run]   deploy the security rules to cave-mapping
+#   publish/firebase.sh cors                 let browsers fetch scan files from Storage (once)
 #
 # Keys and the owner's email stay out of git. The Firebase web config is edit/web/.env (copy
 # edit/web/.env.example), and the owner's email is OWNER_EMAIL=... in publish/.env; both are
