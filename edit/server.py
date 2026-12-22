@@ -79,6 +79,7 @@ VERBS = {'merge': 'merge', 'find': 'look for those', 'drop': 'delete those', 'ar
 PUBLISH_FILES = ('raw.laz', 'small.laz', 'small.ply', 'view.json', 'view.bin.gz', 'mesh.json',
                  'mesh.bin.gz', 'thumb.png', 'manifest.json')
 PUBLISH_LIMIT = 10 << 30  # bytes of publish copies kept, least recently used go first
+GRACE = 5.0  # seconds a cancelled step has to clean up before it's killed
 # A photo's name never changes what it shows (a new photo gets a new name), so it's kept.
 PHOTO_CACHE = 'private, max-age=31536000, immutable'
 
@@ -797,9 +798,17 @@ class App:
                 build.state, build.error = 'cancelled', None
 
     def close(self):
-        for job in [*self.jobs.values(), *self.builds.values()]:
-            if job.proc and job.proc.poll() is None:
-                _kill(job.proc)
+        procs = [t.proc for t in [*self.jobs.values(), *self.builds.values()]
+                 if t.proc and t.proc.poll() is None]
+        for proc in procs:
+            _signal(proc, signal.SIGTERM)
+        # Waited for here: _kill's timer is a daemon thread, which dies with the server.
+        end = time.monotonic() + GRACE
+        for proc in procs:
+            try:
+                proc.wait(max(end - time.monotonic(), 0))
+            except subprocess.TimeoutExpired:
+                _signal(proc, signal.SIGKILL)
         for build in self.builds.values():  # half-made: GBs for a publish
             if build.state in ('queued', 'running'):
                 shutil.rmtree(build.tmp, ignore_errors=True)
@@ -842,17 +851,21 @@ def _spawn(cmd):
                             start_new_session=True)
 
 
-def _kill(proc, grace=5.0):
-    """Cancel a step: SIGTERM lets it clean up, but only between Python calls, so one deep in a
-    long Open3D call is killed outright after grace seconds (remove_parts clears up after it)."""
+def _signal(proc, sig):
+    """Signal a step and everything it started."""
     with contextlib.suppress(ProcessLookupError):
-        os.killpg(proc.pid, signal.SIGTERM)
+        os.killpg(proc.pid, sig)
+
+
+def _kill(proc):
+    """Cancel a step: SIGTERM lets it clean up, but only between Python calls, so one deep in a
+    long Open3D call is killed outright after GRACE seconds (remove_parts clears up after it)."""
+    _signal(proc, signal.SIGTERM)
 
     def hard():
         if proc.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-    timer = threading.Timer(grace, hard)
+            _signal(proc, signal.SIGKILL)
+    timer = threading.Timer(GRACE, hard)
     timer.daemon = True
     timer.start()
 

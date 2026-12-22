@@ -3,6 +3,7 @@ Run: scripts/test.sh -k web"""
 
 import json
 import os
+import sys
 
 import pytest
 
@@ -141,6 +142,25 @@ def test_ghost_level_is_a_whole_number(site):
         with pytest.raises(server.HttpError) as e:
             app.drop(job, bad)
         assert e.value.code == 400, bad
+
+
+def test_closing_stops_every_step(tmp_path, monkeypatch):
+    """A step that doesn't stop when asked (one deep in an Open3D call) is killed, not left
+    running after the editor has stopped."""
+    monkeypatch.setattr(server, 'GRACE', 0.5)
+    app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
+    job = app.new_job()
+    stubborn = ('import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+                'print("ready", flush=True); time.sleep(60)')
+    job.proc = server._spawn([sys.executable, '-c', stubborn])
+    try:
+        assert job.proc.stdout.readline() == 'ready\n'
+        app.close()
+        job.proc.wait(timeout=2)  # killed already, so gone at once
+    finally:
+        job.proc.kill()
+        job.proc.wait()
+        job.proc.stdout.close()
 
 
 def test_serve_opens_localhost(monkeypatch, tmp_path, capsys):
