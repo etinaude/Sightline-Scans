@@ -14,15 +14,15 @@ just Python 3.12 and [Bun](https://bun.sh).
 `./run.sh` is the only thing users run. Each of the README's parts has a folder, holding the script
 `./run.sh` runs for it:
 
-| Folder      | What                                                                                          |
-| ----------- | --------------------------------------------------------------------------------------------- |
-| `scan/`     | Scan: `scan.sh` finds the lidar and records it; the Livox driver's install and launch file   |
-| `feedback/` | Feedback: the button-and-display service (`rig.py`), its installer, the display's firmware   |
-| `process/`  | Process: `process.sh` maps sessions with GLIM; `glim.py` closes loops and joins them         |
+| Folder      | What                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `scan/`     | Scan: `scan.sh` finds the lidar and records it; the Livox driver's install and launch file        |
+| `feedback/` | Feedback: the button-and-display service (`rig.py`), its installer, the display's firmware        |
+| `process/`  | Process: `process.sh` maps sessions with GLIM; `glim.py` closes loops and joins them              |
 | `edit/`     | Edit: the editor's server (Python, Open3D) and `web/`, the Svelte app built as editor and website |
-| `publish/`  | Publish: the online library's Firebase rules, and `firebase.sh` to deploy and test them       |
-| `scripts/`  | Shared by the parts: coloured messages, this computer's settings, and the Python tests        |
-| `hardware/` | Parts to 3D-print                                                                             |
+| `publish/`  | Publish: the online library's Firebase rules, and `firebase.sh` to deploy and test them           |
+| `scripts/`  | Shared by the parts: messages, this computer's settings, the ROS and Bun set-up, the tests        |
+| `hardware/` | Parts to 3D-print                                                                                 |
 
 Run the ROS builds through these scripts: they make sure the system Python is used, not a venv's.
 
@@ -32,21 +32,20 @@ Run the ROS builds through these scripts: they make sure the system Python is us
 cd edit/web
 bun run watch    # rebuild the editor on each change; run ./run.sh edit and reload the page
 bun run dev      # the website at http://localhost:5173 (needs .env)
-bun run check && bun test src && bun run build   # type-check, unit tests, website build
+bun run check && bun run test && bun run build   # type-check, unit tests, website build
 bun run format   # Prettier
 ```
 
 ```bash
-scripts/test.sh -m "not slow"      # the editor's Python tests, as CI runs them (~1 min)
-scripts/test.sh                    # all of them, with the slow merges and wall meshes (~6 min)
-python3 -m unittest discover -s feedback   # the button-and-display service
+scripts/test.sh -m "not slow"      # the Python tests of Edit, Process and Feedback, as CI runs them (~1 min)
+scripts/test.sh                    # with the slow merges and wall meshes too (~6 min)
 publish/firebase.sh test           # the security rules (needs Java 21 and the Firebase CLI)
 publish/firebase.sh emulators      # Firebase on this computer, the website at http://localhost:5050
 MAP_MERGE_EMULATORS=1 ./run.sh edit   # the editor on the emulators; sign in with __testSignIn('owner@example.test')
 pio run -e preview -t exec         # draw every display screen to feedback/display/preview.png (needs libsdl2-dev)
 ```
 
-CI runs the quick Python tests and the web checks on every push.
+CI runs the quick Python tests, the web checks and the security rules' tests on every push.
 
 ## Your own online library
 
