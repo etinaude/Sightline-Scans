@@ -127,9 +127,9 @@
 		display: flex;
 		align-items: center;
 		gap: 7px;
-		height: 34px;
+		height: 36px; // as the types' beside it (TypeBar)
 		padding: 0 14px 0 11px;
-		border-radius: 17px;
+		border-radius: 18px;
 		white-space: nowrap;
 
 		svg {
