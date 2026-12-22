@@ -71,6 +71,7 @@ class View {
 	following = $state(false); // riding along the scanner's path, seeing it as it scanned
 	speed = $state(4); // riding along: one of SPEEDS
 
+	// Set by the tools' and the clean-up's constructors, so only when those modules are imported.
 	onClick: ((hit: PickT | null) => void) | null = null; // the active tool's (tools.svelte.ts)
 	onNewPoints: (() => void) | null = null; // what was marked to delete is gone (cleanup.svelte.ts)
 	#scope = '';
