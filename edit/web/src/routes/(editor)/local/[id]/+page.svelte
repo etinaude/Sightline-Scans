@@ -109,8 +109,7 @@
 	$effect(() => {
 		const [scanId, can, wanted] = [id, canEdit, shownTab === 'edit'];
 		untrack(() => {
-			const inHand = session.source?.id === scanId;
-			if (can && editFor !== scanId && (wanted || inHand)) startEditing(scanId);
+			if (can && editFor !== scanId && (wanted || session.began(scanId))) startEditing(scanId);
 			else if (!can && editFor) stopEditing();
 		});
 	});
@@ -172,7 +171,7 @@
 		if (!d) return;
 		const current = () => editFor === scanId;
 		try {
-			if (!(await session.resume(scanId, current))) await session.edit(d);
+			await session.edit(d, current);
 			if (!current()) return;
 			session.onScreen = true;
 			tools.setScope(`edit:${scanId}`, true, markers, scanPhotos(scanId));

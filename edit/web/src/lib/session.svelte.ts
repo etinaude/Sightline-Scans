@@ -40,6 +40,14 @@ const MERGE_DEFAULTS = { minOverlap: 5, voxel: 0, resolution: 0.02 };
 const setting = (v: number | null | undefined, fallback: number) =>
 	typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback;
 
+const MERGE = ''; // the merge page's job, among scans' ids
+
+// A job left for another, to come back to: what the server doesn't know of it.
+type AsideT = Pick<Session, 'files' | 'finalName' | 'carriedWalls' | 'cave' | 'notes'> & {
+	id: string;
+	unsaved: boolean; // has steps not saved
+};
+
 class Session {
 	jobId = $state<string | null>(null);
 	job = $state.raw<JobT>({ state: 'idle' });
@@ -70,15 +78,19 @@ class Session {
 	onScreen = false;
 
 	#uploading = false;
-	#polling = false;
-	// A step has ended and what it made is loading: no other may start till then, or it would
-	// never be polled (#poll is still busy) and the loading map would clear what it marks.
-	#settling = $state(false);
+	#polls = 0; // runs of #poll begun,
+	#polling = 0; // and the one following the job in hand; 0 when none is
+	// A step (or Undo) has ended and what it made is loading: no other may start till then, or it
+	// would never be polled (#poll is still busy) and the loading map would clear what it marks.
+	#settling = $state(0);
+	#loading: Promise<void> = Promise.resolve(); // into the view
 	#logCount = 0;
+	#of = MERGE; // what the job in hand is of: the library scan it edits, by its id, or MERGE
+	#aside = new Map<string, AsideT>(); // jobs left for another, by what they're of
 	#uploads = new Map<string, () => void>(); // file id -> abort
 
 	get busy() {
-		return this.job.state === 'running' || this.#settling;
+		return this.job.state === 'running' || this.#settling > 0;
 	}
 
 	// The library scan this job edits, or null for a merge of dropped files.
@@ -289,12 +301,15 @@ class Session {
 		}
 	}
 
+	// Follow the job until its task ends, or another job takes its place (an edit, a merge's).
 	async #poll() {
 		if (this.#polling) return;
-		this.#polling = true;
+		const run = (this.#polling = ++this.#polls);
+		const current = () => run === this.#polling;
 		try {
 			for (;;) {
 				const s = await apiJson<JobT>(`jobs/${this.jobId}?since=${this.#logCount}`);
+				if (!current()) return;
 				const lines = s.log ?? [];
 				if (isMerge(s)) {
 					if (lines.length) this.log += lines.join('\n') + '\n';
@@ -306,22 +321,30 @@ class Session {
 				this.#logCount = s.log_total ?? 0;
 				this.job = s;
 				if (s.state !== 'running') {
-					this.#settling = true;
-					try {
-						await this.#finished(s);
-					} finally {
-						this.#settling = false;
-					}
+					await this.#settle(() => this.#finished(s));
 					break;
 				}
 				await sleep(400);
+				if (!current()) return;
 			}
 		} catch (err) {
+			if (!current()) return;
 			this.job = { state: 'idle' };
 			this.setError('Lost contact', message(err));
 		} finally {
-			this.#polling = false;
-			this.#nameIfNeeded();
+			if (current()) {
+				this.#polling = 0;
+				this.#nameIfNeeded();
+			}
+		}
+	}
+
+	async #settle(load: () => Promise<void>) {
+		this.#settling++;
+		try {
+			await load();
+		} finally {
+			this.#settling--;
 		}
 	}
 
@@ -342,7 +365,7 @@ class Session {
 			if (this.onScreen) await this.#loadStage(s, true);
 		} else if (s.task === 'walls') {
 			if (!this.onScreen) return;
-			await this.#loadMesh();
+			await this.#load(() => this.#showMesh(() => this.onScreen));
 			view.setShow('walls');
 		} else if (s.task === 'save') {
 			this.finalName = defaultName();
@@ -353,18 +376,26 @@ class Session {
 		if (this.stage && !this.finalName) this.finalName = defaultName();
 	}
 
-	// Not once its page is left (`current`): the next one's view would show it.
-	async #loadStage(s: JobT, keepView: boolean, current = () => this.onScreen) {
-		try {
-			if (!(await showPoints(`jobs/${this.jobId}`, keepView, current))) return;
-			if (currentStage(s)?.walls.length) await this.#loadMesh(current);
-			else view.clearMesh();
-		} catch (err) {
-			this.setError("Couldn't show the map", message(err));
-		}
+	// One at a time, so that the latest is what's left showing: a step can end while the map it
+	// began from is still loading (back on the merge page).
+	#load(show: () => Promise<void>) {
+		return (this.#loading = this.#loading.then(show));
 	}
 
-	async #loadMesh(current = () => this.onScreen) {
+	// Not once its page is left (`current`): the next one's view would show it.
+	#loadStage(s: JobT, keepView: boolean, current = () => this.onScreen) {
+		return this.#load(async () => {
+			try {
+				if (!(await showPoints(`jobs/${this.jobId}`, keepView, current))) return;
+				if (currentStage(s)?.walls.length) await this.#showMesh(current);
+				else view.clearMesh();
+			} catch (err) {
+				this.setError("Couldn't show the map", message(err));
+			}
+		});
+	}
+
+	async #showMesh(current: () => boolean) {
 		try {
 			await showWalls(`jobs/${this.jobId}`, current);
 		} catch (err) {
@@ -372,31 +403,33 @@ class Session {
 		}
 	}
 
-	// This page's earlier merge on reload, or the one in hand back from the Scans page.
+	// The merge page's earlier merge on reload, or the one in hand back from another page.
 	async restore() {
 		if (this.jobId) {
 			this.#useJob(this.jobId);
 			if (this.job.view) await this.#loadStage(this.job, false); // under a running step too
-			if (this.busy) this.#poll();
+			if (this.job.state === 'running') this.#poll();
 			return;
 		}
-		const id = readHash().get('job');
+		const aside = this.#aside.get(MERGE);
+		const id = aside?.id ?? readHash().get('job');
 		if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return;
 		let s: JobT;
 		try {
 			s = await apiJson<JobT>(`jobs/${id}`);
 		} catch {
+			this.#aside.delete(MERGE);
 			replaceState(location.pathname, {}); // from an earlier run of the server
 			return;
 		}
+		if (!this.onScreen || this.jobId) return; // the page was left, or files dropped, meanwhile
+		this.#aside.delete(MERGE);
 		this.#useJob(id);
 		this.job = s;
-		this.files = (s.files ?? []).map((f): FileItemT => ({
-			...f,
-			status: 'ready',
-			progress: 1,
-			msg: ''
-		}));
+		this.files =
+			aside?.files ??
+			(s.files ?? []).map((f): FileItemT => ({ ...f, status: 'ready', progress: 1, msg: '' }));
+		if (this.pending) this.#pumpUploads();
 		if (s.result) this.resultShown = true;
 		if (s.state === 'running') {
 			if (isMerge(s)) this.progressShown = true;
@@ -410,13 +443,17 @@ class Session {
 	}
 
 	// Finish a scan from the library: clean it up, make its walls, level it, mark it, and save the
-	// result as a new scan (the original is never changed). Its page shows it already.
-	async edit(d: ScanDetailT) {
+	// result as a new scan (the original is never changed). Its page shows it already. Carries on
+	// with its edit, if one was begun; nothing changes once `current` says the page was left.
+	async edit(d: ScanDetailT, current: () => boolean) {
+		if (await this.#resume(d.id, current)) return;
 		const r = await apiJson<{ id: string; suggested: string }>(`library/${d.id}/edit`, {
 			method: 'POST'
 		});
 		const s = await apiJson<JobT>(`jobs/${r.id}`);
-		this.leaveEdit();
+		if (!current()) return;
+		this.#putAside();
+		this.#of = d.id;
 		this.jobId = r.id;
 		this.job = s;
 		this.carriedWalls = s.stages?.[0]?.walls.length ?? 0;
@@ -426,35 +463,80 @@ class Session {
 		this.notes = d.notes ?? '';
 	}
 
-	// Back to the edit of this scan in hand (from the Publish page, or the Scans page), with the
-	// map as it now stands, unless `current` says the page was left meanwhile. False when there's
-	// none, or the server has forgotten it (restarted).
-	async resume(scanId: string, current: () => boolean): Promise<boolean> {
-		if (!this.jobId || this.source?.id !== scanId) return false;
+	// Whether an edit of this scan was begun, to carry on with.
+	began(scanId: string) {
+		return this.#of === scanId || this.#aside.has(scanId);
+	}
+
+	// Back to the edit begun of this scan (from the Publish page, another scan's edit…), with the
+	// map as it now stands. False when there's none, or the server has forgotten it (restarted).
+	async #resume(scanId: string, current: () => boolean): Promise<boolean> {
+		const aside = this.#aside.get(scanId);
+		const id = this.#of === scanId ? this.jobId : aside?.id;
+		if (!id) return false;
 		let s: JobT;
 		try {
-			s = await apiJson<JobT>(`jobs/${this.jobId}`);
+			s = await apiJson<JobT>(`jobs/${id}`);
 		} catch {
-			this.leaveEdit();
+			if (this.#of === scanId) this.#reset();
+			this.#aside.delete(scanId);
 			return false;
+		}
+		if (!current()) return true;
+		if (aside) {
+			this.#putAside();
+			this.#aside.delete(scanId);
+			this.#of = scanId;
+			this.jobId = id;
+			this.finalName = aside.finalName;
+			this.carriedWalls = aside.carriedWalls;
+			this.cave = aside.cave;
+			this.notes = aside.notes;
 		}
 		this.job = s;
 		this.#logCount = s.log_total ?? 0;
 		if (this.changed) await this.#loadStage(s, true, current);
-		if (this.busy) this.#poll();
+		if (this.job.state === 'running') this.#poll();
 		return true;
 	}
 
 	// Back to no job, when an edit is left (for the merge page, or on signing out).
 	leaveEdit() {
-		if (this.jobId && !this.source) return; // a merge: kept for the merge page
+		if (this.#of !== MERGE) this.#putAside();
+	}
+
+	// An edit with nothing to save isn't kept: its scan opens as it is.
+	#putAside() {
+		const { jobId: id, files, finalName, carriedWalls, cave, notes } = this;
+		const unsaved = this.#unsaved;
+		if (id && (unsaved || this.#of === MERGE))
+			this.#aside.set(this.#of, { id, files, finalName, carriedWalls, cave, notes, unsaved });
+		this.#reset();
+	}
+
+	#reset() {
+		this.#polling = 0;
+		this.#of = MERGE;
 		this.jobId = null;
 		this.job = { state: 'idle' };
 		this.files = [];
 		this.carriedWalls = 0;
 		this.finalName = '';
+		this.log = '';
+		this.#logCount = 0;
 		this.resultShown = this.progressShown = false;
 		this.error = this.finishError = null;
+	}
+
+	// Whether a reload would lose steps not saved: an edit's, or those of a merge left for one (the
+	// merge page's own comes back from the address).
+	get losesOnReload() {
+		if (this.#of !== MERGE && this.#unsaved) return true;
+		return [...this.#aside.values()].some((a) => a.unsaved);
+	}
+
+	get #unsaved() {
+		return !this.job.saved && (this.job.state === 'running' || this.changed);
 	}
 
 	// Resolves once the step has ended, however it did: job says how.
@@ -476,16 +558,19 @@ class Session {
 	}
 
 	async undo() {
+		if (this.busy) return;
 		this.finishError = null;
-		try {
-			await api(`jobs/${this.jobId}/undo`, { method: 'POST' });
-			const s = await apiJson<JobT>(`jobs/${this.jobId}?since=${this.#logCount}`);
-			this.#logCount = s.log_total ?? 0;
-			this.job = s;
-			await this.#loadStage(s, true);
-		} catch (err) {
-			this.setFinishError("Couldn't undo", message(err));
-		}
+		await this.#settle(async () => {
+			try {
+				await api(`jobs/${this.jobId}/undo`, { method: 'POST' });
+				const s = await apiJson<JobT>(`jobs/${this.jobId}?since=${this.#logCount}`);
+				this.#logCount = s.log_total ?? 0;
+				this.job = s;
+				await this.#loadStage(s, true);
+			} catch (err) {
+				this.setFinishError("Couldn't undo", message(err));
+			}
+		});
 	}
 
 	saveFinal() {
@@ -539,9 +624,7 @@ export async function showWalls(at: string, current = () => true) {
 	return true;
 }
 
-// A reload would lose an unsaved edit of a library scan (a merge's comes back from the address):
-// ask first.
 if (typeof window !== 'undefined')
 	addEventListener('beforeunload', (e) => {
-		if (session.source && !session.job.saved && session.changed) e.preventDefault();
+		if (session.losesOnReload) e.preventDefault(); // the browser asks first
 	});
