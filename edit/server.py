@@ -140,6 +140,11 @@ class Job:
         self.seq += 1
         return os.path.join(self.dir, f'{kind}{self.seq}')
 
+    def check_idle(self):
+        """The caller holds self.lock."""
+        if self.state == 'running':
+            raise HttpError(409, f'Wait for the {self.task} to finish, or cancel it')
+
     def stage(self):
         if not self.stages:
             raise HttpError(409, 'Merge or view some files first')
@@ -211,8 +216,7 @@ class App:
 
     def start(self, job, order, voxel, min_overlap, resolution):
         with job.lock:
-            if job.state == 'running':
-                raise HttpError(409, 'A merge is already running')
+            job.check_idle()
             if not order:
                 raise HttpError(400, 'Drop some scan files first')
             missing = [f for f in order if f not in job.files]
@@ -307,7 +311,7 @@ class App:
     def find(self, job, what):
         """Look for strays or ghosts in the current stage, for the page to show and drop()."""
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             stage = job.stage()
             out = job.next_dir('found')
             job.found = None
@@ -321,7 +325,7 @@ class App:
     def drop(self, job, level):
         """Remove what find() found, as far as level (finish.py's)."""
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             if job.found is None:
                 raise HttpError(409, 'Look for them again: the map has changed since')
             strays = job.found['what'] == 'strays'
@@ -335,7 +339,7 @@ class App:
     def area(self, job, outlines):
         """Remove what outlines drawn on the view take in (_outlines)."""
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             view = job.stage()['view']
             path = job.next_dir('outlines') + '.json'
             with open(path, 'w') as f:
@@ -346,7 +350,7 @@ class App:
         """Keep the part of the map from share start to share end of its timeline (None: from
         its beginning, to its end)."""
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             self._clean(job, 'cut', 'cut', *([f'--from={start}'] if start is not None else []),
                         *([f'--to={end}'] if end is not None else []))
 
@@ -366,7 +370,7 @@ class App:
 
     def walls(self, job, detail):
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             stage = job.stage()
             out = job.next_dir('walls')
             cmd = self._finish_cmd('walls', f'--detail={detail}',
@@ -380,7 +384,7 @@ class App:
     def undo(self, job):
         """Take back the latest clean-up or walls."""
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             stage = job.stage()
             if stage['walls']:
                 stage['walls'].pop()
@@ -397,7 +401,7 @@ class App:
                                  'letter or digit)')
         dest = os.path.join(self.out_root, name)
         with job.lock:
-            self._idle(job)
+            job.check_idle()
             stage = job.stage()
             if os.path.exists(dest):
                 raise HttpError(409, f'{dest} already exists; choose another name')
@@ -465,11 +469,6 @@ class App:
                 if scan and scan.key:
                     self.prepare(scan, background=True)
             self._launch(job, 'save', cmd, saved)
-
-    @staticmethod
-    def _idle(job):
-        if job.state == 'running':
-            raise HttpError(409, f'Wait for the {job.task} to finish, or cancel it')
 
     def cancel(self, job):
         with job.lock:
@@ -1129,7 +1128,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self._json_body()
             name = body.get('name')
             app.save(job, name if isinstance(name, str) else '', _level(body.get('level')),
-                     _text(body.get('cave'), 80), _text(body.get('notes'), 2000))
+                     _text(body.get('cave'), scaninfo.TEXTS['cave']),
+                     _text(body.get('notes'), scaninfo.TEXTS['notes']))
             return self._send(200, {'ok': True})
         if rest in (['view.json'], ['view.bin']) and get:
             with job.lock:
@@ -1400,8 +1400,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(415, f"{label}: can't read {ext or 'files without an extension'}; "
                                  f"use {', '.join(e[1:].upper() for e in cloudio.EXTENSIONS)}")
         with job.lock:
-            if job.state == 'running':
-                raise HttpError(409, 'Wait for the merge to finish, or cancel it')
+            job.check_idle()
             old = job.files.pop(fid, None)
         folder = os.path.join(job.dir, 'inputs', fid)
         if old:
@@ -1452,8 +1451,7 @@ class Handler(BaseHTTPRequestHandler):
         if length > PATH_MAX:
             raise HttpError(413, 'That path file is too big')
         with job.lock:
-            if job.state == 'running':
-                raise HttpError(409, 'Wait for the merge to finish, or cancel it')
+            job.check_idle()
             cloud = (job.files.get(fid) or {}).get('path')
         if not cloud:
             raise HttpError(409, 'Upload the scan before its path')
@@ -1464,8 +1462,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _remove(self, job, fid):
         with job.lock:
-            if job.state == 'running':
-                raise HttpError(409, 'Wait for the merge to finish, or cancel it')
+            job.check_idle()
             job.files.pop(fid, None)
         shutil.rmtree(os.path.join(job.dir, 'inputs', fid), ignore_errors=True)
         return self._send(200, {'ok': True})

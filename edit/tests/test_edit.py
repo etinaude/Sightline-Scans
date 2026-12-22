@@ -129,8 +129,9 @@ def test_edit_a_final_scan_and_save_it_twice(site, root):
 
     # Saved as it stands: a new folder, with its walls and its history.
     assert call(site, f'jobs/{job}/save', 'POST', {'name': 'big_room'})[0] == 409
+    notes = 'tidied' + ', and more' * 300  # as long as the Info tab takes
     assert call(site, f'jobs/{job}/save', 'POST',
-                {'name': 'big_room_2', 'cave': 'Migovec', 'notes': 'tidied'})[0] == 200
+                {'name': 'big_room_2', 'cave': 'Migovec', 'notes': notes})[0] == 200
     s = finished(site, job)
     assert s['saved']['dir'] == str(root / 'big_room_2')
     assert sorted(os.listdir(root / 'big_room_2')) == [
@@ -143,7 +144,7 @@ def test_edit_a_final_scan_and_save_it_twice(site, root):
     assert report['trims'] == TRIMS and report['walls'] == WALLS and report['merge'] == MERGE
     assert report['scans'] == ['a.pcd', 'b.pcd'] and report['edited_from'] == 'big_room'
     assert report['merged_folder'] == '/maps/merged_20261130_090000'
-    assert (report['cave'], report['notes']) == ('Migovec', 'tidied')
+    assert (report['cave'], report['notes']) == ('Migovec', notes)
 
     # Trimmed, then saved again: the scan's trims, then this one; its walls stay behind with the
     # untrimmed points.

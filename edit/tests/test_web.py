@@ -123,6 +123,18 @@ def test_a_scans_path_file_goes_beside_it(site):
         assert f.read() == 'time,x,y,z\n0.1,0,0,0\n'
 
 
+def test_files_wait_for_the_step_running(site):
+    """Named by the step running, not always the merge."""
+    app, _ = site
+    job = send(app, 'jobs', 'POST')[1]['id']
+    with app.job(job).lock:
+        app.job(job).state, app.job(job).task = 'running', 'walls'
+    for path, method in (('files/f1', 'PUT'), ('files/f1/path', 'PUT'), ('files/f1', 'DELETE'),
+                         ('run', 'POST')):
+        status, body = send(app, f'jobs/{job}/{path}', method, b'{}', 'map.pcd')
+        assert (status, body['error']) == (409, 'Wait for the walls to finish, or cancel it')
+
+
 def test_a_malformed_request_gets_an_answer(site):
     app, _ = site
     job = send(app, 'jobs', 'POST')[1]['id']
