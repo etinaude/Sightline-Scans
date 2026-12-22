@@ -140,6 +140,12 @@ class Job:
         self.seq += 1
         return os.path.join(self.dir, f'{kind}{self.seq}')
 
+    def discard(self, folder):
+        """Delete a step's folder: GBs, with a copy of the map. One outside the job's (the view of
+        a library scan opened to edit) isn't its to delete."""
+        if os.path.dirname(folder) == self.dir:
+            shutil.rmtree(folder, ignore_errors=True)
+
     def check_idle(self):
         """The caller holds self.lock."""
         if self.state == 'running':
@@ -234,6 +240,9 @@ class App:
             cmd += ['--'] + [f['path'] for f in files]
             job.result = job.view = job.saved = None
             job.stages, job.found = [], None
+            for made in os.listdir(job.dir):
+                if made != 'inputs':
+                    job.discard(os.path.join(job.dir, made))
             job.source, job.prior = None, {}  # a new merge, not the library scan any more
             first = files[0]['path']
 
@@ -383,9 +392,9 @@ class App:
             job.check_idle()
             stage = job.stage()
             if stage['walls']:
-                stage['walls'].pop()
+                job.discard(stage['walls'].pop()['dir'])
             elif len(job.stages) > 1:
-                job.stages.pop()
+                job.discard(job.stages.pop()['view'])
                 job.view = job.stages[-1]['view']
                 job.found = None
             else:

@@ -194,14 +194,43 @@ def test_edit_a_merge_and_a_session(site, root):
     assert report['merged_folder'] is None and report['merge'] is None
 
 
+def drop_file(app, tmp_path, xyz):
+    """A job with one file dropped, one.pcd of these points: its id."""
+    write_pcd(str(tmp_path / 'one.pcd'), xyz)
+    job = call(app, 'jobs', 'POST')[1]['id']
+    assert request(app, f'/api/jobs/{job}/files/f1', 'PUT', (tmp_path / 'one.pcd').read_bytes(),
+                   {'X-Token': app.token, 'X-Label': 'one.pcd'})[0] == 200
+    return job
+
+
+def test_what_is_taken_back_leaves_the_disk(site, root):
+    """Each clean-up is a copy of the map, so one undone mustn't stay until the editor stops. The
+    view a library scan came with is the cache's, not the edit's."""
+    sid = prepared(site, 'big_room')
+    job = call(site, f'library/{sid}/edit', 'POST')[1]['id']
+    folder = site.job(job).dir
+    view = site.job(job).view
+    assert call(site, f'jobs/{job}/cut', 'POST', {'to': 0.5})[0] == 200
+    finished(site, job)
+    assert sorted(os.listdir(folder)) == ['inputs', 'stage1']
+    assert call(site, f'jobs/{job}/undo', 'POST')[0] == 200
+    assert os.listdir(folder) == ['inputs']
+    assert call(site, f'jobs/{job}/undo', 'POST')[0] == 200  # the walls it came with
+    assert os.path.isfile(os.path.join(view, 'mesh.json'))
+
+
+def test_a_new_merge_replaces_the_last_ones_files(site, tmp_path):
+    job = drop_file(site, tmp_path, np.random.default_rng(0).uniform(0, 1, (500, 3)))
+    for run in (1, 2):
+        assert call(site, f'jobs/{job}/run', 'POST', {'order': ['f1']})[0] == 200
+        finished(site, job)
+        assert sorted(os.listdir(site.job(job).dir)) == ['inputs', f'view{run}']
+
+
 def test_one_file_is_saved_with_the_points_it_has(site, root, tmp_path):
     """Its view is thinned as a merge's is, so the view's count isn't the saved scan's."""
     xyz = np.random.default_rng(0).uniform(0, 1, (20_000, 3)) * [1, 1, 0.001]
-    write_pcd(str(tmp_path / 'one.pcd'), xyz)
-    job = call(site, 'jobs', 'POST')[1]['id']
-    with open(tmp_path / 'one.pcd', 'rb') as f:
-        assert request(site, f'/api/jobs/{job}/files/f1', 'PUT', f.read(),
-                       {'X-Token': site.token, 'X-Label': 'one.pcd'})[0] == 200
+    job = drop_file(site, tmp_path, xyz)
     assert call(site, f'jobs/{job}/run', 'POST', {'order': ['f1']})[0] == 200
     finished(site, job)
     assert call(site, f'jobs/{job}/view.json')[1]['total'] < 20_000
