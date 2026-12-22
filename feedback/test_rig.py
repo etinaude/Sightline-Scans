@@ -269,6 +269,18 @@ class MachineTest(unittest.TestCase):
                 self.assertEqual(subprocess.run(['bash', '-c', script]).returncode == 0, expected)
 
 
+    def test_settings(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = folder / 'config'
+        config.write_text('# a comment\nLIVOX_IFACE=\nRIG_MAPS=/mnt/a=b\nRIG_ALLOW_SD=1')  # no newline
+        script = (f'source "{rig.MACHINE}"; cave_config_load; '
+                  'echo "$LIVOX_IFACE|$RIG_MAPS|$RIG_ALLOW_SD"')
+        out = subprocess.run(['bash', '-c', script], capture_output=True, text=True, env={
+            'PATH': os.environ['PATH'], 'HOME': str(folder), 'CAVE_MAPPING_CONFIG': str(config),
+            'LIVOX_IFACE': 'eth1'}).stdout
+        self.assertEqual(out, 'eth1|/mnt/a=b|1\n')  # the environment wins over the file
+
+
 class ReasonsTest(unittest.TestCase):
     def test_our_scripts_still_say_what_reasons_looks_for(self):
         """A reworded message would show as "Couldn't start (1)" on the display."""

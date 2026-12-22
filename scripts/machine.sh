@@ -12,7 +12,7 @@ editor_venv() { echo "${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"; }
 cave_config_load() {
   local key value
   [ -f "$CAVE_CONFIG" ] || return 0
-  while IFS='=' read -r key value; do
+  while IFS='=' read -r key value || [ -n "$key" ]; do  # the last line may have no newline
     [[ $key =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
     [ -n "${!key+x}" ] || export "$key=$value"
   done <"$CAVE_CONFIG"

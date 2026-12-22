@@ -92,7 +92,7 @@ if [[ $model == *"Raspberry Pi"* ]] && [ -f "$boot_config" ]; then
 fi
 
 echo "== Lidar network: '$con' connects by itself on $iface"
-if nmcli -g NAME connection show | grep -qxF "$con"; then
+if nmcli connection show "$con" >/dev/null 2>&1; then
   sudo nmcli connection modify "$con" connection.interface-name "$iface" \
     connection.autoconnect yes connection.autoconnect-priority 100
 else
