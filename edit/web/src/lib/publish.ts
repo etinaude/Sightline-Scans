@@ -1,0 +1,78 @@
+// What publishing a local scan uploads, from what's here and what's online already: one list for
+// the Publish page's estimate and the progress of the publish itself, so the two agree.
+import { INFO_PHOTOS } from '#lib/info.ts';
+import type {
+	CloudFileT,
+	CloudScanT,
+	ManifestT,
+	PublishPartT,
+	RecordingT,
+	ScanDetailT
+} from '#lib/types/types.ts';
+
+// Small files first, so most of the work left is the one big file.
+export const ORDER: PublishPartT[] = ['thumb', 'view', 'mesh', 'small', 'raw'];
+
+// A recording's zstd size over its own, to say about how much it uploads before it's compressed:
+// 0.49 on Mid-360S bags (2026-12-18).
+export const PACKED = 0.5;
+export const recordingSize = (r: Pick<RecordingT, 'files'>) =>
+	r.files.reduce((n, f) => n + f.size, 0);
+
+// One file to upload (or a raw recording, before it's compressed into its files), keyed as what's
+// sent is kept: a copy by its part, an Info photo by its key online (INFO_PHOTOS),
+// `file:<name>:<size>`, a marker's photo `photo:<name>`, a recording `rec:<id>`.
+export type UploadT = { key: string; name: string; size: number };
+
+// The Info's photos the scan has.
+export const infoPhotos = (d: ScanDetailT) =>
+	INFO_PHOTOS.flatMap((p) => {
+		const local = d[p.local];
+		const name = d.info?.[p.key];
+		return local && name ? [{ ...p, name, size: local.size }] : [];
+	});
+
+// The Info's photos and files and the markers' photos of a scan published before that can stay
+// online: the same name and size, as they're uploaded as they are. Keyed as UploadT.
+export function sameOnline(d: ScanDetailT, existing: CloudScanT): Map<string, CloudFileT> {
+	const kept = new Map<string, CloudFileT>();
+	for (const p of INFO_PHOTOS) {
+		const old = existing.files[p.online];
+		if (old && old.size === d[p.local]?.size) kept.set(p.online, old);
+	}
+	const same = (a: { name: string; size: number }) => (o: CloudFileT) =>
+		o.name === a.name && o.size === a.size;
+	for (const a of d.info_files) {
+		const o = existing.attachments?.find(same(a));
+		if (o) kept.set(`file:${a.name}:${a.size}`, o);
+	}
+	const photos = existing.markers.flatMap((mk) => mk.photos ?? []);
+	for (const p of d.marker_photos) {
+		const o = photos.find(same(p));
+		if (o) kept.set(`photo:${p.name}`, o);
+	}
+	return kept;
+}
+
+// In the order they go: the copies, the Info's photos and files, the markers' photos, then the
+// raw recordings to send (about PACKED of their size); less what can stay online (`kept`).
+export function uploadList(
+	d: ScanDetailT,
+	m: ManifestT,
+	kept: ReadonlyMap<string, unknown>,
+	recordings: readonly RecordingT[]
+): UploadT[] {
+	const list: UploadT[] = [];
+	const add = (key: string, name: string, size: number) => {
+		if (!kept.has(key)) list.push({ key, name, size });
+	};
+	for (const part of ORDER) {
+		const f = m.files[part];
+		if (f) add(part, f.name, f.size);
+	}
+	for (const p of infoPhotos(d)) add(p.online, p.name, p.size);
+	for (const a of d.info_files) add(`file:${a.name}:${a.size}`, a.name, a.size);
+	for (const p of d.marker_photos) add(`photo:${p.name}`, p.name, p.size);
+	for (const r of recordings) add(`rec:${r.id}`, r.name, Math.round(recordingSize(r) * PACKED));
+	return list;
+}

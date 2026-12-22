@@ -1,7 +1,5 @@
-// Uploads to Storage: the editor's of a local scan's files, to publish it or update it online,
-// and (IMMUTABLE, uploadFolder, uploaded) the online Edit tab's replacement files. Each writes
-// into a folder of its own (uploadFolder) and never overwrites a file, so a link always gives the
-// same file and browsers may cache it for good.
+// Uploads to Storage, each into an upload folder of its own (uploadFolder) and never over a file,
+// so a link always gives the same bytes and can be cached for good (IMMUTABLE).
 import type { StorageReference, UploadTask } from 'firebase/storage';
 import { api } from '#lib/api.ts';
 import { saveAs } from '#lib/files.ts';
@@ -19,14 +17,17 @@ export const uploaded = (task: UploadTask, sent: (bytes: number) => void) =>
 		task.on('state_changed', (s) => sent(s.bytesTransferred), reject, resolve)
 	);
 
+type ProgressT = (bytes: number) => void;
+export type StartedT = (task: { cancel(): boolean }) => void;
+
 // Upload a file to `path` in Storage, resumably. `sent` hears how many of its bytes have gone, and
 // `started` gets the task, to cancel it.
 export async function sendFile(
 	path: string,
 	blob: Blob,
 	meta: { contentType: string; contentDisposition?: string },
-	sent: (bytes: number) => void = () => {},
-	started: (task: { cancel(): boolean }) => void = () => {}
+	sent: ProgressT = () => {},
+	started: StartedT = () => {}
 ): Promise<CloudFileT> {
 	const { storage, st } = await fileStore();
 	const ref = st.ref(storage, path);
@@ -49,9 +50,6 @@ export const cloudFile = async (
 	path: ref.fullPath,
 	url: await st.getDownloadURL(ref)
 });
-
-type ProgressT = (bytes: number) => void;
-type StartedT = (task: { cancel(): boolean }) => void;
 
 // A photo from the local server, sent as it is: it was made small when it was added.
 async function uploadImage(
@@ -91,19 +89,24 @@ export async function uploadAttachment(
 	scanId: string,
 	folder: string,
 	name: string,
-	sent: (bytes: number) => void = () => {},
-	started: (task: { cancel(): boolean }) => void = () => {}
+	sent?: ProgressT,
+	started?: StartedT
 ): Promise<CloudFileT> {
 	const blob = await (await api(`library/${scanId}/info/files/${encodeURIComponent(name)}`)).blob();
-	const { storage, st } = await fileStore();
-	const ref = st.ref(storage, `${folder}/files/${name}`);
-	const contentType = typeOf(name);
-	const task = st.uploadBytesResumable(ref, blob, {
-		contentType,
-		cacheControl: IMMUTABLE,
-		contentDisposition: saveAs(name)
-	});
-	started(task);
-	await uploaded(task, sent);
-	return cloudFile(st, ref, name, blob.size, contentType);
+	const meta = { contentType: typeOf(name), contentDisposition: saveAs(name) };
+	return sendFile(`${folder}/files/${name}`, blob, meta, sent, started);
+}
+
+// One of a compressed raw recording's files (publish.py recording), into an upload folder's
+// raw/<id>/.
+export async function uploadRecordingFile(
+	id: string,
+	folder: string,
+	f: { name: string; contentType: string },
+	sent?: ProgressT,
+	started?: StartedT
+): Promise<CloudFileT> {
+	const blob = await (await api(`recordings/${id}/${f.name}`)).blob();
+	const meta = { contentType: f.contentType, contentDisposition: saveAs(f.name) };
+	return sendFile(`${folder}/raw/${id}/${f.name}`, blob, meta, sent, started);
 }

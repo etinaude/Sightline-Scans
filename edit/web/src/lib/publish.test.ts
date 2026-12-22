@@ -1,0 +1,77 @@
+import { expect, test } from 'bun:test';
+import { PACKED, sameOnline, uploadList } from './publish.ts';
+import type { CloudFileT, CloudScanT, ManifestT, ScanDetailT } from './types/types.ts';
+
+const online = (name: string, size: number): CloudFileT => ({
+	name,
+	size,
+	contentType: 'application/octet-stream',
+	path: `scans/abc/1/${name}`,
+	url: `https://files.test/${name}`
+});
+const copy = (name: string, size: number) => ({ name, size, contentType: 'x', md5: name });
+
+// Only what the upload list reads: the copies made, the Info's photos and files, and the
+// markers' photos.
+const manifest = {
+	files: {
+		thumb: copy('thumb.png', 10),
+		view: copy('view.bin.gz', 20),
+		mesh: null,
+		small: copy('small.laz', 30),
+		raw: copy('raw.laz', 40)
+	}
+} as unknown as ManifestT;
+const detail = {
+	info: { photo: 'entrance.webp', cover: null },
+	info_photo: { name: 'entrance.webp', size: 5, modified: 1 },
+	info_cover: { name: 'cover.webp', size: 6, modified: 1 }, // not in the Info: not sent
+	info_files: [
+		{ name: 'Survey.pdf', size: 7, modified: 1 },
+		{ name: 'notes.txt', size: 8, modified: 1 }
+	],
+	marker_photos: [
+		{ name: 'a1.webp', size: 3 },
+		{ name: 'b2.jpg', size: 4 }
+	]
+} as unknown as ScanDetailT;
+const recording = {
+	id: '1765000000000000000',
+	name: 'trip1',
+	folder: 'trip1',
+	duration_s: 60,
+	files: [{ name: 'a.mcap', size: 1000 }]
+};
+
+test('a new scan: everything, small first, the recordings last at about PACKED', () => {
+	expect(uploadList(detail, manifest, new Map(), [recording])).toEqual([
+		{ key: 'thumb', name: 'thumb.png', size: 10 },
+		{ key: 'view', name: 'view.bin.gz', size: 20 },
+		{ key: 'small', name: 'small.laz', size: 30 },
+		{ key: 'raw', name: 'raw.laz', size: 40 },
+		{ key: 'entrance', name: 'entrance.webp', size: 5 },
+		{ key: 'file:Survey.pdf:7', name: 'Survey.pdf', size: 7 },
+		{ key: 'file:notes.txt:8', name: 'notes.txt', size: 8 },
+		{ key: 'photo:a1.webp', name: 'a1.webp', size: 3 },
+		{ key: 'photo:b2.jpg', name: 'b2.jpg', size: 4 },
+		{ key: `rec:${recording.id}`, name: 'trip1', size: 1000 * PACKED }
+	]);
+});
+
+test('published before: what is online the same, by name and size, stays', () => {
+	const existing = {
+		files: { entrance: online('entrance.webp', 5), cover: online('cover.webp', 99) },
+		attachments: [online('Survey.pdf', 7), online('notes.txt', 9)],
+		markers: [{ name: 'Duck', note: '', p: [0, 0, 0], photos: [online('a1.webp', 3)] }]
+	} as unknown as CloudScanT;
+	const same = sameOnline(detail, existing);
+	expect([...same.keys()]).toEqual(['entrance', 'file:Survey.pdf:7', 'photo:a1.webp']);
+	const kept = new Map([...same, ['raw', online('raw.laz', 40)]]);
+	expect(uploadList(detail, manifest, kept, []).map((u) => u.key)).toEqual([
+		'thumb',
+		'view',
+		'small',
+		'file:notes.txt:8',
+		'photo:b2.jpg'
+	]);
+});
