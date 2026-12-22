@@ -2,6 +2,7 @@
 	// A progress bar, with the task's whole log (kept scrolled to the end) or just its latest line.
 	let { progress, log, message }: { progress: number; log?: string; message?: string } = $props();
 
+	let percent = $derived(Math.round(progress * 100));
 	let pre = $state<HTMLPreElement>();
 
 	$effect(() => {
@@ -9,7 +10,9 @@
 	});
 </script>
 
-<div class="bar"><div style:width="{Math.round(progress * 100)}%"></div></div>
+<div class="bar" role="progressbar" aria-label="Progress" aria-valuenow={percent}>
+	<div style:width="{percent}%"></div>
+</div>
 {#if log !== undefined}
 	<pre bind:this={pre}>{log}</pre>
 {/if}

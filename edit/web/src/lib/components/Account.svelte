@@ -34,7 +34,6 @@
 			<button
 				bind:this={avatar}
 				class="avatar on"
-				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-label="Signed in as {who}"
 				title="Signed in as {who}"
@@ -47,13 +46,12 @@
 				{/if}
 			</button>
 			{#if open}
-				<div class="menu" role="menu">
+				<div class="menu">
 					<div class="who">
 						<strong>{account.user.name ?? 'Signed in'}</strong>
 						{#if account.user.email}<span>{account.user.email}</span>{/if}
 					</div>
 					<button
-						role="menuitem"
 						onclick={() => {
 							open = false;
 							account.signOut();
