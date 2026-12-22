@@ -127,8 +127,9 @@ cmd_feedback() {
   key=$(ask_key q)
   echo >&2
   case $key in
-    1) exec "$root/feedback/flash_display.sh" ${port:+"$port"} ;;
-    2) exec python3 "$root/feedback/display_check.py" ${port:+"$port"} --show 3 ;;
+    # These two find the board themselves, and ask which when there are several.
+    1) exec "$root/feedback/flash_display.sh" ;;
+    2) exec python3 "$root/feedback/display_check.py" --show 3 ;;
     3)
       needs_install
       if $service && systemctl is-active --quiet cave-rig; then

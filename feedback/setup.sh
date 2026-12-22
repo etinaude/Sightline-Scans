@@ -18,7 +18,7 @@ unit=/etc/systemd/system/cave-rig.service
 rules=/etc/udev/rules.d/60-cave-rig-gpio.rules
 boot_config=/boot/firmware/config.txt
 uart_mark='# cave-mapping: the display'  # starts the lines this adds to $boot_config
-# shellcheck source=../scripts/machine.sh
+source "$here/../scripts/log.sh"
 source "$here/../scripts/machine.sh"
 
 # What still needs a person, worked out from how things are now.
@@ -42,10 +42,12 @@ check() {
   done
 }
 
-if [ "$(id -u)" -eq 0 ]; then
-  echo "Run it as the user who records: it asks for sudo when it needs it." >&2
-  exit 1
-fi
+case "${1:-}" in
+  "" | --check | --remove) ;;
+  -h | --help) usage; exit 0 ;;
+  *) die "Unknown option $1 (see $0 --help)" ;;
+esac
+[ "$(id -u)" -ne 0 ] || die "Run it as the user who records: it asks for sudo when it needs it."
 
 if [ "${1:-}" = --remove ]; then
   sudo systemctl disable --now cave-rig 2>/dev/null || true
