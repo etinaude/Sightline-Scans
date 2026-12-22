@@ -1,4 +1,4 @@
-"""Livox Mid-360S: livox_ros_driver2, optionally RViz and a bag recording, with the IPs as arguments.
+"""Livox Mid-360S: livox_ros_driver2, with the IPs as arguments, and optionally RViz and a bag.
 
     ros2 launch scan/mid360s.launch.py lidar_ip:=192.168.1.1XX [record:=true]
 
@@ -91,7 +91,8 @@ def generate_launch_description():
         DeclareLaunchArgument('host_ip', default_value='192.168.1.50'),
         DeclareLaunchArgument(
             'xfer_format', default_value='0',
-            description='0 = PointCloud2 (RViz/Foxglove), 1 = Livox CustomMsg (keeps point times, for SLAM)'),
+            description='0 = PointCloud2 (RViz/Foxglove), '
+                        '1 = Livox CustomMsg (keeps point times, for SLAM)'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument(
             'record', default_value='false',
