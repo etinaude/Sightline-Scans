@@ -58,7 +58,7 @@ echo "== colcon build"
 
 echo "== NetworkManager profile '$LIVOX_NM_CON' on $LIVOX_IFACE"
 # Not autoconnect, so whatever profile normally owns the port keeps it until a script asks.
-if nmcli -g NAME connection show | grep -qxF "$LIVOX_NM_CON"; then
+if nmcli connection show "$LIVOX_NM_CON" >/dev/null 2>&1; then
   echo "already exists"
 elif ! nmcli connection add type ethernet con-name "$LIVOX_NM_CON" ifname "$LIVOX_IFACE" \
     ipv4.method manual ipv4.addresses "$LIVOX_HOST_IP/24" ipv4.never-default yes \

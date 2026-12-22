@@ -41,9 +41,12 @@ ros2 pkg prefix glim_ros >/dev/null 2>&1 || die "GLIM isn't installed: run ./ins
 # GTSAM's package puts it in /usr/local/lib without refreshing the linker's cache, so point the
 # linker there rather than ask for sudo ldconfig.
 glim_bin="$(ros2 pkg prefix glim_ros)/lib/glim_ros/glim_rosbag"
-if ldd "$glim_bin" | grep -q 'gtsam.*not found'; then
+# Not grep -q: it stops reading at the first match, ldd fails on the closed pipe, and pipefail makes
+# that a no.
+gtsam_missing() { ldd "$glim_bin" | grep 'gtsam.*not found' >/dev/null; }
+if gtsam_missing; then
   export LD_LIBRARY_PATH="/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  ! ldd "$glim_bin" | grep -q 'gtsam.*not found' || die "GLIM can't find GTSAM: run ./install.sh again."
+  ! gtsam_missing || die "GLIM can't find GTSAM: run ./install.sh again."
 fi
 
 # Where SESSION is mapped: OUT if given, else SESSION_glim beside it (not inside: the editor lists
