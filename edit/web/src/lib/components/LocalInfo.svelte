@@ -72,7 +72,11 @@
 	const fileUrl = (name: string) =>
 		tokenUrl(`library/${detail.id}/info/files/${encodeURIComponent(name)}`);
 
-	const changed = () => drafts.changed(detail.id, onchange);
+	const changed = () => {
+		const { id } = detail;
+		// A save can end once another scan is open: what it says isn't that one's.
+		drafts.changed(id, (state) => detail?.id === id && onchange(state));
+	};
 
 	function toggle(id: string) {
 		if (!d) return;
