@@ -43,21 +43,16 @@ build_web() {
     return 0
   fi
   bun=$(find_bun)
+  # Bun before 1.4 quits during SvelteKit's last build step. install.sh upgrades it.
+  local ver; ver=$("$bun" --version)
+  if [ "$(printf '1.4.0\n%s\n' "$ver" | sort -V | head -n 1)" != 1.4.0 ]; then
+    log_error "Bun $ver is too old to build the interface (it needs 1.4 or newer): run bun upgrade"
+    return 1
+  fi
   log_info "Building the editor's interface (only needed after it changes)..."
   log=$(mktemp)
   web_deps "$bun" "$web" >"$log" 2>&1 || { cat "$log" >&2; return 1; }
-  # Bun before 1.4 quits during SvelteKit's last build step, so there Node runs Vite.
-  local ver; ver=$("$bun" --version)
-  local run=("$bun" --bun run "$script")
-  if [ "$(printf '1.4.0\n%s\n' "$ver" | sort -V | head -n 1)" != 1.4.0 ]; then
-    if ! command -v node >/dev/null; then
-      log_error "Bun $ver is too old to build the interface (it needs 1.4 or newer): run bun upgrade"
-      return 1
-    fi
-    log_warn "Bun $ver is older than 1.4, so Node runs the build; bun upgrade lets Bun do it alone."
-    run=("$bun" run "$script")
-  fi
-  if ! (cd "$web" && "${run[@]}") >"$log" 2>&1 || [ ! -f "$out/index.html" ]; then
+  if ! (cd "$web" && "$bun" --bun run "$script") >"$log" 2>&1 || [ ! -f "$out/index.html" ]; then
     cat "$log" >&2
     log_error "The interface didn't build (see above)."
     return 1
