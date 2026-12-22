@@ -71,6 +71,9 @@ class RigTest(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.fake = write_fake(root)
         self.maps = root / 'maps'
+        # As main() does: left ignored (in a background job, say), the fake scan.sh can't trap it.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
+        signal.signal(signal.SIGINT, signal.default_int_handler)
         for name, value in (('DATA_BYTES', 1 << 19), ('MEASURE_EVERY', 0.1), ('REPEAT', 0),
                             ('log', lambda *a: None), ('on_sd_card', lambda path: False),
                             ('temperature', lambda: 47.5)):
