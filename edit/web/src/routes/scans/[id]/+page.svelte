@@ -126,11 +126,10 @@
 		}
 	}
 
-	// The owner changed it: show the change (labels name the scans in the legend), in the list too.
+	// The owner changed it: show the change (labels name the scans in the legend).
 	function changed(s: CloudScanT) {
 		const labels = s.labels.join('\n') !== scan?.labels.join('\n');
 		scan = s;
-		cloud.put(s);
 		if (labels && view.header) view.relabel(s.labels);
 	}
 </script>

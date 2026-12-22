@@ -14,7 +14,7 @@
 	import { EDITOR, SITE } from '#lib/mode.ts';
 	import { refreshShare } from '#lib/share.ts';
 	import type { TabIdT } from '#lib/tabs.ts';
-	import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
+	import type { AlertT, CloudFileT, CloudScanT } from '#lib/types/types.ts';
 	import { sendFile, uploadFolder } from '#lib/upload.ts';
 	import { view } from '#lib/view.svelte.ts';
 
@@ -57,11 +57,15 @@
 
 	let form = $state({ labels: [] as string[] });
 	let busy = $state<string | null>(null); // what's being saved
-	let error = $state<{ tab: TabIdT; text: string } | null>(null); // shown in the tab it's from
+	let error = $state<(AlertT & { tab: TabIdT }) | null>(null); // shown in the tab it's from
 	let saved = $state(false);
 	let upload = $state<{ part: 'raw' | 'thumb'; progress: number } | null>(null);
 	let uploadTask: { cancel(): boolean } | null = null;
-	onDestroy(() => uploadTask?.cancel());
+	let left = false; // the page went on to another scan, or away
+	onDestroy(() => {
+		left = true;
+		uploadTask?.cancel();
+	});
 
 	// The scans on this computer, to find the one it was published from (the editor's only).
 	$effect(() => {
@@ -79,30 +83,38 @@
 	let dirty = $derived(edits.labels.join('\n') !== scan.labels.join('\n'));
 	let source = $derived(library.sourceOf(scan));
 
-	async function run(what: string, job: () => Promise<void>) {
+	// Do something to the scan as it is now: once the page has gone on, `scan` is another one.
+	async function run(what: string, job: (s: CloudScanT) => Promise<void>, failed = 'Not saved') {
+		const [s, from] = [scan, tab];
 		busy = what;
 		error = null;
 		saved = false;
 		try {
 			cloud.checkNotPublishing(scan.id);
-			await job();
+			await job(s);
 		} catch (err) {
-			error = { tab, text: fbMessage(err) };
+			error = { tab: from, title: failed, text: fbMessage(err) };
 		} finally {
 			busy = null;
 		}
 	}
 
+	function changed(s: CloudScanT) {
+		cloud.put(s);
+		if (!left) onchange(s);
+	}
+
 	const setPublic = (value: boolean) =>
-		run('visibility', async () => {
-			await cloud.update(scan.id, { public: value });
-			onchange({ ...scan, public: value });
+		run('visibility', async (s) => {
+			await cloud.update(s.id, { public: value });
+			changed({ ...s, public: value });
 		});
 
 	const save = () =>
-		run('details', async () => {
-			await cloud.update(scan.id, edits);
-			onchange({ ...scan, ...edits });
+		run('details', async (s) => {
+			const names = edits;
+			await cloud.update(s.id, names);
+			changed({ ...s, ...names });
 			saved = true;
 		});
 
@@ -111,10 +123,14 @@
 			`Delete "${scan.name}" from the online library? Its files there are deleted too. Copies on computers aren't touched.`
 		);
 		if (!ok) return;
-		return run('delete', async () => {
-			await cloud.remove(scan.id);
-			goto('/');
-		});
+		return run(
+			'delete',
+			async (s) => {
+				await cloud.remove(s.id);
+				if (!left) goto('/');
+			},
+			'Not deleted'
+		);
 	};
 
 	// The link picture is made from the scan's picture, unless it has a cover photo instead.
@@ -124,10 +140,16 @@
 	// Put a new file in place of one of the scan's (or where it had none). It goes in an upload
 	// folder of its own, so links to the old one never give the new; the document is changed
 	// once it's up, and then the old file deleted.
-	async function replace(part: 'raw' | 'thumb', blob: Blob, name: string, contentType: string) {
+	async function replace(
+		s: CloudScanT,
+		part: 'raw' | 'thumb',
+		blob: Blob,
+		name: string,
+		contentType: string
+	) {
 		const { storage, st } = await fileStore();
 		const { db, fs } = await firebase();
-		const path = `${uploadFolder(scan.id)}/${name}`;
+		const path = `${uploadFolder(s.id)}/${name}`;
 		let file: CloudFileT;
 		try {
 			file = await sendFile(
@@ -136,11 +158,12 @@
 				// Downloads are saved under the scan's name; the picture is only ever shown.
 				{
 					contentType,
-					contentDisposition: part === 'raw' ? disposition(scan.name, name) : undefined
+					contentDisposition: part === 'raw' ? disposition(s.name, name) : undefined
 				},
 				(sent) => upload && (upload.progress = sent / Math.max(1, blob.size)),
 				(task) => {
 					uploadTask = task;
+					if (left) task.cancel();
 					upload = { part, progress: 0 };
 				}
 			);
@@ -148,12 +171,12 @@
 			uploadTask = null;
 			upload = null;
 		}
-		await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
+		await fs.updateDoc(fs.doc(db, 'scans', s.id), {
 			[`files.${part}`]: file,
 			updatedAt: fs.serverTimestamp()
 		});
-		const old = scan.files[part]?.path;
-		onchange(await withShare(part, { ...scan, files: { ...scan.files, [part]: file } }));
+		const old = s.files[part]?.path;
+		changed(await withShare(part, { ...s, files: { ...s.files, [part]: file } }));
 		if (old && old !== path) await st.deleteObject(st.ref(storage, old)).catch(() => {});
 	}
 
@@ -163,10 +186,14 @@
 		if (!file) return;
 		const ext = extOf(file.name);
 		if (!RAW_TYPES[ext]) {
-			error = { tab, text: 'That kind of file can’t be the full copy: use LAZ, LAS, PCD or PLY.' };
+			error = {
+				tab,
+				title: 'Not saved',
+				text: 'That kind of file can’t be the full copy: use LAZ, LAS, PCD or PLY.'
+			};
 			return;
 		}
-		await run('raw', () => replace('raw', file, `raw${ext}`, RAW_TYPES[ext]));
+		await run('raw', (s) => replace(s, 'raw', file, `raw${ext}`, RAW_TYPES[ext]));
 	}
 
 	// The picture at most THUMB's size, cropped to the cards' 16:10 when `crop`.
@@ -187,17 +214,17 @@
 
 	// The picture from the 3D view as it is now (where the panel isn't).
 	const pictureFromView = () =>
-		run('thumb', async () => {
+		run('thumb', async (s) => {
 			if (!view.viewer) throw new Error('The scan isn’t showing yet.');
 			const { canvas } = view.viewer.capture();
 			const pic = await picture(canvas, canvas.width, canvas.height, true);
-			await replace('thumb', pic.blob, pic.name, pic.blob.type);
+			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
 
 	async function pictureFromFile(e: Event & { currentTarget: HTMLInputElement }) {
 		const [file] = takeFiles(e.currentTarget);
 		if (!file) return;
-		await run('thumb', async () => {
+		await run('thumb', async (s) => {
 			let img: ImageBitmap;
 			try {
 				img = await createImageBitmap(file);
@@ -206,7 +233,7 @@
 			}
 			const pic = await picture(img, img.width, img.height, false);
 			img.close();
-			await replace('thumb', pic.blob, pic.name, pic.blob.type);
+			await replace(s, 'thumb', pic.blob, pic.name, pic.blob.type);
 		});
 	}
 
@@ -220,18 +247,16 @@
 			!confirm(`Delete "${f.label}" (${fmtSize(file.size)}) from "${scan.name}"? ${f.gone}`)
 		)
 			return;
-		return run(`remove-${part}`, async () => {
+		return run(`remove-${part}`, async (s) => {
 			const { db, fs } = await firebase();
 			const changes: Partial<CloudScanT> = part === 'mesh' ? { mesh: null, walls: null } : {};
-			await fs.updateDoc(fs.doc(db, 'scans', scan.id), {
+			await fs.updateDoc(fs.doc(db, 'scans', s.id), {
 				[`files.${part}`]: null,
 				...changes,
 				updatedAt: fs.serverTimestamp()
 			});
-			onchange(
-				await withShare(part, { ...scan, ...changes, files: { ...scan.files, [part]: null } })
-			);
-			if (part === 'mesh') {
+			changed(await withShare(part, { ...s, ...changes, files: { ...s.files, [part]: null } }));
+			if (part === 'mesh' && !left) {
 				view.clearMesh();
 				view.setShow('points');
 			}
@@ -330,7 +355,7 @@
 				</label>
 			</div>
 		{/if}
-		{#if error?.tab === 'edit'}<Alert title="Not saved" text={error.text} small scroll />{/if}
+		{#if error?.tab === 'edit'}<Alert title={error.title} text={error.text} small scroll />{/if}
 	</section>
 {:else if tab === 'publish'}
 	<section>
@@ -338,8 +363,8 @@
 		<Segmented
 			label="Who sees it"
 			options={[
-				{ value: 'public', label: 'Public', title: 'Listed for everyone' },
-				{ value: 'hidden', label: 'Hidden', title: 'Only you see it' }
+				{ value: 'public', label: 'Public', title: 'Listed for everyone', disabled: busy !== null },
+				{ value: 'hidden', label: 'Hidden', title: 'Only you see it', disabled: busy !== null }
 			]}
 			value={scan.public ? 'public' : 'hidden'}
 			onselect={(v) => setPublic(v === 'public')}
@@ -358,7 +383,7 @@
 				<a class="button" href="/publish/{source.id}">Publish again…</a>
 			</div>
 		{/if}
-		{#if error?.tab === 'publish'}<Alert title="Not saved" text={error.text} small scroll />{/if}
+		{#if error?.tab === 'publish'}<Alert title={error.title} text={error.text} small scroll />{/if}
 	</section>
 
 	<section>
