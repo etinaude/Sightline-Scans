@@ -288,9 +288,15 @@ class Publisher {
 			const parts = ORDER.filter((p) => m.files[p] && !kept.has(p));
 			const sizes = new Map(parts.map((p) => [p, this.#uploaded.get(p)?.size ?? m.files[p]!.size]));
 			const sum = (ps: PublishPartT[]) => ps.reduce((n, p) => n + sizes.get(p)!, 0);
-			// The Info's files and the markers' photos.
+			// The Info's photos and files, and the markers' photos.
+			const infoPhotos = INFO_PHOTOS.flatMap((p) => {
+				const local = detail[p.local];
+				const name = detail.info?.[p.key];
+				return local && name ? [{ ...p, name, size: local.size }] : [];
+			});
 			const photos = detail.marker_photos ?? [];
 			const added = [
+				...infoPhotos.filter((p) => !kept.has(p.online)),
 				...detail.info_files.filter((a) => !kept.has(`file:${a.name}:${a.size}`)),
 				...photos.filter((p) => !kept.has(`photo:${p.name}`))
 			].reduce((n, f) => n + f.size, 0);
@@ -343,17 +349,8 @@ class Publisher {
 							contentDisposition: downloadAs(part, detail.name, k.name)
 						});
 				}
-			// The Info's photos go with them.
-			for (const p of INFO_PHOTOS) {
-				const photo = detail[p.local] && detail.info?.[p.key];
-				if (!photo || file(p.online)) continue;
-				this.#stopIfCancelled();
-				this.current = photo;
-				this.#uploaded.set(p.online, await uploadPhoto(scanId, p.key, folder, photo));
-				this.#photoOf.set(p.online, photoNow(p)!);
-			}
-			// Then the Info's files and the markers' photos: each sent once (a retry skips those sent),
-			// its progress counted on from the bytes before it (`at`).
+			// Then the Info's photos and files and the markers' photos: each sent once (a retry skips
+			// those sent), its progress counted on from the bytes before it (`at`).
 			let before = sum(parts);
 			const sendOnce = async (
 				key: string,
@@ -370,6 +367,15 @@ class Publisher {
 				}
 				before += size;
 			};
+			const progress = (at: number) => (bytes: number) => (this.sent = at + bytes);
+			const started = (task: { cancel(): boolean }) => (this.#task = task);
+			for (const p of infoPhotos)
+				await sendOnce(p.online, p.size, p.name, async (at) => {
+					const up = await uploadPhoto(scanId, p.key, folder, p.name, progress(at), started);
+					this.#task = null;
+					this.#photoOf.set(p.online, photoNow(p)!);
+					return up;
+				});
 			for (const a of detail.info_files)
 				await sendOnce(`file:${a.name}:${a.size}`, a.size, a.name, async (at) => {
 					const up = await uploadAttachment(
@@ -383,9 +389,11 @@ class Publisher {
 					return up;
 				});
 			for (const p of photos)
-				await sendOnce(`photo:${p.name}`, p.size, `photos/${p.name}`, () =>
-					uploadMarkerPhoto(scanId, folder, p.name)
-				);
+				await sendOnce(`photo:${p.name}`, p.size, `photos/${p.name}`, async (at) => {
+					const up = await uploadMarkerPhoto(scanId, folder, p.name, progress(at), started);
+					this.#task = null;
+					return up;
+				});
 			const recordings: CloudRecordingT[] = [];
 			for (const id of form.recordings) {
 				const was = online.get(id);

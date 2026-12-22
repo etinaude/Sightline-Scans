@@ -50,23 +50,40 @@ export const cloudFile = async (
 	url: await st.getDownloadURL(ref)
 });
 
+type ProgressT = (bytes: number) => void;
+type StartedT = (task: { cancel(): boolean }) => void;
+
 // A photo from the local server, sent as it is: it was made small when it was added.
-async function uploadImage(from: string, folder: string, name: string): Promise<CloudFileT> {
+async function uploadImage(
+	from: string,
+	folder: string,
+	name: string,
+	sent?: ProgressT,
+	started?: StartedT
+): Promise<CloudFileT> {
 	const blob = await (await api(from)).blob();
-	const { storage, st } = await fileStore();
-	const ref = st.ref(storage, `${folder}/${name}`);
 	const contentType = blob.type || (name.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
-	await st.uploadBytes(ref, blob, { contentType, cacheControl: IMMUTABLE });
-	return cloudFile(st, ref, name, blob.size, contentType);
+	return sendFile(`${folder}/${name}`, blob, { contentType }, sent, started);
 }
 
 // One of the local scan's Info photos (INFO_PHOTOS, by its key), into an upload folder.
-export const uploadPhoto = (scanId: string, key: string, folder: string, name: string) =>
-	uploadImage(`library/${scanId}/info/${key}`, folder, name);
+export const uploadPhoto = (
+	scanId: string,
+	key: string,
+	folder: string,
+	name: string,
+	sent?: ProgressT,
+	started?: StartedT
+) => uploadImage(`library/${scanId}/info/${key}`, folder, name, sent, started);
 
 // One of the markers' photos, into an upload folder's photos/.
-export const uploadMarkerPhoto = (scanId: string, folder: string, name: string) =>
-	uploadImage(`library/${scanId}/photos/${name}`, `${folder}/photos`, name);
+export const uploadMarkerPhoto = (
+	scanId: string,
+	folder: string,
+	name: string,
+	sent?: ProgressT,
+	started?: StartedT
+) => uploadImage(`library/${scanId}/photos/${name}`, `${folder}/photos`, name, sent, started);
 
 // One of the local scan's Info files, into an upload folder's files/, saved under its own name
 // when downloaded.
