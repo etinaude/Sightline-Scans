@@ -10,9 +10,37 @@ import {
 	saveAs,
 	savedDate,
 	savedText,
+	takeFiles,
 	withPaths,
 	type FoundT
 } from './files.ts';
+
+describe('files chosen in a file input', () => {
+	// As a browser's: clearing it empties its list.
+	const input = (chosen: File[]) => {
+		let files: File[] = chosen;
+		return {
+			get files() {
+				return files as unknown as FileList;
+			},
+			get value() {
+				return files.length ? `C:\\fakepath\\${files[0].name}` : '';
+			},
+			set value(v: string) {
+				if (v === '') files = [];
+			}
+		};
+	};
+
+	test('are taken, and the input cleared so the same file can be chosen again', () => {
+		const photos = [new File(['a'], 'a.jpg'), new File(['b'], 'b.jpg')];
+		const picker = input(photos);
+		expect(takeFiles(picker)).toEqual(photos);
+		expect(picker.value).toBe('');
+		expect(takeFiles(input([]))).toEqual([]);
+		expect(takeFiles({ files: null, value: '' })).toEqual([]);
+	});
+});
 
 describe('dropped path files', () => {
 	const found = (label: string, inFolder = false): FoundT => ({

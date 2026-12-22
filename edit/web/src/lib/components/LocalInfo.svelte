@@ -9,7 +9,7 @@
 	import PhotoDrop from '#lib/components/PhotoDrop.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import Tag from '#lib/components/Tag.svelte';
-	import { fmtSize } from '#lib/files.ts';
+	import { fmtSize, takeFiles } from '#lib/files.ts';
 	import {
 		FILE_MAX,
 		fileName,
@@ -125,8 +125,8 @@
 	}
 
 	// Each file goes in under a name every system can save, and not one the list has already.
-	function addFiles(list: FileList | null | undefined) {
-		if (!d || disabled || !list?.length) return;
+	function addFiles(list: File[]) {
+		if (!d || disabled || !list.length) return;
 		const big: string[] = [];
 		let full = false;
 		for (const file of list) {
@@ -301,7 +301,7 @@
 			e.preventDefault();
 			e.stopPropagation();
 			overFiles = false;
-			addFiles(e.dataTransfer?.files);
+			addFiles([...(e.dataTransfer?.files ?? [])]);
 		}}
 	>
 		<h2 id="info-files">Files</h2>
@@ -338,10 +338,7 @@
 					type="file"
 					multiple
 					{disabled}
-					onchange={(e) => {
-						addFiles(e.currentTarget.files);
-						e.currentTarget.value = '';
-					}}
+					onchange={(e) => addFiles(takeFiles(e.currentTarget))}
 				/>
 			</label>
 		</div>

@@ -8,7 +8,7 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { disposition, extOf, fmtSize, toThumb } from '#lib/files.ts';
+	import { disposition, extOf, fmtSize, takeFiles, toThumb } from '#lib/files.ts';
 	import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
@@ -166,8 +166,7 @@
 
 	// The full-resolution copy from another file (say one processed elsewhere).
 	async function replaceRaw(e: Event & { currentTarget: HTMLInputElement }) {
-		const file = e.currentTarget.files?.[0];
-		e.currentTarget.value = '';
+		const [file] = takeFiles(e.currentTarget);
 		if (!file) return;
 		const ext = extOf(file.name);
 		if (!RAW_TYPES[ext]) {
@@ -205,8 +204,7 @@
 		});
 
 	async function pictureFromFile(e: Event & { currentTarget: HTMLInputElement }) {
-		const file = e.currentTarget.files?.[0];
-		e.currentTarget.value = '';
+		const [file] = takeFiles(e.currentTarget);
 		if (!file) return;
 		await run('thumb', async () => {
 			let img: ImageBitmap;

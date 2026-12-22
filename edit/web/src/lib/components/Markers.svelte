@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Named spots on the map (a squeeze, a sump, a survey station), each with the photos taken
 	// there. Editable only on the Publish page, as they go online with what's shown there.
+	import { takeFiles } from '#lib/files.ts';
 	import { tip } from '#lib/keys.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { CAMERA, tools, type MarkerT } from '#lib/tools.svelte.ts';
@@ -63,11 +64,7 @@
 										accept="image/*"
 										multiple
 										aria-label="Add photos to {m.name}"
-										onchange={(e) => {
-											const files = [...(e.currentTarget.files ?? [])];
-											e.currentTarget.value = '';
-											tools.addPhotos(m.id, files);
-										}}
+										onchange={(e) => tools.addPhotos(m.id, takeFiles(e.currentTarget))}
 									/>
 								</label>
 							{/if}

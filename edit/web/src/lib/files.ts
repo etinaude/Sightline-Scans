@@ -18,6 +18,14 @@ const isPath = (name: string) => name.toLowerCase().endsWith(PATH_SUFFIX);
 
 export type FoundT = { file: File; label: string; inFolder?: boolean; path?: File };
 
+// The files chosen in a file input, which is then cleared so that choosing the same file again
+// still counts as a change. Taken first: clearing the input empties its list.
+export function takeFiles(input: { files: FileList | null; value: string }): File[] {
+	const files = [...(input.files ?? [])];
+	input.value = '';
+	return files;
+}
+
 // Files from a drop, including the contents of dropped folders (only point clouds, and for a pair
 // like merged.pcd + merged.ply in one folder, only the PCD). A cloud's path file, dropped with it
 // or in its folder, goes with it.

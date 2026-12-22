@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Lines, points and labels over the 3D view, re-projected from map coordinates on every frame.
+	import { takeFiles } from '#lib/files.ts';
 	import { CAMERA, letter, tools } from '#lib/tools.svelte.ts';
 	import { view } from '#lib/view.svelte.ts';
 	import { formatLength, vec, type Vec3T } from '#lib/viewer/coords.ts';
@@ -157,11 +158,7 @@
 					accept="image/*"
 					multiple
 					aria-label="Add it with photos"
-					onchange={(e) => {
-						const files = [...(e.currentTarget.files ?? [])];
-						e.currentTarget.value = '';
-						addWithPhotos(files);
-					}}
+					onchange={(e) => addWithPhotos(takeFiles(e.currentTarget))}
 				/>
 			</label>
 		{/if}

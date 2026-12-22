@@ -1,5 +1,7 @@
 <script lang="ts">
 	// A photo, or room for one: click it to choose one, or drop one on it; Remove takes it away.
+	import { takeFiles } from '#lib/files.ts';
+
 	let {
 		photo,
 		label,
@@ -53,11 +55,7 @@
 			accept="image/*"
 			aria-label={label}
 			disabled={off}
-			onchange={(e) => {
-				const f = e.currentTarget.files?.[0];
-				e.currentTarget.value = '';
-				onchoose(f);
-			}}
+			onchange={(e) => onchoose(takeFiles(e.currentTarget)[0])}
 		/>
 	</label>
 	{#if photo}<button class="remove" {disabled} onclick={onremove}>Remove</button>{/if}
