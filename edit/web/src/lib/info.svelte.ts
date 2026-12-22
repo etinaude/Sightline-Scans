@@ -114,8 +114,12 @@ class Drafts {
 			});
 			this.#onSaved[id]?.(state);
 			const base = { ...d.base, ...state };
-			if (this.#edits[id] === edits) this.reset(id, base);
-			else {
+			if (this.#edits[id] === edits) {
+				const next = this.reset(id, base);
+				// As typed: a space or a new line at the end is there to go on from.
+				if (d.cave.trim() === next.cave) next.cave = d.cave;
+				if (d.description.trim() === next.description) next.description = d.description;
+			} else {
 				d.base = base;
 				if (photo && d.photo === photo) {
 					URL.revokeObjectURL(photo.url);
