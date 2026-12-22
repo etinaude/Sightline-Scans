@@ -10,16 +10,14 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import Finish from '#lib/components/Finish.svelte';
 	import LocalInfo from '#lib/components/LocalInfo.svelte';
-	import MapPlaceholder from '#lib/components/MapPlaceholder.svelte';
+	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
-	import Panel from '#lib/components/Panel.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import PublishBar from '#lib/components/PublishBar.svelte';
 	import ScanAbout from '#lib/components/ScanAbout.svelte';
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import Viewport from '#lib/components/Viewport.svelte';
 	import { fmtSize } from '#lib/files.ts';
 	import { configured } from '#lib/firebase.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -37,8 +35,6 @@
 
 	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-	let panelHidden = $state(false);
-	let panelWidth = $state(0);
 	let detail = $state.raw<ScanDetailT | null>(null);
 	let build = $state.raw<BuildT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
@@ -82,6 +78,12 @@
 				: []
 	);
 	let shownTab = $derived(tabs.some((t) => t.id === tab) ? tab : 'view');
+	let placeholder = $derived.by(() => {
+		if (error) return error.title;
+		if (preparing) return 'Preparing the view…';
+		if (detail && !detail.viewable) return detail.problem ?? 'Nothing to show';
+		return 'Opening…';
+	});
 
 	$effect(() => {
 		const scanId = id;
@@ -204,24 +206,6 @@
 
 <svelte:head><title>{detail?.name ?? 'Scan'} · Sightline Scans</title></svelte:head>
 
-<Viewport
-	inset={panelWidth}
-	onerror={(title, text) => (error = { title, text })}
-	ontogglepanel={() => (panelHidden = !panelHidden)}
->
-	<MapPlaceholder
-		full={panelHidden}
-		busy={!error && !(detail && !detail.viewable)}
-		text={error
-			? error.title
-			: preparing
-				? 'Preparing the view…'
-				: detail && !detail.viewable
-					? (detail.problem ?? 'Nothing to show')
-					: 'Opening…'}
-	/>
-</Viewport>
-
 {#snippet heading()}<ScanHeading {detail} />{/snippet}
 
 <!-- On every tab, as Download is on the website's. -->
@@ -229,13 +213,14 @@
 	{#if detail}<PublishBar {detail} {published} />{/if}
 {/snippet}
 
-<Panel
-	bind:hidden={panelHidden}
-	bind:width={panelWidth}
+<MapPage
+	{placeholder}
+	loading={!error && !(detail && !detail.viewable)}
 	{tabs}
 	bind:tab
 	{heading}
 	footer={account.editing && configured && detail?.viewable ? publishBar : undefined}
+	onerror={(title, text) => (error = { title, text })}
 >
 	{#if preparing && build}
 		<section>
@@ -315,7 +300,7 @@
 			</details>
 		</section>
 	{/if}
-</Panel>
+</MapPage>
 
 <style lang="scss">
 	@use 'variables' as *;

@@ -7,14 +7,12 @@
 	import { apiJson, message, scanMarkers, scanPhotos, tokenUrl } from '#lib/api.ts';
 	import { cloud, fetchFile, pointsText } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
-	import MapPlaceholder from '#lib/components/MapPlaceholder.svelte';
+	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
-	import Panel from '#lib/components/Panel.svelte';
 	import PhotoDrop from '#lib/components/PhotoDrop.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import Viewport from '#lib/components/Viewport.svelte';
 	import { fmtDuration, fmtSize, smallPhoto } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { INFO_PHOTOS } from '#lib/info.ts';
@@ -59,8 +57,6 @@
 		{ part: 'thumb', label: 'Picture' }
 	] as const;
 
-	let panelHidden = $state(false);
-	let panelWidth = $state(0);
 	let detail = $state.raw<ScanDetailT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
 	let previewError = $state<string | null>(null);
@@ -550,18 +546,6 @@
 
 <svelte:head><title>Publish {detail?.name ?? ''} · Sightline Scans</title></svelte:head>
 
-<Viewport
-	inset={panelWidth}
-	onerror={(title, text) => (error = { title, text })}
-	ontogglepanel={() => (panelHidden = !panelHidden)}
->
-	<MapPlaceholder
-		full={panelHidden}
-		busy={!error}
-		text={error ? error.title : preparing ? 'Making the copies…' : 'Opening…'}
-	/>
-</Viewport>
-
 {#snippet heading()}<ScanHeading {detail} />{/snippet}
 
 <!-- Publishing, pinned to the panel's foot like the website's Download scan. -->
@@ -631,13 +615,14 @@
 	</svg>
 {/snippet}
 
-<Panel
-	bind:hidden={panelHidden}
-	bind:width={panelWidth}
+<MapPage
+	placeholder={error ? error.title : preparing ? 'Making the copies…' : 'Opening…'}
+	loading={!error}
 	{tabs}
 	tab="publish"
 	{heading}
 	footer={detail ? footer : undefined}
+	onerror={(title, text) => (error = { title, text })}
 >
 	{#if edit}
 		<section>
@@ -873,7 +858,7 @@
 			</section>
 		{/if}
 	{/if}
-</Panel>
+</MapPage>
 
 <style lang="scss">
 	@use 'variables' as *;

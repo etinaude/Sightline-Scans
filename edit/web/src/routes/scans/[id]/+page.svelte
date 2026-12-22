@@ -9,15 +9,13 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import CloudInfo from '#lib/components/CloudInfo.svelte';
 	import DownloadButton from '#lib/components/DownloadButton.svelte';
-	import MapPlaceholder from '#lib/components/MapPlaceholder.svelte';
+	import MapPage from '#lib/components/MapPage.svelte';
 	import Markers from '#lib/components/Markers.svelte';
-	import Panel from '#lib/components/Panel.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import ScanAbout from '#lib/components/ScanAbout.svelte';
 	import ScanEdit from '#lib/components/ScanEdit.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import Viewport from '#lib/components/Viewport.svelte';
 	import { fmtSize } from '#lib/files.ts';
 	import { configured, fbCode, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
 	import { phone } from '#lib/phone.svelte.ts';
@@ -26,8 +24,6 @@
 	import type { AlertT, CloudScanT } from '#lib/types/types.ts';
 	import { view } from '#lib/view.svelte.ts';
 
-	let panelHidden = $state(false);
-	let panelWidth = $state(0);
 	let scan = $state.raw<CloudScanT | null>(null);
 	let error = $state.raw<AlertT | null>(null);
 	let missing = $state(false);
@@ -142,14 +138,6 @@
 
 <svelte:head><title>{scan?.name ?? 'Scan'} · Sightline Scans</title></svelte:head>
 
-<Viewport
-	inset={panelWidth}
-	onerror={(title, text) => (error = { title, text })}
-	ontogglepanel={() => (panelHidden = !panelHidden)}
->
-	<MapPlaceholder full={panelHidden} busy={!error && !missing} text={placeholder} />
-</Viewport>
-
 <!-- Disabled until the scan's details are in; none if there's no scan to download. -->
 {#snippet download()}<DownloadButton {scan} />{/snippet}
 
@@ -170,13 +158,14 @@
 	{/if}
 {/snippet}
 
-<Panel
-	bind:hidden={panelHidden}
-	bind:width={panelWidth}
+<MapPage
+	{placeholder}
+	loading={!error && !missing}
 	{tabs}
 	bind:tab
 	{heading}
 	footer={scan || (!missing && !error) ? download : undefined}
+	onerror={(title, text) => (error = { title, text })}
 >
 	{#if missing}
 		<Alert title="No such scan" text="It may have been deleted, or hidden by its owner." />
@@ -215,7 +204,7 @@
 	{/if}
 
 	{#if scan && editing}<ScanEdit {scan} tab={shownTab} onchange={changed} />{/if}
-</Panel>
+</MapPage>
 
 <style lang="scss">
 	@use 'variables' as *;

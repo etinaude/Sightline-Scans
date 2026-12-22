@@ -4,13 +4,11 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import FileList from '#lib/components/FileList.svelte';
 	import Finish from '#lib/components/Finish.svelte';
-	import MapPlaceholder from '#lib/components/MapPlaceholder.svelte';
-	import Panel from '#lib/components/Panel.svelte';
+	import MapPage from '#lib/components/MapPage.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import Result from '#lib/components/Result.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import Viewport from '#lib/components/Viewport.svelte';
 	import { filesFromDrop } from '#lib/files.ts';
 	import { configured } from '#lib/firebase.ts';
 	import { savedId } from '#lib/library.svelte.ts';
@@ -19,7 +17,6 @@
 	import { pointsAndSize, view } from '#lib/view.svelte.ts';
 
 	let panelHidden = $state(false);
-	let panelWidth = $state(0);
 	let dragDepth = $state(0); // files are being dragged over the window while above 0
 	let tab = $state<TabIdT>(tabFromUrl('edit', ['view', 'edit']));
 
@@ -92,21 +89,20 @@
 	ondrop={drop}
 />
 
-<Viewport
-	inset={panelWidth}
-	onerror={(t, x) => session.setError(t, x)}
-	ontogglepanel={() => (panelHidden = !panelHidden)}
->
-	<MapPlaceholder full={panelHidden} busy={false} text="Drop scan files here" />
-</Viewport>
-
 {#if dragDepth > 0}
 	<div class="drop-overlay"><p>Drop to add</p></div>
 {/if}
 
 {#snippet heading()}<h1>New scan</h1>{/snippet}
 
-<Panel bind:hidden={panelHidden} bind:width={panelWidth} {tabs} bind:tab {heading}>
+<MapPage
+	placeholder="Drop scan files here"
+	bind:hidden={panelHidden}
+	{tabs}
+	bind:tab
+	{heading}
+	onerror={(title, text) => session.setError(title, text)}
+>
 	{#if shownTab === 'edit'}
 		<section>
 			<FileList />
@@ -185,7 +181,7 @@
 		<Tools />
 		<p class="hint">{pointsAndSize(view.header.total, view.header)}</p>
 	{/if}
-</Panel>
+</MapPage>
 
 <style lang="scss">
 	@use 'variables' as *;
