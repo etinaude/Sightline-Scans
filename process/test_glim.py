@@ -12,6 +12,7 @@ import glim
 
 EDIT = Path(__file__).resolve().parent.parent / 'edit'
 sys.path[:0] = [str(EDIT), str(EDIT / 'tests')]
+import cloudio  # noqa: E402
 from synthetic import Cave, turn  # noqa: E402
 
 CAVE = Cave(1)
@@ -26,6 +27,11 @@ CUSTOM_MSG = bytes.fromhex(
     '00004040091003001400000000004040000000c000004040091003')
 
 
+def pose(s):
+    """Where a submap at arc length s goes: its frame is the cave's, at the passage's centre."""
+    return turn(0, CAVE.centre[CAVE.index(s)])
+
+
 def write_dump(dump, arcs, poses, t0, seed):
     """A GLIM dump: a submap at each arc length (its walls from 3 m behind to 5 m ahead, in a
     frame at the passage centre), GLIM's guess at its pose, and one pose a submap in the path."""
@@ -33,9 +39,9 @@ def write_dump(dump, arcs, poses, t0, seed):
     for k, (s, T) in enumerate(zip(arcs, poses)):
         folder = dump / f'{k:06d}'
         folder.mkdir(parents=True)
-        centre = CAVE.centre[int(round(s / CAVE.ds))]
         walls = CAVE.sample(max(0.0, s - 3), min(CAVE.length, s + 5), 800, seed=seed + k)
-        (walls - centre).astype('<f4').tofile(folder / 'points_compact.bin')
+        (walls - pose(s)[:3, 3]).astype('<f4').tofile(folder / 'points_compact.bin')
+        np.full(len(walls), k, '<f4').tofile(folder / 'intensities_compact.bin')
         stamp = t0 + 10 * k
         matrix = '\n'.join(' '.join(f'{v:.9f}' for v in row) for row in T)
         (folder / 'data.txt').write_text(f'id: {k}\nT_world_origin:\n{matrix}\n'
@@ -79,13 +85,13 @@ def test_our_settings_go_over_glims_own(tmp_path):
 
 def test_a_drifting_session_is_joined_where_the_last_ended_and_bent_onto_it(tmp_path):
     arcs = np.arange(5.0, 41.0, STEP)
-    truth = [turn(0, CAVE.centre[int(round(s / CAVE.ds))]) for s in arcs]
+    truth = [pose(s) for s in arcs]
     write_dump(tmp_path / 'a', arcs, truth, 1000.0, 0)
     # b walks back out from where a ended, in its own frame, its heading and position drifting.
     back = arcs[::-1]
     frame = turn(100, (7.0, -3.0, 0.5))
     drifted = [frame @ turn(0.7 * k, (0.12 * k, 0, 0)) @ np.linalg.inv(truth[-1])
-               @ turn(0, CAVE.centre[int(round(s / CAVE.ds))]) for k, s in enumerate(back)]
+               @ pose(s) for k, s in enumerate(back)]
     write_dump(tmp_path / 'b', back, drifted, 5000.0, 100)
 
     glim.export([tmp_path / 'a', tmp_path / 'b'], tmp_path / 'out')
@@ -100,6 +106,13 @@ def test_a_drifting_session_is_joined_where_the_last_ended_and_bent_onto_it(tmp_
     # along one passage, nothing tells which walk drifted: they meet, not the truth.)
     assert np.linalg.norm(b[:, 1:4] - a[::-1, 1:4], axis=1).max() < 0.1
 
+    # Each point says which session and when: each submap's have its number for intensity.
+    points = cloudio.read_cloud(str(tmp_path / 'out' / 'map.pcd'))
+    first = points.source == 0
+    assert np.allclose(points.times[first], 10 * points.intensity[first])
+    assert np.allclose(points.times[~first], a[-1, 0] + 10 * points.intensity[~first])
+    assert set(points.intensity[first]) == set(points.intensity[~first]) == set(range(len(arcs)))
+
 
 def test_a_map_cut_off_midway_is_not_taken_as_done(tmp_path, monkeypatch):
     """process.sh takes a map.pcd as done, so it comes after all that goes with it."""
@@ -107,7 +120,7 @@ def test_a_map_cut_off_midway_is_not_taken_as_done(tmp_path, monkeypatch):
     from test_recordings import bag
     bag(tmp_path / 's1' / 'bag')
     session = tmp_path / 's1_glim'
-    write_dump(session / 'dump', [5.0], [turn(0, CAVE.centre[500])], 1000.0, 0)
+    write_dump(session / 'dump', [5.0], [pose(5.0)], 1000.0, 0)
 
     def cut_off(*_):
         raise KeyboardInterrupt
@@ -124,7 +137,7 @@ def test_a_map_names_the_recordings_it_was_made_from(tmp_path):
     bag(tmp_path / 's1' / 'bag')
     bag(tmp_path / 's2' / 'bag', START + 1)
     arcs = np.arange(5.0, 21.0, STEP)
-    poses = [turn(0, CAVE.centre[int(round(s / CAVE.ds))]) for s in arcs]
+    poses = [pose(s) for s in arcs]
     write_dump(tmp_path / 's1_glim' / 'dump', arcs, poses, 1000.0, 0)
     write_dump(tmp_path / 's2' / 'dump', arcs[::-1], poses[::-1], 5000.0, 100)  # back out
 

@@ -37,25 +37,6 @@ def pieces(tmp_path_factory):
     return out
 
 
-def test_thin_keeps_one_point_per_cell():
-    xyz = np.array([[0.001, 0, 0], [0.009, 0.005, 0], [0.011, 0, 0], [5, 5, 5]])
-    assert cloudio.thin(xyz, 0.01).tolist() == [0, 2, 3]
-    assert cloudio.thin(xyz, 0).tolist() == [0, 1, 2, 3]
-
-
-def test_pcd_and_ply_round_trip(tmp_path):
-    rng = np.random.default_rng(0)
-    xyz = rng.uniform(-50, 50, (1000, 3))
-    intensity = rng.uniform(0, 200, 1000).astype(np.float32)
-    source = rng.integers(0, 3, 1000).astype(np.uint8)
-    for writer, name in ((cloudio.write_pcd, 'm.pcd'), (cloudio.write_ply, 'm.ply')):
-        path = str(tmp_path / name)
-        writer(path, xyz, intensity, source)
-        back = cloudio.read_cloud(path)
-        assert np.allclose(back.xyz, xyz, atol=1e-4)
-        assert np.allclose(back.intensity, intensity) and np.array_equal(back.source, source)
-
-
 @pytest.mark.slow
 def test_merge_recovers_the_true_poses(pieces):
     # Given in an order where c can only be placed once b is: c overlaps only b.
@@ -192,17 +173,34 @@ def test_labels_tell_repeated_names_apart():
         ['trip/map.pcd (1)', 'trip/map.pcd (2)', 'trip/map.pcd (3)']
 
 
+def tube(rng):
+    """A smooth passage of 2 m radius, 6 m long."""
+    s, theta = rng.uniform(0, 6, 20000), rng.uniform(0, 2 * np.pi, 20000)
+    return np.stack([s, 2 * np.cos(theta), 2 * np.sin(theta)], 1)
+
+
+def test_surfaces_that_could_slide_dont_pin_a_fit_down():
+    """However well they agree: a flat floor slides both ways, a smooth passage along itself."""
+    rng = np.random.default_rng(12)
+    floor = np.c_[rng.uniform(0, 6, (20000, 2)), rng.normal(0, 0.005, 20000)]
+    v = 0.1
+
+    def constraint(points):
+        down, _ = merge._features(cloudio.cloud(points), v)
+        fit = merge.evaluate(down, down, np.eye(4), v)
+        assert fit.agreement == 1
+        return fit.constraint
+    assert constraint(floor) < merge.MIN_CONSTRAINT / 3
+    assert constraint(tube(rng)) < merge.MIN_CONSTRAINT / 3
+    assert constraint(CAVE.sample(0, 6, 3000)) > 2 * merge.MIN_CONSTRAINT
+
+
 def test_coverage_tells_a_patch_on_a_wall_from_the_same_surface():
     rng = np.random.default_rng(9)
-
-    def tube():  # a 2 m radius passage, 6 m long
-        s, theta = rng.uniform(0, 6, 20000), rng.uniform(0, 2 * np.pi, 20000)
-        return np.stack([s, 2 * np.cos(theta), 2 * np.sin(theta)], 1)
-
     flat = np.stack([rng.uniform(2, 3, 600), rng.uniform(-0.5, 0.5, 600), np.full(600, -2.0)], 1)
     v = 0.1
     down = {k: merge._features(cloudio.cloud(p), v)[0] for k, p in
-            (('tube', tube()), ('flat', flat), ('again', tube()))}
+            (('tube', tube(rng)), ('flat', flat), ('again', tube(rng)))}
     eye = np.eye(4)
     assert merge.coverage(down['again'], down['tube'], eye, v) > 0.9
     # The flat patch touches the floor of the tube, but the curving walls nearby have no match.

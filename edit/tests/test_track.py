@@ -136,7 +136,7 @@ def test_merge_brings_the_paths(sessions, tmp_path):
     assert result.time[na:].min() > end_a - 1e-3  # b after a
     # b's path, put back into a's frame (the cave's) by the fit: the passage's centre line.
     pb = result.path.xyz[result.path.segment == 1]
-    truth = CAVE.centre[np.round((20 + 0.5 * b['path_t']) / CAVE.ds).astype(int)]
+    truth = CAVE.centre[CAVE.index(20 + 0.5 * b['path_t'])]
     err = np.linalg.norm(pb - truth, axis=1)
     assert np.median(err) < 0.05 and err.max() < 0.15, (np.median(err), err.max())
 

@@ -39,9 +39,13 @@ class Cave:
                                   rng.uniform(0.15, 0.45, n_boulders),
                                   rng.uniform(0.3, 0.9, n_boulders)], 1)
 
+    def index(self, s):
+        """The row of centre, side, up, radius and floor nearest arc length s."""
+        return np.clip(np.round(s / self.ds).astype(int), 0, len(self.centre) - 1)
+
     def wall(self, s, theta):
         """Points on the wall at arc length s and angle theta (0 = left, pi/2 = up)."""
-        i = np.clip(np.round(s / self.ds).astype(int), 0, len(self.centre) - 1)
+        i = self.index(s)
         r = self.radius[i].copy()
         for k, amp, phase in self.lobes:
             r += amp * self.radius[i] * np.cos(k * theta + phase[i])
@@ -159,9 +163,6 @@ def walk(cave, start, end, speed=0.5, ahead=6.0, behind=1.5, per_scan=1500, nois
     position ten times a second."""
     rng = np.random.default_rng(seed)
     duration = (end - start) / speed
-
-    def at(s):
-        return np.clip(np.round(s / cave.ds).astype(int), 0, len(cave.centre) - 1)
     pts, times = [], []
     for t in np.arange(0.3, duration, 1.0):
         s = start + speed * t
@@ -171,7 +172,7 @@ def walk(cave, start, end, speed=0.5, ahead=6.0, behind=1.5, per_scan=1500, nois
         times.append(np.full(per_scan, t))
     path_t = np.arange(0.3, duration, 0.1)
     return (np.vstack(pts), np.concatenate(times), path_t,
-            cave.centre[at(start + speed * path_t)])
+            cave.centre[cave.index(start + speed * path_t)])
 
 
 def write_session(folder, points, times, path_t, path_xyz):

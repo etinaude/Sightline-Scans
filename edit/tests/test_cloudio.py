@@ -3,6 +3,7 @@ Run: scripts/test.sh -k cloudio"""
 
 import os
 
+import numpy as np
 import pytest
 
 import cloudio
@@ -55,8 +56,28 @@ def test_a_linked_folder_is_written_beside_the_real_one(tmp_path):
 
 
 def test_remove_parts_leaves_running_saves(tmp_path):
-    dead, alive = tmp_path / f'.a{cloudio.PART}999999999', tmp_path / f'.b{cloudio.PART}{os.getpid()}'
+    dead = tmp_path / f'.a{cloudio.PART}999999999'
+    alive = tmp_path / f'.b{cloudio.PART}{os.getpid()}'
     dead.mkdir()
     alive.mkdir()
     cloudio.remove_parts(tmp_path)
     assert sorted(os.listdir(tmp_path)) == [alive.name]
+
+
+def test_thin_keeps_one_point_per_cell():
+    xyz = np.array([[0.001, 0, 0], [0.009, 0.005, 0], [0.011, 0, 0], [5, 5, 5]])
+    assert cloudio.thin(xyz, 0.01).tolist() == [0, 2, 3]
+    assert cloudio.thin(xyz, 0).tolist() == [0, 1, 2, 3]
+
+
+def test_pcd_and_ply_round_trip(tmp_path):
+    rng = np.random.default_rng(0)
+    xyz = rng.uniform(-50, 50, (1000, 3))
+    intensity = rng.uniform(0, 200, 1000).astype(np.float32)
+    source = rng.integers(0, 3, 1000).astype(np.uint8)
+    for writer, name in ((cloudio.write_pcd, 'm.pcd'), (cloudio.write_ply, 'm.ply')):
+        path = str(tmp_path / name)
+        writer(path, xyz, intensity, source)
+        back = cloudio.read_cloud(path)
+        assert np.allclose(back.xyz, xyz, atol=1e-4)
+        assert np.allclose(back.intensity, intensity) and np.array_equal(back.source, source)

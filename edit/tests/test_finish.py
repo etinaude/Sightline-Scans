@@ -9,8 +9,9 @@ import pytest
 
 import cloudio
 import finish
-import viewdata
 import serving
+import viewdata
+import walls
 from synthetic import Cave, strays, write_pcd
 
 CAVE = Cave(7, length=24)
@@ -239,7 +240,7 @@ def test_level_rotation_is_the_smallest_turn_to_up():
     assert np.allclose(finish.level_rotation([0, 0, -1]) @ [0, 0, -1], [0, 0, 1])
 
 
-def test_save_levelled_with_markers(mapdir, capsys):
+def test_save_levelled_with_walls_and_markers(mapdir, capsys):
     """A save with up and markers: the points, walls and markers are turned so up is +z, and the
     report says how."""
     d = str(mapdir)
@@ -247,15 +248,22 @@ def test_save_levelled_with_markers(mapdir, capsys):
     up = [0.0, -np.sin(tilt), np.cos(tilt)]
     with open(f'{d}/markers.json', 'w') as f:
         json.dump([{'name': 'Sump', 'note': 'wet', 'p': up}], f)
+    corners = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], up])
+    walls.write_ply(f'{d}/tent.ply', corners, np.array([[0, 1, 3], [0, 3, 2]]))
     code, ev = run(['save', f'{d}/merged.pcd', f'{d}/lev', '--name', 'cave',
-                    '--up', ','.join(map(str, up)), '--markers', f'{d}/markers.json'], capsys)
+                    '--walls', f'{d}/tent.ply', '--up', ','.join(map(str, up)),
+                    '--markers', f'{d}/markers.json'], capsys)
     assert code == 0
-    assert ev[-1]['done']['files'] == ['cave.pcd', 'cave.ply', 'markers.json', 'markers.csv',
-                                       'report.json']
+    assert ev[-1]['done']['files'] == ['cave.pcd', 'cave.ply', 'cave_walls.ply', 'cave_walls.obj',
+                                       'markers.json', 'markers.csv', 'report.json']
     before = cloudio.read_cloud(f'{d}/merged.pcd').xyz
     after = cloudio.read_cloud(f'{d}/lev/cave.pcd').xyz
     rot = finish.level_rotation(up)
     assert np.allclose(after, before @ rot.T, atol=1e-3)
+    assert np.allclose(walls.read_ply(f'{d}/lev/cave_walls.ply')[0], corners @ rot.T)
+    with open(f'{d}/lev/cave_walls.obj') as f:
+        obj = [line.split()[1:4] for line in f if line.startswith('v ')]
+    assert np.allclose(np.array(obj, float), corners @ rot.T, atol=1e-4)
     report = json.load(open(f'{d}/lev/report.json'))
     assert np.allclose(report['levelled']['rotation'], rot)
     assert report['levelled']['from'] == 'points'
