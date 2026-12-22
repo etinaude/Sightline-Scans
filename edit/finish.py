@@ -506,6 +506,7 @@ def run_save(args, log):
             if args.report:
                 with open(args.report) as f:
                     report = json.load(f)
+            report['points'] = n
             report['levelled'] = None if rot is None else {
                 'from': args.up_from, 'up_in_map': args.up, 'rotation': rot.round(9).tolist()}
             report['markers'] = markers
@@ -578,7 +579,7 @@ def main(argv=None):
     args = _parser().parse_args(argv)
     run = {'find': run_find, 'drop': run_drop, 'area': run_area, 'cut': run_cut,
            'walls': run_walls, 'save': run_save}[args.step]
-    return progress.run(run, args, (FinishError, cloudio.CloudError, walls.WallsError),
+    return progress.run(run, args, (FinishError, cloudio.CloudError, walls.WallsError, OSError),
                         errors_to=sys.stderr)
 
 

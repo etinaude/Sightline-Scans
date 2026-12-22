@@ -151,6 +151,13 @@ def test_steps_strays_walls_save(mapdir, capsys):
     assert code == 1 and 'not found' in ev[-1]['error'] and not os.path.exists(f'{d}/final2')
 
 
+def test_a_disk_error_is_explained(mapdir, tmp_path, capsys):
+    """A folder that can't be written to (or a full disk) is told as such, not as a traceback."""
+    tmp_path.chmod(0o500)
+    code, ev = run(['save', f'{mapdir}/merged.pcd', f'{tmp_path}/scan', '--name', 'cave'], capsys)
+    assert code == 1 and 'Permission denied' in ev[-1]['error']
+
+
 def test_what_cant_be_done_is_explained(tmp_path, capsys):
     d = str(tmp_path)
     write_pcd(f'{d}/few.pcd', CAVE.sample(1, 1.02))   # 30 points
