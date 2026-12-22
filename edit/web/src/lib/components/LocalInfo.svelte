@@ -17,12 +17,10 @@
 		hasLocalInfo,
 		MAX_FILES,
 		roughly,
-		offeredTags,
-		TAG_GROUPS,
-		toggleTag,
 		type ShareT
 	} from '#lib/info.ts';
 	import { drafts, makePhoto } from '#lib/info.svelte.ts';
+	import { offeredTags, TAG_GROUPS, toggleTag } from '#lib/tags.ts';
 	import type { InfoAnswerT, ScanDetailT } from '#lib/types/types.ts';
 
 	let {

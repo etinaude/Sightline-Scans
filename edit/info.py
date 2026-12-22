@@ -31,7 +31,7 @@ the place, not the scan's points, so they're changed in place rather than saved 
 Each is written to a temporary file and renamed, and the folder's modified time is put back,
 because it dates sessions and a fresh final folder without report.json reads as still saving.
 Keys this version doesn't know are kept. Tag ids are checked for shape only: the list is the web
-app's (web/src/lib/info.ts).
+app's (web/src/lib/tags.ts).
 """
 
 import contextlib

@@ -3,9 +3,9 @@
 // waiting for the server.
 import { apiJson, building, message } from '#lib/api.ts';
 import { localTime, savedText } from '#lib/files.ts';
-import { tagWords } from '#lib/info.ts';
 import { EDITOR } from '#lib/mode.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
+import { tagWords } from '#lib/tags.ts';
 import type { CloudScanT, ScanKindT, ScanT } from '#lib/types/types.ts';
 
 // The kinds the filter offers; a scan still saving is shown with the final scans.

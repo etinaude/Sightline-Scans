@@ -1,6 +1,6 @@
 // What the two lists of scans (this computer's and the online library's) share: searching,
 // filtering by tag and sorting, and how that's written in the page's address.
-import { isType, TAG_BY_ID } from '#lib/info.ts';
+import { isType, TAG_BY_ID } from '#lib/tags.ts';
 
 export type SortT = 'newest' | 'oldest' | 'name' | 'points';
 

@@ -13,7 +13,6 @@ import {
 	emptyInfo,
 	INFO_PHOTOS,
 	sameCloud,
-	sortTags,
 	toCloud,
 	type EntranceT,
 	type FormFileT,
@@ -21,6 +20,7 @@ import {
 } from '#lib/info.ts';
 import { fileKey, findSame, sameInfo } from '#lib/publish.ts';
 import { refreshShare } from '#lib/share.ts';
+import { sortTags } from '#lib/tags.ts';
 import type { CloudFileT, CloudScanT, InfoAnswerT, InfoStateT, ScanT } from '#lib/types/types.ts';
 import { uploadAttachment, uploadFolder, uploadPhoto } from '#lib/upload.ts';
 

@@ -5,8 +5,8 @@
 	import { browse } from '#lib/browse.svelte.ts';
 	import Tag from '#lib/components/Tag.svelte';
 	import { plural } from '#lib/files.ts';
-	import { knownTags, TAG_GROUPS } from '#lib/info.ts';
 	import { phone } from '#lib/phone.svelte.ts';
+	import { knownTags, TAG_GROUPS } from '#lib/tags.ts';
 
 	let {
 		present,

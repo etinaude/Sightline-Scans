@@ -2,7 +2,7 @@
 	// The Scans page's buttons for what was scanned: All, then each type the scans have, with how
 	// many there are. Several can be on at once, showing the scans of any of them.
 	import { browse } from '#lib/browse.svelte.ts';
-	import type { TagT } from '#lib/info.ts';
+	import type { TagT } from '#lib/tags.ts';
 
 	let { types, counts }: { types: TagT[]; counts: Map<string, number> } = $props();
 

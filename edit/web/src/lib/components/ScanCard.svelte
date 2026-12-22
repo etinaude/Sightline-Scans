@@ -2,7 +2,7 @@
 	// One scan in the Scans page's lists. Its children (the owner's actions) go below it.
 	import type { Snippet } from 'svelte';
 	import Tag from '#lib/components/Tag.svelte';
-	import { isType, knownTags, TAG_BY_ID } from '#lib/info.ts';
+	import { isType, knownTags, TAG_BY_ID } from '#lib/tags.ts';
 
 	let {
 		href,

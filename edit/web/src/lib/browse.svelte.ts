@@ -1,8 +1,8 @@
 // What the Scans page is showing: the search, the tags chosen, the order, and how far down it was
 // scrolled. Kept here rather than in the page, so coming back from a scan finds the list as it was
 // left; the page keeps its address saying the same, so it can be shared.
-import { isType } from '#lib/info.ts';
 import { fromQuery, toQuery, type QueryT, type SortT } from '#lib/scanlist.ts';
+import { isType } from '#lib/tags.ts';
 
 class Browse {
 	search = $state('');

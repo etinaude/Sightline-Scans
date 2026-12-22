@@ -19,11 +19,11 @@
 	import TypeBar from '#lib/components/TypeBar.svelte';
 	import { fmtSize, plural, pointsText, savedDate } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
-	import { SCAN_TYPES } from '#lib/info.ts';
 	import { KINDS, KIND_LABEL, library, localText, when } from '#lib/library.svelte.ts';
 	import { EDITOR, EMULATORS } from '#lib/mode.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { tagCounts } from '#lib/scanlist.ts';
+	import { SCAN_TYPES } from '#lib/tags.ts';
 	import type { CloudScanT, ScanT } from '#lib/types/types.ts';
 
 	let main: HTMLElement;

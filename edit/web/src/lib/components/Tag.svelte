@@ -2,7 +2,7 @@
 	// One of the Info tab's tags, coloured by its group. A toggle when `onclick` is given; `small` is
 	// for the Scans page's cards, `count` the scans choosing it would show, and `remove` a chosen one
 	// with a × that takes it away.
-	import { TAG_BY_ID } from '#lib/info.ts';
+	import { TAG_BY_ID } from '#lib/tags.ts';
 
 	let {
 		id,

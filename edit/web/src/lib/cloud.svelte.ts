@@ -5,11 +5,11 @@ import { untrack } from 'svelte';
 import { account } from '#lib/account.svelte.ts';
 import { cardPicture } from '#lib/files.ts';
 import { configured, fbCode, fbMessage, fileStore, firebase } from '#lib/firebase.ts';
-import { tagWords } from '#lib/info.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
 import { refreshShare } from '#lib/share.ts';
 import { assignSlugs, chooseSlug, type SluggableT } from '#lib/slug.ts';
 import { counted, gunzip } from '#lib/streams.ts';
+import { tagWords } from '#lib/tags.ts';
 import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
 
 // The fields the owner edits on a published scan as they are. A new name goes through
