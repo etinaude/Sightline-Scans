@@ -158,6 +158,15 @@ class Scan:
         return out
 
     def summary(self, cache):
+        """What the Scans page shows of it."""
+        try:
+            return self._summary(cache)
+        except (AttributeError, TypeError):  # edited by hand, or another program's report.json
+            self.report = None
+            self.problem = "report.json can't be used: showing the cloud only"
+            return self._summary(cache)
+
+    def _summary(self, cache):
         r = self.report or {}
         merge = r.get('merge') if self.kind == 'final' else r
         fits = [f['fit'] for f in (merge or {}).get('files') or []
@@ -247,9 +256,9 @@ def classify(root, folder):
 
     # A final scan (finish.py save): report.json with its name, and <name>.pcd.
     if report and 'saved' in report:
-        listed = [f for f in report.get('files') or [] if isinstance(f, str)]
-        cloud = next((f for f in listed if f.endswith('.pcd') and f in has), None) or next(
-            iter(_clouds(names)), None)
+        listed = report.get('files') if isinstance(report.get('files'), list) else []
+        cloud = next((f for f in listed if isinstance(f, str) and f.endswith('.pcd') and f in has),
+                     None) or next(iter(_clouds(names)), None)
         scan = made('final', cloud)
         if not cloud:
             scan.problem = 'Its point cloud is missing'

@@ -129,6 +129,28 @@ def test_lists_each_kind_from_its_contents(scans):
     assert all(not s['ready'] for s in found.values())
 
 
+def test_a_report_of_another_shape_spoils_only_its_own_scan(tmp_path):
+    """report.json may be edited by hand, or be another program's: its scan is still listed, from
+    its cloud, and so are the others."""
+    fits = [{'fit': {'overlap': 'most'}}, {'fit': {'overlap': 0.4}}]
+    for name, report in {'good': {'saved': '2026-12-08', 'name': 'Good', 'trims': [{}]},
+                         'trims': {'saved': '2026-12-08', 'trims': 3},
+                         'files': {'saved': '2026-12-08', 'files': 7},
+                         'merge': {'saved': '2026-12-08', 'merge': 'yes'},
+                         'fits': {'files': fits}}.items():
+        folder = tmp_path / 'root' / name
+        folder.mkdir(parents=True)
+        cloudio.write_pcd(str(folder / 'map.pcd'), *blob(50))
+        (folder / 'report.json').write_text(json.dumps(report))
+    with running(tmp_path / 'root', tmp_path / 'cache' / 'views') as app:
+        found = listing(app)
+        assert set(found) == {'good', 'trims', 'files', 'merge', 'fits'}
+        assert found['good']['problem'] is None and found['good']['trims'] == 1
+        for name in ('trims', 'merge', 'fits'):
+            assert 'report.json' in found[name]['problem'] and found[name]['points'] == 50
+            assert api(app, f'library/{found[name]["id"]}')[0] == 200
+
+
 def test_ids_are_resolved_only_from_the_listing(site):
     listing(site)
     for rel in ('../elsewhere', 'link_out', 'empty', '/etc', 'big_room/../..'):
