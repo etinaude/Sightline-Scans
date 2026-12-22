@@ -17,8 +17,9 @@ set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../scripts/log.sh"
 source "$here/../scripts/bun.sh"
+source "$here/../scripts/machine.sh"
 tool="$here"
-venv="${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"
+venv=$(editor_venv)
 
 # Use the system Python, not PlatformIO's or conda's (see scripts/ros.sh).
 unset VIRTUAL_ENV CONDA_PREFIX PYTHONPATH PYTHONHOME

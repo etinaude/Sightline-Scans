@@ -35,7 +35,7 @@ done
 [ ${#sessions[@]} -gt 0 ] || die "Which session? (see $0 --help)"
 [[ $skip =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--skip needs seconds, not '$skip'."
 
-venv_python="${MAP_MERGE_VENV:-$LIVOX_HOME/venv}/bin/python"  # edit.sh's, with Open3D
+venv_python="$(editor_venv)/bin/python"
 [ -x "$venv_python" ] || die "Closing loops needs the editor's Python: run ./install.sh (or edit/edit.sh --setup)."
 ros2 pkg prefix glim_ros >/dev/null 2>&1 || die "GLIM isn't installed: run ./install.sh."
 # GTSAM's package puts it in /usr/local/lib without refreshing the linker's cache, so point the

@@ -3,8 +3,9 @@
 #   scripts/test.sh [PYTEST_ARGS...]   -m "not slow" skips the merges and wall meshes, as CI does
 set -eo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+source "$here/machine.sh"
 
-venv="${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"
+venv=$(editor_venv)
 # ROS's PYTHONPATH would load its pytest plugins, which need packages the venv lacks.
 unset VIRTUAL_ENV CONDA_PREFIX PYTHONPATH PYTHONHOME
 if ! "$venv/bin/python" -c 'import open3d, pytest' 2>/dev/null; then

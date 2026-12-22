@@ -1,9 +1,12 @@
-# Sourced by install.sh, run.sh, scripts/ros.sh and feedback/setup.sh: what this computer is,
-# and the settings install.sh saves for it in ~/.config/cave-mapping/config. That file is
-# KEY=value lines, read by bash and by systemd (the cave-rig service), so it has no quotes and
-# its comments are on lines of their own. A setting in the environment wins over the file.
+# Sourced by most scripts: what this computer is, and the settings install.sh saves for it in
+# ~/.config/cave-mapping/config. That file is KEY=value lines, read by bash and by systemd (the
+# cave-rig service), so it has no quotes and its comments are on lines of their own. A setting in
+# the environment wins over the file.
 
 CAVE_CONFIG="${CAVE_MAPPING_CONFIG:-$HOME/.config/cave-mapping/config}"
+
+# The editor's Python venv, with Open3D (edit.sh makes it), which Process and the tests use too.
+editor_venv() { echo "${MAP_MERGE_VENV:-${LIVOX_HOME:-$HOME/livox}/venv}"; }
 
 # Load the saved settings, leaving any already in the environment alone.
 cave_config_load() {
