@@ -66,6 +66,7 @@ const FIELDS = [
 	'createdAt',
 	'info.description',
 	'files.share.url',
+	'files.cover.url',
 	'files.thumb.url'
 ];
 
@@ -76,7 +77,7 @@ function scanOf(doc: { name: string; fields?: Record<string, ValueT> }): ScanT {
 		});
 	const str = (path: string) => get(path)?.stringValue ?? null;
 	const share = str('files.share.url');
-	const thumb = str('files.thumb.url');
+	const other = str('files.cover.url') ?? str('files.thumb.url');
 	return {
 		id: doc.name.split('/').pop()!,
 		name: str('name') ?? '',
@@ -85,7 +86,7 @@ function scanOf(doc: { name: string; fields?: Record<string, ValueT> }): ScanT {
 		createdAt: Date.parse(get('createdAt')?.timestampValue ?? '') || 0,
 		cave: str('cave'),
 		description: str('info.description') ?? '',
-		image: share ? { url: share, sized: true } : thumb ? { url: thumb, sized: false } : null
+		image: share ? { url: share, sized: true } : other ? { url: other, sized: false } : null
 	};
 }
 

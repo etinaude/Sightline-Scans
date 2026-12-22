@@ -9,5 +9,8 @@
 		"skipLibCheck": true,
 		"lib": ["es2022", "webworker"]
 	},
-	"include": ["."]
+	"include": ["."],
+	// Checked against the Workers' types alone; the tests run on Bun, whose types would hide a
+	// Bun- or Node-only call here.
+	"exclude": ["**/*.test.ts"]
 }
