@@ -1,4 +1,4 @@
-// Dropped files and folders, and small formatting helpers.
+// Files chosen or dropped, and the names files are saved under.
 
 export const EXTENSIONS = ['.pcd', '.ply', '.xyz', '.xyzn', '.xyzrgb', '.pts']; // cloudio.py's
 // "PCD, PLY, … or PTS", for messages.
@@ -101,52 +101,6 @@ async function walk(entry: FileSystemEntry, found: FoundT[], inFolder: boolean) 
 	}
 }
 
-export function fmtSize(n: number) {
-	if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
-	if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
-	return `${Math.max(1, Math.round(n / 1e3))} kB`;
-}
-
-// "11 s", "33 min".
-export const fmtDuration = (s: number) =>
-	s < 120 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
-
-// "13,131", "1.8 M".
-export const countText = (n: number) =>
-	n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n.toLocaleString();
-
-// "1.2 M points", "48,000 points".
-export const pointsText = (n: number) => `${countText(n)} points`;
-
-// "3 photos", or `one` for one ("a photo").
-export const plural = (n: number, word: string, one = `1 ${word}`) =>
-	n === 1 ? one : `${n} ${word}s`;
-
-const two = (n: number) => String(n).padStart(2, '0');
-
-// "2026-12-05 14:03", in this computer's time zone.
-export const localTime = (d: Date) =>
-	`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ` +
-	`${two(d.getHours())}:${two(d.getMinutes())}`;
-
-// An ISO-style time ("2026-12-05T14:03:12…") to the minute: "2026-12-05 14:03".
-export const savedText = (iso: string) => iso.replace('T', ' ').slice(0, 16);
-
-// When a published scan was saved (its savedAt is local time, as written), else when it was
-// published.
-export function savedDate(s: { savedAt: string | null; createdAt: Date | null }): Date | null {
-	const saved = s.savedAt ? new Date(s.savedAt.replace(' ', 'T')) : null;
-	return saved && !isNaN(saved.getTime()) ? saved : s.createdAt;
-}
-
-export function defaultName() {
-	const d = new Date();
-	return (
-		`final_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_` +
-		`${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`
-	);
-}
-
 // The name a download is saved under: the scan's name, with the file's extension(s), if any.
 export function disposition(name: string, file: string) {
 	const dot = file.indexOf('.');
@@ -162,47 +116,4 @@ export function saveAs(full: string) {
 		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
 	);
 	return `attachment; filename="${ascii}"; filename*=UTF-8''${exact}`;
-}
-
-const PHOTO_SIZE = 1600; // pixels, the longer side of a photo at most
-
-// A photo (of the entrance, the cover, or for a marker) at most `size` pixels across, as WebP
-// (JPEG in a browser that can't make WebP). Drawing it again also leaves out its EXIF, such as
-// where a phone took it.
-export async function smallPhoto(file: File, size = PHOTO_SIZE): Promise<Blob> {
-	let img: ImageBitmap;
-	try {
-		img = await createImageBitmap(file, { imageOrientation: 'from-image' });
-	} catch {
-		throw new Error(`${file.name} isn't a picture this browser can read.`);
-	}
-	const k = Math.min(1, size / Math.max(img.width, img.height));
-	const canvas = document.createElement('canvas');
-	canvas.width = Math.max(1, Math.round(img.width * k));
-	canvas.height = Math.max(1, Math.round(img.height * k));
-	const ctx = canvas.getContext('2d')!;
-	ctx.imageSmoothingQuality = 'high';
-	ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-	img.close();
-	const encode = (type: string, quality: number) =>
-		new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-	let blob = await encode('image/webp', 0.82);
-	if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.85);
-	if (!blob) throw new Error('Couldn’t make the photo smaller.');
-	return blob;
-}
-
-// A scan's picture for the lists, as WebP (several times smaller than PNG, so a page of scans
-// loads quickly), or PNG in a browser that can't make WebP. With its file name.
-export function toThumb(canvas: HTMLCanvasElement): Promise<{ blob: Blob; name: string }> {
-	return new Promise((resolve, reject) =>
-		canvas.toBlob(
-			(b) => {
-				if (!b) return reject(new Error('Couldn’t make the picture.'));
-				resolve({ blob: b, name: b.type === 'image/webp' ? 'thumb.webp' : 'thumb.png' });
-			},
-			'image/webp',
-			0.82
-		)
-	);
 }

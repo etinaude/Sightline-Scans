@@ -3,7 +3,8 @@
 // A scan from the library is finished the same way (edit): its job starts from the scan as it is.
 import { replaceState } from '$app/navigation';
 import { api, apiBuffer, apiJson, message, putFile, sleep } from '#lib/api.ts';
-import { CLOUD_TYPES, defaultName, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
+import { CLOUD_TYPES, extOf, isCloud, newId, type FoundT } from '#lib/files.ts';
+import { defaultName } from '#lib/format.ts';
 import { readHash, writeHash } from '#lib/hash.ts';
 import { tools } from '#lib/tools.svelte.ts';
 import type {

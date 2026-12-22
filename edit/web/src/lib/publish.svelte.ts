@@ -5,8 +5,9 @@
 // each compressed by the server first, one at a time so its cache never holds them all.
 import { api, apiJson, message, pollBuild } from '#lib/api.ts';
 import { cloud, removeUnused } from '#lib/cloud.svelte.ts';
-import { disposition, toThumb } from '#lib/files.ts';
+import { disposition } from '#lib/files.ts';
 import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
+import { toThumb } from '#lib/images.ts';
 import { INFO_PHOTOS } from '#lib/info.ts';
 import {
 	fileKey,

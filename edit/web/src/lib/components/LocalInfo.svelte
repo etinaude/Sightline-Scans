@@ -9,7 +9,8 @@
 	import PhotoDrop from '#lib/components/PhotoDrop.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import Tag from '#lib/components/Tag.svelte';
-	import { fmtSize, takeFiles } from '#lib/files.ts';
+	import { takeFiles } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import {
 		FILE_MAX,
 		fileName,

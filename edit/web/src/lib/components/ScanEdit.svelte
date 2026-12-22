@@ -8,8 +8,10 @@
 	import Alert from '#lib/components/Alert.svelte';
 	import Progress from '#lib/components/Progress.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { disposition, extOf, fmtSize, takeFiles, toThumb } from '#lib/files.ts';
+	import { disposition, extOf, takeFiles } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { fbMessage, fileStore, firebase } from '#lib/firebase.ts';
+	import { toThumb } from '#lib/images.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
 	import { refreshShare } from '#lib/share.ts';

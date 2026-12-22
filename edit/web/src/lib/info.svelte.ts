@@ -5,8 +5,8 @@
 // again.
 import { apiJson, message } from '#lib/api.ts';
 import { cloud } from '#lib/cloud.svelte.ts';
-import { smallPhoto } from '#lib/files.ts';
 import { firebase } from '#lib/firebase.ts';
+import { smallPhoto } from '#lib/images.ts';
 import {
 	aboutText,
 	afterSave,
@@ -224,7 +224,7 @@ class Drafts {
 
 export const drafts = new Drafts();
 
-// A photo chosen for the entrance, made small (files.ts smallPhoto).
+// A photo chosen for the entrance, made small (images.ts smallPhoto).
 export async function makePhoto(file: File): Promise<PhotoT> {
 	const blob = await smallPhoto(file);
 	const name = blob.type === 'image/webp' ? 'entrance.webp' : 'entrance.jpg';

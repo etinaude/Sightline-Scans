@@ -6,7 +6,8 @@
 // zip gets to it, and stored as it is (LAZ, WebP and JPEG are compressed already). Chrome and Edge
 // write it straight into the file picked; other browsers build it in memory, then download that.
 import { makeZip, predictLength } from 'client-zip';
-import { cleanName, extOf, fmtDuration, localTime, savedText, unreserved } from '#lib/files.ts';
+import { cleanName, extOf, unreserved } from '#lib/files.ts';
+import { fmtDuration, localTime, savedText } from '#lib/format.ts';
 import type { CloudInfoT } from '#lib/info.ts';
 import { counted, gunzip } from '#lib/streams.ts';
 import type { CloudFileT, CloudScanT, MeshHeaderT } from '#lib/types/types.ts';

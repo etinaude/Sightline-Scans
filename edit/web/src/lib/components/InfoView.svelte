@@ -3,7 +3,7 @@
 	// here.
 	import EntranceMap from '#lib/components/EntranceMap.svelte';
 	import Tag from '#lib/components/Tag.svelte';
-	import { fmtSize } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { aboutText, fmtCoords, osmLink, type CloudInfoT } from '#lib/info.ts';
 	import { knownTags } from '#lib/tags.ts';
 

@@ -18,8 +18,8 @@
 	import SortMenu from '#lib/components/SortMenu.svelte';
 	import Tag from '#lib/components/Tag.svelte';
 	import TypeBar from '#lib/components/TypeBar.svelte';
-	import { fmtSize, plural, pointsText, savedDate } from '#lib/files.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
+	import { fmtSize, plural, pointsText, savedDate } from '#lib/format.ts';
 	import { KINDS, KIND_LABEL, library, localText, when } from '#lib/library.svelte.ts';
 	import { EDITOR, EMULATORS } from '#lib/mode.ts';
 	import { phone } from '#lib/phone.svelte.ts';

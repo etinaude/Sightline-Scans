@@ -16,8 +16,8 @@
 	import ScanEdit from '#lib/components/ScanEdit.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import { fmtSize, savedText } from '#lib/files.ts';
 	import { configured, fbCode, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
+	import { fmtSize, savedText } from '#lib/format.ts';
 	import { phone } from '#lib/phone.svelte.ts';
 	import { fetchFile } from '#lib/streams.ts';
 	import { openedTab, tabFromUrl, VISITOR_TABS, type TabIdT, type TabT } from '#lib/tabs.ts';

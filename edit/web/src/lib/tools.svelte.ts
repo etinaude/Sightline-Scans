@@ -2,7 +2,7 @@
 // Esc leaving. Coordinates are the map's. Measurements are kept per map for this tab; markers are
 // the scan's, kept where its MarkerStoreT says and changed only on the Publish page.
 import { message } from '#lib/api.ts';
-import { smallPhoto } from '#lib/files.ts';
+import { smallPhoto } from '#lib/images.ts';
 import { load, save } from '#lib/storage.ts';
 import type { SavedMarkerT } from '#lib/types/types.ts';
 import { view } from '#lib/view.svelte.ts';

@@ -1,6 +1,6 @@
 // What publishing a local scan uploads, from what's here and what's online already: one list for
 // the Publish page's estimate and the progress of the publish itself, so the two agree.
-import { fmtSize } from '#lib/files.ts';
+import { fmtSize } from '#lib/format.ts';
 import { INFO_PHOTOS, toCloud } from '#lib/info.ts';
 import type {
 	CloudFileT,

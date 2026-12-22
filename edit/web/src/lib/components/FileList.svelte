@@ -2,7 +2,8 @@
 	// The files to merge: drop them, and drag to reorder, or press a number to move its file up (the
 	// first sets the merged map's frame).
 	import { tick } from 'svelte';
-	import { CLOUD_TYPES, EXTENSIONS, fmtSize, takeFiles, withPaths } from '#lib/files.ts';
+	import { CLOUD_TYPES, EXTENSIONS, takeFiles, withPaths } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	const TYPE = 'text/x-scan-id';

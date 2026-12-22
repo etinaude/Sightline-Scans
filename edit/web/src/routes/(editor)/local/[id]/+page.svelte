@@ -27,8 +27,8 @@
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Tools from '#lib/components/Tools.svelte';
 	import ViewControls from '#lib/components/ViewControls.svelte';
-	import { fmtSize } from '#lib/files.ts';
 	import { configured } from '#lib/firebase.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { session, showPoints, showWalls } from '#lib/session.svelte.ts';
 	import {
 		NO_PUBLISHING,

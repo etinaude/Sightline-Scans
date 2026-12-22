@@ -7,7 +7,7 @@
 	import { cloud } from '#lib/cloud.svelte.ts';
 	import Progress from '#lib/components/Progress.svelte';
 	import { contents, saveZip, zipPlan, zipSize } from '#lib/download.ts';
-	import { fmtSize } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
 	import type { CloudScanT } from '#lib/types/types.ts';
 

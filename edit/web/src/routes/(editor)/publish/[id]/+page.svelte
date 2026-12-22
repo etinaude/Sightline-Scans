@@ -17,8 +17,9 @@
 	import ScanHeading from '#lib/components/ScanHeading.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import SpacingControl from '#lib/components/SpacingControl.svelte';
-	import { fmtSize, smallPhoto } from '#lib/files.ts';
+	import { fmtSize } from '#lib/format.ts';
 	import { configured, fbMessage, NOT_SET_UP } from '#lib/firebase.ts';
+	import { smallPhoto } from '#lib/images.ts';
 	import { drafts } from '#lib/info.svelte.ts';
 	import { savedId } from '#lib/library.svelte.ts';
 	import { publisher, type FormT } from '#lib/publish.svelte.ts';

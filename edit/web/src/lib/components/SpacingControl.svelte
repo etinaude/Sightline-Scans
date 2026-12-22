@@ -5,7 +5,7 @@
 	import { buildText } from '#lib/api.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Progress from '#lib/components/Progress.svelte';
-	import { countText, pointsText } from '#lib/files.ts';
+	import { countText, pointsText } from '#lib/format.ts';
 	import { publisher } from '#lib/publish.svelte.ts';
 	import {
 		cmText,

@@ -2,7 +2,7 @@
 // page shows. Kept here rather than in the page, so coming back from a scan finds the list without
 // waiting for the server.
 import { apiJson, building, message } from '#lib/api.ts';
-import { localTime, savedText } from '#lib/files.ts';
+import { localTime, savedText } from '#lib/format.ts';
 import { EDITOR } from '#lib/mode.ts';
 import { matcher, sorter, type LookT, type ScanTextT, type SortT } from '#lib/scanlist.ts';
 import { tagWords } from '#lib/tags.ts';

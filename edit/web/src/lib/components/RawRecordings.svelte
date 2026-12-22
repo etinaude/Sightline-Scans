@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The Publish page's choice of whether to publish the raw recordings with the scan, and which.
-	import { fmtDuration, fmtSize } from '#lib/files.ts';
+	import { fmtDuration, fmtSize } from '#lib/format.ts';
 	import { recordingSize } from '#lib/publish.ts';
 	import type { CloudRecordingT, RecordingsT } from '#lib/types/types.ts';
 
