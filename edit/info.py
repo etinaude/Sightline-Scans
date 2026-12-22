@@ -531,7 +531,6 @@ def marker_photo(where, name):
 def write_markers(where, markers, levelled):
     """markers.json and markers.csv, each written all at once. The CSV has a photos column (each
     photo's file, joined by ;) only when there are photos."""
-    where = where if isinstance(where, Place) else Place(where)
     _put_json(where.path(MARKERS), {'levelled': levelled, 'markers': markers})
     photos = any(m.get('photos') for m in markers)
     text = io.StringIO()

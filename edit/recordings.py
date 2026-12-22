@@ -107,7 +107,7 @@ def made_from(root, folder, report=None):
                or ids_beside(folder))
         if ids:
             return ids
-        prior = (report or {}).get('edited_from') if isinstance(report, dict) else None
+        prior = report.get('edited_from') if isinstance(report, dict) else None
         if not isinstance(prior, str) or not prior:
             return []
         folder = os.path.join(root, prior)

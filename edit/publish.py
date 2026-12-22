@@ -216,6 +216,12 @@ def walls_mesh(path, log=progress.quiet):
     return np.asarray(mesh.vertices), np.asarray(mesh.triangles)
 
 
+def _entry(folder, name):
+    """A file in folder, as the manifest lists it."""
+    return {'name': name, 'size': os.path.getsize(os.path.join(folder, name)),
+            'contentType': TYPES[os.path.splitext(name)[1]]}
+
+
 def run_prepare(args, log):
     """Both copies of one saved scan, into args.out."""
     out = args.out
@@ -268,9 +274,7 @@ def run_prepare(args, log):
     viewdata.write_png(os.path.join(out, 'thumb.png'), viewdata.thumbnail(xyz))
 
     def entry(name, **extra):
-        path = os.path.join(out, name)
-        return {'name': name, 'size': os.path.getsize(path),
-                'contentType': TYPES[os.path.splitext(name)[1]], 'md5': md5_base64(path), **extra}
+        return {**_entry(out, name), 'md5': md5_base64(os.path.join(out, name)), **extra}
     manifest = {
         'format': FORMAT, 'spacing': spacing, 'points': n, 'smallPoints': int(len(keep)),
         'smallMax': SMALL_MAX, 'options': options, 'view': view, 'mesh': mesh,
@@ -309,9 +313,7 @@ def run_recording(args, log):
                 z.write(block)
                 done += len(block)
                 log(f'Compressing {n}: {done / total:.0%}', done / total * 0.99)
-    files = [{'name': name, 'size': os.path.getsize(os.path.join(out, name)),
-              'contentType': TYPES[os.path.splitext(name)[1]]}
-             for name in ['metadata.yaml', *(n + '.zst' for n in names)]]
+    files = [_entry(out, name) for name in ['metadata.yaml', *(n + '.zst' for n in names)]]
     with open(os.path.join(out, 'manifest.json'), 'w') as f:
         json.dump({'format': FORMAT, 'files': files}, f)
     return {'bytes': sum(f['size'] for f in files)}
