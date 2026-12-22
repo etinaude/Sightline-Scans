@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import server
-from serving import raw, request, running
+from serving import raw, request, running, wait
 
 PAGE = '<html><meta name="token" content="__TOKEN__" /><body>app</body></html>'
 
@@ -169,6 +169,22 @@ def test_merges_started_together_get_folders_of_their_own(tmp_path):
     app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
     try:
         assert app.next_out_dir() != app.next_out_dir()
+    finally:
+        app.close()
+
+
+def test_a_result_that_cant_be_used_fails_the_step(tmp_path):
+    """Not left showing as running for ever."""
+    app = server.App(str(tmp_path / 'out'), str(tmp_path / 'cache' / 'views'))
+    job = app.new_job()
+
+    def unusable(done):
+        raise server.HttpError(409, 'This scan has no point cloud to show')
+    try:
+        with job.lock:
+            app._launch(job, 'save', [sys.executable, '-c', 'print(\'{"done": {}}\')'], unusable)
+        state = wait(job.status, ('running',), 10, what='save')
+        assert state['state'] == 'failed' and 'no point cloud' in state['error']
     finally:
         app.close()
 

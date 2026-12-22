@@ -290,7 +290,7 @@ class App:
             if code == 0 and done is not None:
                 try:
                     on_done(done)
-                except (OSError, ValueError, KeyError, TypeError) as e:
+                except Exception as e:  # noqa: BLE001 - else the job would show running for ever
                     job.state, job.error = 'failed', f"Couldn't use the result: {e}"
                     return
                 job.state, job.progress = 'done', 1.0
@@ -461,7 +461,7 @@ class App:
                 # Its thumbnail and view files, so it opens at once from the Scans page.
                 scan = next((s for s in self.library.refresh() if s.path == done.get('dir')),
                             None)
-                if scan:
+                if scan and scan.key:
                     self.prepare(scan, background=True)
             self._launch(job, 'save', cmd, saved)
 
