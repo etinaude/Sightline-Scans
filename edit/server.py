@@ -65,11 +65,11 @@ WEB = os.path.join(HERE, 'web', 'build-editor')  # the editor's build (web/, by 
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
         '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
-        **publish.TYPES}
+        **scaninfo.PHOTO_TYPES, **publish.TYPES}
 NOT_BUILT = ("The interface isn't built. Start it with ./run.sh edit, which builds it (with "
              "Bun) the first time.")
-DOWNLOADS = {'merged.pcd': 'application/octet-stream', 'merged.ply': 'application/octet-stream',
-             'report.json': 'application/json'}
+BINARY = 'application/octet-stream'
+DOWNLOADS = {'merged.pcd': BINARY, 'merged.ply': BINARY, 'report.json': 'application/json'}
 ID = re.compile(r'^[A-Za-z0-9_-]{1,40}\Z')
 PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is about 20 MB
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
@@ -77,13 +77,11 @@ VERBS = {'merge': 'merge', 'find': 'look for those', 'drop': 'delete those', 'ar
          'cut': 'delete that', 'walls': 'make the walls', 'save': 'save',
          'prepare': 'prepare the view', 'publish': 'prepare the copies to publish',
          'recording': 'compress the recording'}
-# small.ply: the small copy before publish.FORMAT 2 (small.laz), left in older caches.
-PUBLISH_FILES = ('raw.laz', 'small.laz', 'small.ply', 'view.json', 'view.bin.gz', 'mesh.json',
-                 'mesh.bin.gz', 'thumb.png', 'manifest.json')
+PUBLISH_FILES = ('raw.laz', 'small.laz', 'view.json', 'view.bin.gz', 'mesh.json', 'mesh.bin.gz',
+                 'thumb.png', 'manifest.json')
 PUBLISH_LIMIT = 10 << 30  # bytes of publish copies kept, least recently used go first
 GRACE = 5.0  # seconds a cancelled step has to clean up before it's killed
-# A photo's name never changes what it shows (a new photo gets a new name), so it's kept.
-PHOTO_CACHE = 'private, max-age=31536000, immutable'
+FOREVER = 'private, max-age=31536000, immutable'  # for a file whose address changes when it does
 
 
 class Job:
@@ -886,10 +884,6 @@ def _reveal(folder):
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def _type(path):
-    return MIME.get(os.path.splitext(path)[1], 'application/octet-stream')
-
-
 def _level(value):
     """The levelling the page sends ({up: [x, y, z], from}), checked; None for none."""
     if value is None:
@@ -1004,7 +998,7 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _handle
 
-    def _head(self, code, ctype, length, cache, headers):
+    def _head(self, code, ctype, length, cache, headers=()):
         self.answered = True
         self.send_response(code)
         self.send_header('Content-Type', ctype)
@@ -1015,18 +1009,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
 
-    def _send(self, code, body=b'', ctype='application/json', headers=()):
+    def _send(self, code, body, ctype='application/json'):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         elif isinstance(body, str):
             body = body.encode()
-        self._head(code, ctype, len(body), 'no-store', headers)
+        self._head(code, ctype, len(body), 'no-store')
         if self.command != 'HEAD':
             self.wfile.write(body)
 
-    def _send_file(self, path, ctype, headers=(), cache='no-store'):
+    def _send_file(self, path, ctype=None, save_as=None, cache='no-store'):
+        """A file, of the type its name says unless given; save_as: to download, by this name."""
         with open(path, 'rb') as f:
-            self._head(200, ctype, os.fstat(f.fileno()).st_size, cache, headers)
+            self._head(200, ctype or MIME.get(os.path.splitext(path)[1], BINARY),
+                       os.fstat(f.fileno()).st_size, cache,
+                       [('Content-Disposition', _attachment(save_as))] if save_as else ())
             if self.command != 'HEAD':
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
 
@@ -1039,8 +1036,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith(root + os.sep) and os.path.isfile(path):
                 # Names under _app/immutable change whenever their contents do.
                 immutable = parts[:2] == ['_app', 'immutable']
-                return self._send_file(path, _type(path), cache='max-age=31536000, immutable'
-                                       if immutable else 'no-store')
+                return self._send_file(path, cache=FOREVER if immutable else 'no-store')
             if '.' in parts[-1]:
                 raise HttpError(404, 'Not found')
         try:
@@ -1152,30 +1148,26 @@ class Handler(BaseHTTPRequestHandler):
                 view = job.view
             if view is None:
                 raise HttpError(404, 'Nothing to show yet')
-            path = os.path.join(view, rest[0])
-            return self._send_file(path, _type(path))
+            return self._send_file(os.path.join(view, rest[0]))
         if rest == ['found.bin'] and get:
             with job.lock:
                 found = job.found
             if found is None:
                 raise HttpError(404, 'Nothing looked for')
-            return self._send_file(os.path.join(found['dir'], 'found.bin'),
-                                   'application/octet-stream')
+            return self._send_file(os.path.join(found['dir'], 'found.bin'))
         if rest in (['mesh.json'], ['mesh.bin']) and get:
             with job.lock:
                 walls = job.stage()['walls']
                 folder = walls[-1]['dir'] if walls else None
             if folder is None:
                 raise HttpError(404, 'No walls made')
-            path = os.path.join(folder, rest[0])
-            return self._send_file(path, _type(path))
+            return self._send_file(os.path.join(folder, rest[0]))
         if len(rest) == 2 and rest[0] == 'download' and rest[1] in DOWNLOADS and get:
             with job.lock:
                 out_dir = (job.result or {}).get('out_dir')
             if not out_dir or not os.path.isfile(os.path.join(out_dir, rest[1])):
                 raise HttpError(404, 'No merged file to download')
-            return self._send_file(os.path.join(out_dir, rest[1]), DOWNLOADS[rest[1]],
-                                   [('Content-Disposition', f'attachment; filename="{rest[1]}"')])
+            return self._send_file(os.path.join(out_dir, rest[1]), DOWNLOADS[rest[1]], rest[1])
         if rest == ['reveal'] and self.command == 'POST':
             what = self._json_body().get('what', 'merge')
             with job.lock:
@@ -1234,21 +1226,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise HttpError(404, 'Not prepared yet' if rest[0] != 'mesh.json'
                                 else 'No walls')
             # A thumbnail asked for by its cache key never changes.
-            same = query.get('k', [''])[0] == scan.key
-            return self._send_file(path, _type(path), cache='max-age=31536000, immutable'
-                                   if same and rest[0] == 'thumb.png' else 'no-store')
+            same = rest[0] == 'thumb.png' and query.get('k', [''])[0] == scan.key
+            return self._send_file(path, cache=FOREVER if same else 'no-store')
         if len(rest) == 2 and rest[0] == 'file' and get:
             path = lib.scan_file(scan, rest[1])
             if path is None:
                 raise HttpError(404, 'No such file in this scan')
-            return self._send_file(path, 'application/octet-stream',
-                                   [('Content-Disposition', _attachment(rest[1]))])
+            return self._send_file(path, BINARY, rest[1])
         if len(rest) == 2 and rest[0] == 'photos' and get:
             path = lib.photo(scan, rest[1])
             if path is None:
                 raise HttpError(404, 'No such photo in this scan')
-            return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]],
-                                   cache=PHOTO_CACHE)
+            return self._send_file(path, cache=FOREVER)  # a new photo gets a new name
         if rest == ['photos'] and self.command == 'POST':
             return self._add_photo(scan)
         if rest == ['markers'] and self.command == 'PUT':
@@ -1284,7 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
             if path is None:
                 raise HttpError(404, 'No walls to publish' if rest[0].startswith('mesh.')
                                 else 'Not prepared yet')
-            return self._send_file(path, _type(path))
+            return self._send_file(path)
         raise HttpError(404, 'Not found')
 
     def _recordings(self, rid, rest, get):
@@ -1303,7 +1292,7 @@ class Handler(BaseHTTPRequestHandler):
             path = app.recording_file(rid, rest[0])
             if path is None:
                 raise HttpError(404, 'Not compressed yet')
-            return self._send_file(path, _type(path))
+            return self._send_file(path)
         raise HttpError(404, 'Not found')
 
     def _info(self, scan, rest, get):
@@ -1333,7 +1322,7 @@ class Handler(BaseHTTPRequestHandler):
             path = scaninfo.photo_path(where, key)
             if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No photo')
-            return self._send_file(path, scaninfo.PHOTO_TYPES[os.path.splitext(path)[1]])
+            return self._send_file(path)
         if key and self.command == 'PUT':
             length = self._length()
             scaninfo.check_photo_size(length)
@@ -1353,8 +1342,7 @@ class Handler(BaseHTTPRequestHandler):
             path = scaninfo.file_path(where, name)
             if path is None or not self.app.library.inside(path):
                 raise HttpError(404, 'No such file')
-            return self._send_file(path, 'application/octet-stream',
-                                   [('Content-Disposition', _attachment(name))])
+            return self._send_file(path, BINARY, name)
         _check_changeable(scan)
         if self.command == 'PUT':
             scaninfo.write_file(where, name, self._length(), self.rfile.read)
