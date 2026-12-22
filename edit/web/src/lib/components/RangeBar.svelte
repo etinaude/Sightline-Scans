@@ -2,18 +2,20 @@
 	// The bar down the right of the view, like a slicer's layer slider: its handles hide what's
 	// above and below them, by height, or by intensity while the map is coloured by intensity. It
 	// changes only what's drawn, not the scan.
+	import { tick } from 'svelte';
 	import { INTENSITY_CSS, RAMP_CSS } from '#lib/viewer/colours.ts';
 	import { view } from '#lib/view.svelte.ts';
+	import type { CutsT } from '#lib/viewer/viewer.ts';
 
 	type HandleT = 'above' | 'below';
-	type CutsT = { above: number | null; below: number | null };
+	type HiddenT = Pick<CutsT, HandleT>; // by height, or by intensity
 
 	// Heights in metres; intensities 0-1. step: what a drag snaps to; gap: the least slice left
 	// between the handles; key, page: what an arrow key and Page Up/Down move a handle.
 	const HEIGHT = { step: 0.05, gap: 0.1, key: 0.1, page: 1 };
 	const INTENSITY = { step: 0.01, gap: 0.02, key: 0.01, page: 0.1 };
 
-	let track = $state<HTMLDivElement>();
+	let track: HTMLDivElement;
 	let hover = $state<number | null>(null); // the height under the pointer
 	let drag = $state<{ what: HandleT | 'both'; from: number; above: number; below: number } | null>(
 		null
@@ -25,15 +27,13 @@
 	let scale = $derived(byIntensity ? INTENSITY : HEIGHT);
 	let lo = $derived(byIntensity ? 0 : view.extent[0]);
 	let hi = $derived(byIntensity ? 1 : Math.max(view.extent[1], view.extent[0] + 0.5));
-	let cuts = $derived<CutsT>(byIntensity ? view.intensityCuts : view.cuts);
+	let cuts = $derived<HiddenT>(byIntensity ? view.intensityCuts : view.cuts);
 	let top = $derived(cuts.above ?? hi);
 	let bottom = $derived(cuts.below ?? lo);
 	let cut = $derived(cuts.above !== null || cuts.below !== null);
 
-	let fmt = $derived((h: number) =>
-		byIntensity ? `${Math.round(h * 100)}%` : `${h.toFixed(1)} m`
-	);
-	let snap = $derived((h: number) => Math.round(h / scale.step) * scale.step);
+	const fmt = (h: number) => (byIntensity ? `${Math.round(h * 100)}%` : `${h.toFixed(1)} m`);
+	const snap = (h: number) => Math.round(h / scale.step) * scale.step;
 	// Percent down the bar for height h.
 	const pct = (h: number) => ((hi - h) / (hi - lo)) * 100;
 	const clamp = (h: number) => Math.min(hi, Math.max(lo, h));
@@ -56,7 +56,7 @@
 		return `linear-gradient(to top, ${stops.join(', ')})`;
 	});
 
-	function setCuts(c: CutsT) {
+	function setCuts(c: HiddenT) {
 		if (byIntensity) view.setIntensityCuts(c);
 		else view.setCuts({ ...view.cuts, ...c });
 	}
@@ -127,7 +127,7 @@
 	function openMenu(e: MouseEvent) {
 		e.preventDefault();
 		menu = { x: e.clientX, y: e.clientY, h: snap(heightAt(e.clientY)) };
-		queueMicrotask(() => menuEl?.querySelector('button')?.focus());
+		tick().then(() => menuEl?.querySelector('button')?.focus());
 	}
 
 	function choose(run: () => void) {
@@ -212,6 +212,7 @@
 </div>
 
 {#if menu}
+	{@const h = menu.h}
 	<div
 		class="menu"
 		role="menu"
@@ -221,11 +222,11 @@
 		style:top="{menu.y}px"
 		onkeydown={menuKey}
 	>
-		<p>{fmt(menu.h)}</p>
-		<button role="menuitem" onclick={() => choose(() => set('above', menu!.h))}>Cut above</button>
-		<button role="menuitem" onclick={() => choose(() => set('below', menu!.h))}>Cut below</button>
+		<p>{fmt(h)}</p>
+		<button role="menuitem" onclick={() => choose(() => set('above', h))}>Cut above</button>
+		<button role="menuitem" onclick={() => choose(() => set('below', h))}>Cut below</button>
 		{#if !byIntensity}
-			<button role="menuitem" onclick={() => choose(() => view.sliceAt(menu!.h))}>
+			<button role="menuitem" onclick={() => choose(() => view.sliceAt(h))}>
 				Slice here <span>50 cm</span>
 			</button>
 		{/if}
