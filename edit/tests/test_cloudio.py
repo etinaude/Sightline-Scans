@@ -24,6 +24,24 @@ def test_staged_writes_appear_whole_or_not_at_all(tmp_path):
     assert os.listdir(dest) == ['cave.pcd'] and os.listdir(tmp_path) == ['cave']
 
 
+@pytest.mark.parametrize('there_already', [False, True])
+def test_a_staged_folder_has_its_name_on_the_disk(tmp_path, monkeypatch, there_already):
+    """A power cut after a save mustn't undo its rename: remove_parts would clear it away."""
+    dest = tmp_path / 'cave'
+    if there_already:
+        dest.mkdir()
+        (dest / 'notes.txt').write_text('mine')
+    synced = []
+
+    def fsync(fd):
+        synced.append((os.readlink(f'/proc/self/fd/{fd}'), (dest / 'cave.pcd').exists()))
+    monkeypatch.setattr(os, 'fsync', fsync)
+    with cloudio.staged(dest, into_existing=there_already) as out:
+        (tmp_path / out / 'cave.pcd').write_text('whole')
+    assert (os.path.join(out, 'cave.pcd'), False) in synced
+    assert synced[-1] == (str(dest if there_already else tmp_path), True)
+
+
 def test_remove_parts_leaves_running_saves(tmp_path):
     dead, alive = tmp_path / f'.a{cloudio.PART}999999999', tmp_path / f'.b{cloudio.PART}{os.getpid()}'
     dead.mkdir()

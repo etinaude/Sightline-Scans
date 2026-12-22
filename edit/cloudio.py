@@ -32,11 +32,15 @@ def staged(dest, into_existing=False):
     os.makedirs(part)
     try:
         yield part
-        _fsync_tree(part)  # on the disk before it has its name: a power cut can't empty it
+        for here, _, files in os.walk(part):  # on the disk before it has its name
+            for name in files:
+                fsync(os.path.join(here, name))
+            fsync_folder(here)
         with contextlib.suppress(FileNotFoundError):
             if into_existing and os.listdir(dest):
                 for name in sorted(os.listdir(part), key=lambda n: n == 'report.json'):
                     os.replace(os.path.join(part, name), os.path.join(dest, name))
+                fsync_folder(dest)
                 os.rmdir(part)
                 return
             try:
@@ -46,19 +50,29 @@ def staged(dest, into_existing=False):
                     raise FileExistsError(f'{dest} already exists; choose another name.') from e
                 raise
         os.rename(part, dest)
+        # Else a power cut could undo the rename, and remove_parts would then clear the save away.
+        fsync_folder(os.path.dirname(dest))
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
 
 
-def _fsync_tree(folder):
-    for here, _, files in os.walk(folder):
-        for name in files:
-            fd = os.open(os.path.join(here, name), os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+def fsync(path):
+    """Wait until a file's content is on the disk."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def fsync_folder(path):
+    """Wait until the names in a folder (new files, renames) are on the disk."""
+    try:
+        fsync(path)
+    except OSError as e:
+        if e.errno != errno.EINVAL:  # a network share (CIFS) can't
+            raise
 
 
 def remove_parts(root):

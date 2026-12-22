@@ -365,10 +365,10 @@ def export(dumps, out):
     np.savetxt(csv, path, fmt='%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.6f,%d',
                header='time,x,y,z,qx,qy,qz,qw,segment', comments='')
     for part in (pcd, csv):
-        with open(part, 'rb') as f:
-            os.fsync(f.fileno())
+        cloudio.fsync(part)
     os.replace(csv, out / 'map.path.csv')
     os.replace(pcd, out / 'map.pcd')
+    cloudio.fsync_folder(out)
     # So the map's raw recordings can be published with it, wherever its folder is moved.
     ids = list(dict.fromkeys(i for d in dumps
                              for i in recordings.ids_beside(Path(d).resolve().parent)))
