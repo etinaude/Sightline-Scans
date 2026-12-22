@@ -84,8 +84,8 @@ def test_wrong_host_is_refused(site):
 
 def test_api_still_needs_the_token(site):
     app, _ = site
-    status, _, _ = get(app, '/api/jobs/x')
-    assert status == 403
+    for query in ('', '?t=wrong', '?t=%E2%82%AC'):
+        assert get(app, f'/api/jobs/x{query}')[0] == 403, query
 
 
 def test_unbuilt_interface_says_how_to_build_it(site):

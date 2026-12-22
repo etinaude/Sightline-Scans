@@ -69,9 +69,9 @@ NOT_BUILT = ("The interface isn't built. Start it with ./run.sh edit, which buil
              "Bun) the first time.")
 DOWNLOADS = {'merged.pcd': 'application/octet-stream', 'merged.ply': 'application/octet-stream',
              'report.json': 'application/json'}
-ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
+ID = re.compile(r'^[A-Za-z0-9_-]{1,40}\Z')
 PATH_MAX = 64 << 20  # bytes in an uploaded path file: 10 h of FAST-LIO's is about 20 MB
-NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$')
+NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z')
 VERBS = {'merge': 'merge', 'find': 'look for those', 'drop': 'delete those', 'area': 'delete that',
          'cut': 'delete that', 'walls': 'make the walls', 'save': 'save',
          'prepare': 'prepare the view', 'publish': 'prepare the copies to publish',
@@ -1055,7 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(404, 'Not found')
 
         token = self.headers.get('X-Token') or (query.get('t', [''])[0] if get else '')
-        if not secrets.compare_digest(token, app.token):
+        if not secrets.compare_digest(token.encode(), app.token.encode()):  # a str must be ASCII
             raise HttpError(403, 'Bad token; reload the page')
         api = parts[1:]
 

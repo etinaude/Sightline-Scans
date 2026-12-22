@@ -54,7 +54,7 @@ PHOTO_STEMS = {'photo': 'entrance', 'cover': 'cover'}
 PHOTO_MAX = 8 << 20          # bytes: a 1600 px WebP is a few hundred kB
 SHARES = ('exact', 'approximate', 'none')
 DEFAULT_SHARE = 'approximate'
-TAG = re.compile(r'^[a-z0-9][a-z0-9-]{0,31}$')
+TAG = re.compile(r'^[a-z0-9][a-z0-9-]{0,31}\Z')
 MAX_TAGS = 32
 MAX_DESCRIPTION = 5000
 TEXTS = {'cave': 200, 'notes': 5000}  # the details, and their most characters
@@ -68,7 +68,7 @@ MARKERS = 'markers.json'
 MARKERS_CSV = 'markers.csv'
 MAX_MARKERS = 2000
 PHOTO_DIR = 'photos'         # the markers' photos
-MARKER_PHOTO = re.compile(r'^[A-Za-z0-9_-]{1,40}\.(webp|jpg)$')  # a name add_marker_photo gives
+MARKER_PHOTO = re.compile(r'^[A-Za-z0-9_-]{1,40}\.(webp|jpg)\Z')  # a name add_marker_photo gives
 MARKER_PHOTOS = 50           # photos on one marker, at most (web/src/lib/tools.svelte.ts's)
 
 

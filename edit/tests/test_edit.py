@@ -264,6 +264,8 @@ def test_suggested_names_fit_the_save_rules(site, root):
     odd = library.Scan(str(root), str(root / 'big_room'), 'final')
     odd.report = {'name': '..§§'}
     assert site.suggest_name(odd) == 'scan_2'
+    for bad in ('', '.hidden', '../up', 'a/b', 'x' * 81, 'big_room_2\n'):
+        assert not server.NAME.match(bad), bad
 
 
 def test_pruning_keeps_the_view_an_edit_shows(site, root, monkeypatch):
