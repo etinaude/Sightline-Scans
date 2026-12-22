@@ -214,15 +214,7 @@
 		/>
 	{/if}
 
-	{#if scan && editing}
-		<!-- Kept while another tab is open, so details being typed aren't lost. -->
-		<div hidden={shownTab !== 'edit'}>
-			<ScanEdit {scan} part="edit" onchange={changed} />
-		</div>
-		{#if shownTab === 'publish'}
-			<ScanEdit {scan} part="publish" onchange={changed} />
-		{/if}
-	{/if}
+	{#if scan && editing}<ScanEdit {scan} tab={shownTab} onchange={changed} />{/if}
 </Panel>
 
 <style lang="scss">

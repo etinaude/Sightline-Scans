@@ -1,7 +1,9 @@
 <script lang="ts">
-	// The owner's changes to a published scan, in its Edit tab (part 'edit') or its Publish tab
-	// ('publish'). Each change is saved to the online library at once.
+	// The owner's changes to a published scan, in its Edit tab or its Publish tab. Each change is
+	// saved to the online library at once. One for both tabs, kept while another is open: what's
+	// being typed isn't lost, an upload goes on, and Delete waits for it.
 	import { goto } from '$app/navigation';
+	import { onDestroy } from 'svelte';
 	import { cloud } from '#lib/cloud.svelte.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Progress from '#lib/components/Progress.svelte';
@@ -11,17 +13,18 @@
 	import { library } from '#lib/library.svelte.ts';
 	import { EDITOR, SITE } from '#lib/mode.ts';
 	import { refreshShare } from '#lib/share.ts';
+	import type { TabIdT } from '#lib/tabs.ts';
 	import type { CloudFileT, CloudScanT } from '#lib/types/types.ts';
 	import { IMMUTABLE, uploaded, uploadFolder } from '#lib/upload.ts';
 	import { view } from '#lib/view.svelte.ts';
 
 	let {
 		scan,
-		part,
+		tab,
 		onchange
 	}: {
 		scan: CloudScanT;
-		part: 'edit' | 'publish';
+		tab: TabIdT; // the panel's: shows only in 'edit' and 'publish'
 		onchange: (s: CloudScanT) => void;
 	} = $props();
 
@@ -55,14 +58,15 @@
 	let form = $state({ labels: [] as string[] });
 	let formFor = ''; // the scan the form was filled from
 	let busy = $state<string | null>(null); // what's being saved
-	let error = $state<string | null>(null);
+	let error = $state<{ tab: TabIdT; text: string } | null>(null); // shown in the tab it's from
 	let saved = $state(false);
 	let upload = $state<{ part: 'raw' | 'thumb'; progress: number } | null>(null);
 	let uploadTask: { cancel(): boolean } | null = null;
+	onDestroy(() => uploadTask?.cancel());
 
 	// The scans on this computer, to find the one it was published from (the editor's only).
 	$effect(() => {
-		if (EDITOR && part === 'publish' && !library.loaded) library.refresh();
+		if (EDITOR && tab === 'publish' && !library.loaded) library.refresh();
 	});
 
 	$effect.pre(() => {
@@ -89,7 +93,7 @@
 		try {
 			await job();
 		} catch (err) {
-			error = fbMessage(err);
+			error = { tab, text: fbMessage(err) };
 		} finally {
 			busy = null;
 		}
@@ -168,7 +172,7 @@
 		if (!file) return;
 		const ext = extOf(file.name);
 		if (!RAW_TYPES[ext]) {
-			error = 'That kind of file can’t be the full copy: use LAZ, LAS, PCD or PLY.';
+			error = { tab, text: 'That kind of file can’t be the full copy: use LAZ, LAS, PCD or PLY.' };
 			return;
 		}
 		await run('raw', () => replace('raw', file, `raw${ext}`, RAW_TYPES[ext]));
@@ -249,7 +253,7 @@
 	}
 </script>
 
-{#if part === 'edit'}
+{#if tab === 'edit'}
 	{#if form.labels.length > 1}
 		<section>
 			<h2>Merged from</h2>
@@ -335,9 +339,9 @@
 				</label>
 			</div>
 		{/if}
-		{#if error}<Alert title="Not saved" text={error} small scroll />{/if}
+		{#if error?.tab === 'edit'}<Alert title="Not saved" text={error.text} small scroll />{/if}
 	</section>
-{:else}
+{:else if tab === 'publish'}
 	<section>
 		<h2>Who sees it</h2>
 		<Segmented
@@ -363,7 +367,7 @@
 				<a class="button" href="/publish/{source.id}">Publish again…</a>
 			</div>
 		{/if}
-		{#if error}<Alert title="Not saved" text={error} small scroll />{/if}
+		{#if error?.tab === 'publish'}<Alert title="Not saved" text={error.text} small scroll />{/if}
 	</section>
 
 	<section>
