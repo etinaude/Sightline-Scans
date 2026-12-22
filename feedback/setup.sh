@@ -17,7 +17,7 @@ user=$(id -un)
 unit=/etc/systemd/system/cave-rig.service
 rules=/etc/udev/rules.d/60-cave-rig-gpio.rules
 boot_config=/boot/firmware/config.txt
-uart_mark='# cave-mapping: the display'  # starts the lines this adds to $boot_config
+uart_mark="# cave-mapping: the display's UART"  # starts the lines this adds to $boot_config
 source "$here/../scripts/log.sh"
 source "$here/../scripts/machine.sh"
 
@@ -85,7 +85,7 @@ if [[ $model == *"Raspberry Pi"* ]] && [ -f "$boot_config" ]; then
   if ! grep -q "^$uart_mark" "$boot_config"; then
     uart="enable_uart=1"
     [[ $model == *"Raspberry Pi 5"* ]] && uart="dtparam=uart0=on"
-    printf '\n[all]\n%s'"'"'s UART\n%s\n' "$uart_mark" "$uart" | sudo tee -a "$boot_config" >/dev/null
+    printf '\n[all]\n%s\n%s\n' "$uart_mark" "$uart" | sudo tee -a "$boot_config" >/dev/null
   fi
   # A kernel console on it would talk over the display's data.
   if grep -q 'console=serial0,[0-9]* \?' /boot/firmware/cmdline.txt 2>/dev/null; then
