@@ -142,7 +142,12 @@ textarea,
 input[type='text'],
 input[type='search'],
 input[type='number'] {
-	@include field;
+	font: inherit;
+	color: $text;
+	background: $field;
+	border: 1px solid $button-line;
+	border-radius: $radius;
+	padding: 6px 8px;
 
 	&:focus-visible {
 		@include focus-ring(1px);
