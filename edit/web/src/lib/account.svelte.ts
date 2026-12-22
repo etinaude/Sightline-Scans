@@ -9,28 +9,12 @@
 import { goto } from '$app/navigation';
 import { auth, configured, fbCode, fbMessage, firebase } from '#lib/firebase.ts';
 import { EDITOR, EMULATORS } from '#lib/mode.ts';
+import { store, stored } from '#lib/storage.ts';
 
 export type UserT = { email: string | null; name: string | null; photo: string | null };
 
 const SIGNED_IN = 'cave-scans:signed-in'; // localStorage: restore sign-in at load
 const OWNER = 'cave-scans:owner'; // the user id last confirmed as the owner, for when offline
-
-function stored(key: string) {
-	try {
-		return localStorage.getItem(key);
-	} catch {
-		return null;
-	}
-}
-
-function store(key: string, value: string | null) {
-	try {
-		if (value === null) localStorage.removeItem(key);
-		else localStorage.setItem(key, value);
-	} catch {
-		// Private browsing: it just won't be remembered.
-	}
-}
 
 class Account {
 	user = $state.raw<UserT | null>(null);

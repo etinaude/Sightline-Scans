@@ -3,6 +3,7 @@
 // reload comes back to the same view.
 import { readHash, writeHash } from '#lib/hash.ts';
 import { EDITOR } from '#lib/mode.ts';
+import { load, save } from '#lib/storage.ts';
 import type { ColourModeT, MeshHeaderT, ShowT, ViewHeaderT } from '#lib/types/types.ts';
 import { turn, type Frame, type LevelT, type Vec3T } from '#lib/viewer/coords.ts';
 import {
@@ -460,25 +461,6 @@ function parseCamera(hash: URLSearchParams): CameraT | null {
 		height: v[6],
 		projection: PROJECTIONS.includes(p) ? p : '3d'
 	};
-}
-
-// Per-map memory for this browser tab.
-export function load<T>(scope: string, what: string): T | null {
-	try {
-		return scope
-			? JSON.parse(sessionStorage.getItem(`cave-mapping:${scope}:${what}`) ?? 'null')
-			: null;
-	} catch {
-		return null;
-	}
-}
-
-export function save(scope: string, what: string, value: unknown) {
-	try {
-		if (scope) sessionStorage.setItem(`cave-mapping:${scope}:${what}`, JSON.stringify(value));
-	} catch {
-		// Full, or site data blocked: it just won't be remembered.
-	}
 }
 
 // "130,559 points, 14.3 × 8.8 × 5.4 m": how many points, and how big its view (once loaded) is.

@@ -4,8 +4,9 @@
 // scan's, kept wherever the map's MarkerStoreT says: they're changed only on the Publish page, as
 // they go online with what's shown there, not with the points. A marker can have photos, by name.
 import { smallPhoto } from '#lib/files.ts';
+import { load, save } from '#lib/storage.ts';
 import type { SavedMarkerT } from '#lib/types/types.ts';
-import { load, save, view } from '#lib/view.svelte.ts';
+import { view } from '#lib/view.svelte.ts';
 import { split, upFromPoints, vec, type Vec3T } from '#lib/viewer/coords.ts';
 import type { PickT } from '#lib/viewer/viewer.ts';
 
